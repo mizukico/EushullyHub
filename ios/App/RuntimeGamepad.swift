@@ -29,6 +29,8 @@ final class RuntimeGamepad: UIView {
     private var running = true
     private var skipEnabled = false
     private var inMovie = false
+    /// The ZScripter-style bar draws the controls now (#W264); this pad keeps the controller, movie and skip logic.
+    private var touchControlsSuppressed = false
 
     private enum Input: Hashable {
         case key(Int32), mouse(Int32), joystick(Int32)
@@ -87,7 +89,7 @@ final class RuntimeGamepad: UIView {
         releaseAllInputs()
         profile = GamepadProfiles.load(game.id)
         controls.forEach { $0.removeFromSuperview() }
-        controls = profile.touchEnabled ? profile.controls.filter(\.visible).map { spec in
+        controls = (profile.touchEnabled && !touchControlsSuppressed) ? profile.controls.filter(\.visible).map { spec in
             let control = PadTouchControl(spec: spec, opacity: profile.opacity) { [weak self] point in
                 guard let self else { return }
                 let source = spec.id.uuidString
@@ -410,6 +412,13 @@ final class RuntimeGamepad: UIView {
     }
 
     func editedProfile() { rebuild() }
+
+    /// Hands the screen to `ZControlOverlay`: the pad's own controls and menu disappear, its input plumbing stays.
+    func useZControl() {
+        touchControlsSuppressed = true
+        menu.isHidden = true
+        rebuild()
+    }
 
     func toggleTouchControls() {
         profile.touchEnabled.toggle()

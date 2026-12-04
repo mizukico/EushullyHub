@@ -539,13 +539,21 @@ private struct GameDetailView: View {
         let fonts = Bundle.main.resourceURL!.appendingPathComponent("Fonts", isDirectory: true)
         let profile = game.profile.IdentityMatched ? game.profile.ProfileId : ""
         var runtime: RuntimeGamepad?
+        var zcontrol: ZControlOverlay?
         let status = eushully_ios_play(game.root.path, saves.path, profile, fonts.path,
                                       Int32(GameOptions.encoding(game.id)), GameOptions.speed(game.id), { host in
             let overlay = RuntimeGamepad(host: host, game: game, language: HubLanguage(rawValue: language) ?? .system)
+            // The ZScripter-style bar replaces the on-screen pad; the pad keeps the controller, movie and skip logic.
+            overlay.useZControl()
             host.view.addSubview(overlay)
+            let control = ZControlOverlay(host: host, game: game)
+            host.view.addSubview(control)
             runtime = overlay
-        }, { runtime?.tick() }, { x, y in runtime?.movePointer(x, y) })
+            zcontrol = control
+        }, { runtime?.tick(); zcontrol?.tick() },
+           { x, y in runtime?.movePointer(x, y); zcontrol?.movePointer(x: x, y: y) })
         runtime?.finish()
+        zcontrol?.finish()
         if status != 0 {
             var message = [CChar](repeating: 0, count: 4096)
             let capacity = Int32(message.count)
