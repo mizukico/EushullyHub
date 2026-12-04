@@ -189,8 +189,11 @@ struct ZControlMetrics {
         let buttons = (0..<7).map { index in
             CGRect(x: buttonsX, y: top + CGFloat(index) * pitch, width: size, height: size)
         }
-        let handle = CGRect(x: handleX, y: max(0, (screenHeight - handleHeight) / 2),
-                            width: handleWidth, height: handleHeight)
+        // Measured: the handle is centred on the column, not on the screen (the column can be slightly taller than a
+        // 402 pt screen, in which case both are clamped to the top together and stay aligned).
+        let columnCentre = top + total / 2
+        let handleY = min(max(0, columnCentre - handleHeight / 2), max(0, screenHeight - handleHeight))
+        let handle = CGRect(x: handleX, y: handleY, width: handleWidth, height: handleHeight)
         return (buttons, handle)
     }
 
