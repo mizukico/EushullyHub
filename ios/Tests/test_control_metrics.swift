@@ -50,8 +50,21 @@ let portrait = ZControlMetrics(screenWidth: 402)
 check("portrait scale is smaller", portrait.scale < phone.scale)
 check("portrait squircle is not the shipped size", portrait.roundButton < 20)
 // And the layout code refuses to build while the view is taller than it is wide, then rebuilds when the real width
-// arrives; the scale difference here is exactly what triggers that rebuild.
-check("scale change is detectable", abs(portrait.scale - phone.scale) > 0.001)
+// arrives; the scale difference here is exactly what triggers that rebuild (rebuildChrome compares these values).
+check("portrait -> landscape differs enough to rebuild", abs(portrait.scale - phone.scale) > 0.001)
+check("portrait squircle", portrait.roundButton, 18.5)
+check("portrait bar", portrait.barWidth, 2.3)
+
+// Two rotations must not drift: the geometry is a pure function of the width, so the landscape numbers are identical
+// the second time around (portrait -> landscape -> portrait -> landscape).
+let rotated = ZControlMetrics(screenWidth: 874)
+check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)
+check("panel after two rotations", rotated.panelWidth, phone.panelWidth, tolerance: 0.001)
+check("bar top after two rotations", rotated.barMargin + rotated.defaultBarOffset(screenHeight: 402)
+        * (402 - rotated.barLength - rotated.barMargin * 2),
+      phone.barMargin + phone.defaultBarOffset(screenHeight: 402) * (402 - phone.barLength - phone.barMargin * 2),
+      tolerance: 0.001)
+
 
 // The default bar offset reproduces the prototype's 169 pt top edge on 874 x 402.
 let offset = phone.defaultBarOffset(screenHeight: 402)
