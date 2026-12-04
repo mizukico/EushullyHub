@@ -418,16 +418,9 @@ final class ZControlOverlay: UIView {
         backgroundColor = .clear
         isMultipleTouchEnabled = true
         mouseMode = UserDefaults.standard.bool(forKey: "zcontrol.mouse.\(game.id)")
-        buildCursor()
-        ZControlSpec.scale = max(0.2, (host.view.window?.bounds.width ?? UIScreen.main.bounds.width) / 1565)
-        buildBar()
-        buildSideRow()
-        buildMenu()
-        buildPanel()
-        buildKeyboard()
-        buildMouseLayer()
-        applyForm()
-        applyMouseMode(mouseMode)
+        ZControlSpec.scale = ZControlMetrics.scale(forScreenWidth:
+            host.view.window?.bounds.width ?? UIScreen.main.bounds.width)
+        // Nothing is built here: the first landscape layout builds the chrome exactly once (see rebuildChrome).
         NotificationCenter.default.addObserver(self, selector: #selector(releaseAllInputs),
                                                name: UIApplication.willResignActiveNotification, object: nil)
     }
@@ -576,7 +569,8 @@ final class ZControlOverlay: UIView {
             }
             bar.frame = CGRect(x: floatingOrigin.x, y: floatingOrigin.y, width: size, height: size)
             ZGlass.frame(bar, radius: ZControlSpec.roundRadius)
-            barHit.frame = bar.frame
+            let grow = max(0, (ZControlMetrics.minimumHit - size) / 2)
+            barHit.frame = bar.frame.insetBy(dx: -grow, dy: -grow)
             chevron.text = "‹"
             return
         }
@@ -587,29 +581,24 @@ final class ZControlOverlay: UIView {
         let width = horizontal ? length : thickness
         let height = horizontal ? thickness : length
         let margin = ZControlSpec.barMargin
-        let along = horizontal ? max(0, safe.width - width - margin * 2) : max(0, safe.height - height - margin * 2)
+        // The same arithmetic the metrics test asserts (margin + offset x free space).
+        let barMetrics = ZControlSpec.metrics
+        let startY = safe.minY + barMetrics.barTop(offset: placement.offset, screenHeight: safe.height)
+        let startX = safe.minX + barMetrics.barLeft(offset: placement.offset, screenWidth: safe.width)
         var origin: CGPoint
         switch placement.edge {
-        case .left: origin = CGPoint(x: safe.minX + margin, y: safe.minY + along * placement.offset)
-        case .right: origin = CGPoint(x: safe.maxX - margin - width, y: safe.minY + along * placement.offset)
-        case .top: origin = CGPoint(x: safe.minX + margin + along * placement.offset, y: safe.minY + margin)
-        case .bottom: origin = CGPoint(x: safe.minX + margin + along * placement.offset, y: safe.maxY - margin - height)
+        case .left: origin = CGPoint(x: safe.minX + margin, y: startY)
+        case .right: origin = CGPoint(x: safe.maxX - margin - width, y: startY)
+        case .top: origin = CGPoint(x: startX, y: safe.minY + margin)
+        case .bottom: origin = CGPoint(x: startX, y: safe.maxY - margin - height)
         }
         // The dialogue box sits along the bottom; the bar never covers the last fifth of the screen.
-        let band = safe.maxY - min(ZControlSpec.dialogueBandMax, safe.height * ZControlSpec.dialogueBandShare)
-        if origin.y + height > band { origin.y = band - height }
+        let dialogueTop = safe.maxY - min(ZControlSpec.dialogueBandMax, safe.height * ZControlSpec.dialogueBandShare)
+        if origin.y + height > dialogueTop { origin.y = dialogueTop - height }
         bar.frame = CGRect(x: origin.x, y: origin.y, width: width, height: height)
         ZGlass.frame(bar, radius: expanded ? ZControlSpec.barRadiusExpanded : ZControlSpec.barRadius)
-        // The touch band: at least 44 pt across, centred on the hairline, so the visual stays a hairline.
         // The band is 44 pt across and runs the whole length of the bar, whichever way it lies.
-        let band = ZControlMetrics.minimumHit
-        if horizontal {
-            barHit.frame = CGRect(x: bar.frame.minX, y: bar.frame.midY - band / 2,
-                                  width: bar.frame.width, height: band)
-        } else {
-            barHit.frame = CGRect(x: bar.frame.midX - band / 2, y: bar.frame.minY,
-                                  width: band, height: bar.frame.height)
-        }
+        barHit.frame = ZControlSpec.metrics.hitBand(barFrame: bar.frame, horizontal: horizontal)
         barHit.backgroundColor = .clear
         chevron.text = ""
     }
@@ -1569,6 +1558,7 @@ final class ZControlOverlay: UIView {
         guard bounds.width > bounds.height else { return }
         if chromeBuilt {
             for view in [bar, barHit, menu, panel, keyboard, sideRow, leftColumn, rightColumn, mouseLayer, cursor] as [UIView] {
+                view.gestureRecognizers?.forEach(view.removeGestureRecognizer)
                 view.removeFromSuperview()
             }
             sideButtons = []
@@ -1586,6 +1576,11 @@ final class ZControlOverlay: UIView {
         applyForm()
         applyMouseMode(mouseMode)
         chromeBuilt = true
+        // The bar carries tap + hold + drag, the mouse layer carries five: a duplicate build would double the effects.
+        assert(barHit.gestureRecognizers?.count == 3, "bar gestures must be built once")
+        assert(mouseLayer.gestureRecognizers?.count == 5, "mouse layer gestures must be built once")
+        NSLog("[ZControl] chrome built gesturesBar=%d gesturesMouse=%d",
+              barHit.gestureRecognizers?.count ?? 0, mouseLayer.gestureRecognizers?.count ?? 0)
     }
 
     override func layoutSubviews() {

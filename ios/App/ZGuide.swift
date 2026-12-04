@@ -286,7 +286,7 @@ final class ZGuideView: UIView {
         let safe = safeBounds
         if form == .side {
             let physical = physicalBounds
-            let width = max(300, min(physical.width * 0.41, physical.width * 0.50))
+            let width = ZControlSpec.metrics.guideSideWidth(screenWidth: physical.width)
             guideWindow.frame = CGRect(x: physical.maxX - width, y: physical.minY,
                                        width: width, height: physical.height)
             guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
@@ -360,9 +360,10 @@ final class ZGuideView: UIView {
         // Default on the side the control bar is not on (the overlay hands its docked edge in through `barEdge`), at the
         // prototype's place: (11.2, 215) pt on a 874 x 402 screen.
         let physical = physicalBounds
-        let capsuleX = barEdge == .left ? physical.maxX - ZControlSpec.guideCapsuleWidth - ZControlSpec.pt(20)
-                                        : physical.minX + ZControlSpec.pt(20)
-        button.frame = CGRect(x: capsuleX, y: physical.minY + ZControlSpec.pt(385),
+        let origin = ZControlSpec.metrics.capsuleOrigin(barOnLeft: barEdge == .left,
+                                                        screenWidth: physical.width,
+                                                        screenHeight: physical.height)
+        button.frame = CGRect(x: physical.minX + origin.x, y: physical.minY + origin.y,
                               width: ZControlSpec.guideCapsuleWidth, height: ZControlSpec.guideCapsuleHeight)
         button.layer.cornerRadius = ZControlSpec.guideCapsuleRadius
         button.addTarget(self, action: #selector(capsuleTapped), for: .touchUpInside)

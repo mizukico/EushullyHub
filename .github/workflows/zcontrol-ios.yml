@@ -27,6 +27,12 @@ jobs:
       - name: Install .NET mobile library workload
         working-directory: ios
         run: dotnet workload install mobile-librarybuilder --skip-manifest-update
+      - name: Static checks (duplicate locals, effect views, Swift parse)
+        run: |
+          python3 ios/Tests/check_duplicate_locals.py
+          python3 ios/Tests/check_effect_view.py
+          # Syntax-level pass over every app source: catches the errors a single-file metrics check cannot see.
+          xcrun swiftc -parse ios/App/*.swift
       - name: Control layer metrics test
         run: |
           mkdir -p /tmp/zcontrol-metrics

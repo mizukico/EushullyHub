@@ -72,10 +72,46 @@ struct ZControlMetrics {
     /// A hairline is impossible to hit; every control gets at least this touch band.
     static let minimumHit: CGFloat = 44
 
-    /// Where the bar sits by default: the prototype's bar top is 169 pt on a 874 x 402 screen.
-    func defaultBarOffset(screenHeight: CGFloat) -> CGFloat {
-        let along = screenHeight - barLength - barMargin * 2
-        guard along > 0 else { return 0.5 }
-        return min(1, max(0, (pt(303) - barMargin) / along))
+    /// Where a vertically docked bar starts: margin + offset x (height - length - 2 x margin). On a 874 x 402 screen the
+    /// default offset (0.5) gives 169.4 pt, which is the prototype's bar top.
+    func barTop(offset: CGFloat, screenHeight: CGFloat) -> CGFloat {
+        let along = max(0, screenHeight - barLength - barMargin * 2)
+        return barMargin + along * min(1, max(0, offset))
+    }
+
+    /// Where a horizontally docked bar starts (left/top/bottom edges).
+    func barLeft(offset: CGFloat, screenWidth: CGFloat) -> CGFloat {
+        let along = max(0, screenWidth - barLength - barMargin * 2)
+        return barMargin + along * min(1, max(0, offset))
+    }
+
+    /// The 44 pt touch band around a hairline bar, whichever way it lies.
+    func hitBand(barFrame: CGRect, horizontal: Bool) -> CGRect {
+        let band = ZControlMetrics.minimumHit
+        if horizontal {
+            return CGRect(x: barFrame.minX, y: barFrame.midY - band / 2, width: barFrame.width, height: band)
+        }
+        return CGRect(x: barFrame.midX - band / 2, y: barFrame.minY, width: band, height: barFrame.height)
+    }
+
+    /// Which column sits where: the exit column (4) is nearest the bar, the control column (3) beyond it.
+    func columnX(side: String, blockX: CGFloat, blockWidth: CGFloat, columnWidth: CGFloat, gap: CGFloat)
+        -> (control: CGFloat, exit: CGFloat) {
+        let barOnRight = (side == "left" || side == "down")
+        if barOnRight {
+            return (control: blockX, exit: blockX + columnWidth + gap)
+        }
+        return (exit: blockX, control: blockX + columnWidth + gap)
+    }
+
+    /// The guide's side panel: 41% of the screen, flush to the physical right edge.
+    func guideSideWidth(screenWidth: CGFloat) -> CGFloat {
+        max(300, min(screenWidth * 0.41, screenWidth * 0.50))
+    }
+
+    /// The guide capsule's default place: the opposite side of the bar, at the prototype's (11.2, 215) on 874 x 402.
+    func capsuleOrigin(barOnLeft: Bool, screenWidth: CGFloat, screenHeight: CGFloat) -> CGPoint {
+        let x = barOnLeft ? screenWidth - capsuleWidth - pt(20) : pt(20)
+        return CGPoint(x: x, y: pt(385))
     }
 }
