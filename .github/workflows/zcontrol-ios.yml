@@ -1,0 +1,44 @@
+name: Build EushullyHub (ZControl branch)
+
+# A copy of build.yml's iOS job that can run on a feature branch: GitHub registers a fork's workflows only when the
+# file exists on the default branch, and this one is dispatched with --ref feature/zcontrol.
+on:
+  workflow_dispatch:
+
+jobs:
+  ios-ipa:
+    name: iOS arm64 unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      IOS_BUILD_NUMBER: ${{ github.run_number }}
+      IOS_MARKETING_VERSION: '0.5.5'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '^26.0'
+      - name: Install build tools
+        run: brew install cmake ninja xcodegen
+      - name: Install .NET mobile library workload
+        working-directory: ios
+        run: dotnet workload install mobile-librarybuilder --skip-manifest-update
+      - name: Build and verify unsigned IPA
+        run: |
+          bash ios/build-app.sh ipa
+          short_sha=$(git rev-parse --short=7 HEAD)
+          cp ios/build/EushullyHub.ipa "ios/build/EushullyHub-${short_sha}-ios-unsigned.ipa"
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: EushullyHub-ios-unsigned
+          path: ios/build/EushullyHub-*-ios-unsigned.ipa
+          if-no-files-found: error
+      - name: Run OpenMaid self-test on the iOS simulator
+        run: |
+          bash ios/build-app.sh sim
+          bash ios/Tests/run-simulator-smoke.sh
