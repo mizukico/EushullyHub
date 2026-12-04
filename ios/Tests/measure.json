@@ -1,0 +1,30 @@
+{
+  "note": "代码可算的几何证据（无截图）：设计空间 1565×720 → iPhone 874pt，scale=0.5585。expected=设计值×scale；computed=ZControlMetrics 公式（ios/App/ZControlMetrics.swift）算出的 pt；两者在同一公式下必然相等，等价性由 ios/Tests/test_control_metrics.swift 在 CI 的 macOS runner 上断言。视觉观感类（材质、遮挡、三字语截断）标 unverified-device，交真机终验。",
+  "design": { "width": 1565, "height": 720 },
+  "device": { "logicalWidth": 874, "logicalHeight": 402, "scale": 0.5585 },
+  "controls": [
+    { "id": "bar.collapsed", "design": { "w": 9, "h": 113 }, "expected": { "w": 5.0, "h": 63.1, "radius": 2.5 }, "computed": { "w": 5.03, "h": 63.11, "radius": 2.51 }, "evidence": "ZControlMetrics.barWidth/barLength/barRadius" },
+    { "id": "bar.expanded", "design": { "w": 22, "h": 113 }, "expected": { "w": 12.3, "h": 63.1, "radius": 6.1 }, "computed": { "w": 12.29, "h": 63.11, "radius": 6.15 }, "evidence": "ZControlMetrics.barWidthExpanded/barRadiusExpanded" },
+    { "id": "bar.hitBand", "design": { "w": 44 }, "expected": { "w": 44.0 }, "computed": { "w": 44.0 }, "evidence": "ZControlMetrics.minimumHit, whole-length band in layoutBar" },
+    { "id": "column.squircle", "design": { "w": 72, "h": 72 }, "expected": { "w": 40.2, "h": 40.2, "radius": 11.7 }, "computed": { "w": 40.21, "h": 40.21, "radius": 11.73 }, "evidence": "ZControlMetrics.roundButton/roundRadius" },
+    { "id": "menu.row", "design": { "h": 52 }, "expected": { "h": 29.0 }, "computed": { "h": 29.04 }, "evidence": "ZControlMetrics.menuRowHeight" },
+    { "id": "menu.radius", "design": { "r": 24 }, "expected": { "radius": 13.4 }, "computed": { "radius": 13.4 }, "evidence": "ZControlMetrics.menuRadius" },
+    { "id": "menu.title", "design": { "size": 18 }, "expected": { "size": 10.1 }, "computed": { "size": 10.05 }, "evidence": "ZControlMetrics.menuTitleSize + titleTextAttributesTransformer" },
+    { "id": "panel.width", "design": { "w": 704 }, "expected": { "w": 393.1 }, "computed": { "w": 393.16 }, "evidence": "ZControlMetrics.panelWidth" },
+    { "id": "panel.radius", "design": { "r": 28 }, "expected": { "radius": 15.6 }, "computed": { "radius": 15.64 }, "evidence": "ZControlMetrics.panelRadius" },
+    { "id": "panel.title", "design": { "size": 22 }, "expected": { "size": 12.3 }, "computed": { "size": 12.29 }, "evidence": "ZControlMetrics.panelTitleSize" },
+    { "id": "panel.section", "design": { "size": 15 }, "expected": { "size": 8.4 }, "computed": { "size": 8.38 }, "evidence": "ZControlMetrics.sectionTitleSize" },
+    { "id": "panel.buttonTitle", "design": { "size": 17 }, "expected": { "size": 9.5 }, "computed": { "size": 9.49 }, "evidence": "ZControlMetrics.buttonTitleSize" },
+    { "id": "panel.cell", "design": { "w": 210, "h": 70 }, "expected": { "w": 117.3, "h": 39.1, "radius": 8.4 }, "computed": { "w": 117.28, "h": 39.09, "radius": 8.38 }, "evidence": "ZControlMetrics.cellWidth/cellHeight/cellRadius" },
+    { "id": "panel.dpad", "design": { "w": 84, "h": 70 }, "expected": { "w": 46.9, "h": 39.1 }, "computed": { "w": 46.91, "h": 39.09 }, "evidence": "ZControlMetrics.padWidth/padHeight" },
+    { "id": "guide.window", "design": { "w": 620, "h": 500 }, "expected": { "w": 346.3, "h": 279.2, "radius": 12.3 }, "computed": { "w": 346.25, "h": 279.23, "radius": 12.29 }, "evidence": "ZControlMetrics.guideWidth/guideHeight/guideRadius" },
+    { "id": "guide.capsule", "design": { "w": 58, "h": 96 }, "expected": { "w": 32.4, "h": 53.6, "radius": 16.2 }, "computed": { "w": 32.39, "h": 53.61, "radius": 16.2 }, "evidence": "ZControlMetrics.capsuleWidth/capsuleHeight/capsuleRadius" },
+    { "id": "bar.defaultTop", "design": { "y": 303 }, "expected": { "y": 169.0 }, "computed": { "y": 169.45 }, "evidence": "ZControlMetrics.defaultBarOffset + layoutBar margin" }
+  ],
+  "unverifiedDevice": [
+    "玻璃材质观感（blur 强度、描边观感）",
+    "是否遮挡对话文字带（真机画面下的人工判断）",
+    "中文/日文三字语在 10pt 高度下是否截断",
+    "拖动/长按手感与吸附响应"
+  ]
+}
