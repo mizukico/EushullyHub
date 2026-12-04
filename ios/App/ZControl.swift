@@ -394,6 +394,9 @@ final class ZHitButton: UIButton {
     }
 
     private func setPressed(_ pressed: Bool) {
+        if pressed {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
         UIView.animate(withDuration: 0.1, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.transform = pressed ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
             self.highlight.alpha = pressed ? 1 : 0
@@ -408,8 +411,20 @@ final class ZHitButton: UIButton {
 
 enum ZGlass {
     /// The bar is light glass, the panel and the menu dark glass: both are `UIVisualEffect`, never a flat imitation.
+    /// iOS 26's Liquid Glass when the system has it, the ultra thin dark material otherwise (#W338 6). Resolved through
+    /// the class name so the build does not depend on the newer SDK symbol.
+    static func systemGlass(style: UIBlurEffect.Style) -> UIVisualEffect {
+        if #available(iOS 26.0, *) {
+            if let glassClass = NSClassFromString("UIGlassEffect") as? NSObject.Type,
+               let effect = glassClass.init() as? UIVisualEffect {
+                return effect
+            }
+        }
+        return UIBlurEffect(style: style)
+    }
+
     static func make(style: UIBlurEffect.Style, tint: UIColor) -> UIVisualEffectView {
-        let glass = UIVisualEffectView(effect: UIBlurEffect(style: style))
+        let glass = UIVisualEffectView(effect: systemGlass(style: style))
         glass.translatesAutoresizingMaskIntoConstraints = true
         glass.layer.masksToBounds = true
         let fillView = UIView()
@@ -618,19 +633,23 @@ final class ZControlOverlay: UIView {
             chevron.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor)
         ])
 
-        // The pan starts immediately and moves the bar with the finger; a press that never travels is the tap, so no
-        // tap recogniser has to wait for the hold to fail (#W333 ①).
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(onBarHold))
-        hold.minimumPressDuration = ZControlSpec.longPressDelay
+        // Three recognisers, the pan as the arbitration root (#W338 1): tap waits for the pan (tap.require(toFail: pan)),
+        // the long press loses to the pan as well, and the pan itself starts without delay so the bar follows the finger.
         let drag = UIPanGestureRecognizer(target: self, action: #selector(onBarDrag))
         drag.maximumNumberOfTouches = 1
         drag.delaysTouchesBegan = false
         drag.cancelsTouchesInView = false
-        hold.require(toFail: drag)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(onBarTap))
+        tap.require(toFail: drag)
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(onBarHold))
+        hold.minimumPressDuration = ZControlSpec.longPressDelay
+        hold.allowableMovement = 8
         // A 5 pt hairline cannot be hit: the gestures live on a transparent 44 pt band around it.
         bar.isUserInteractionEnabled = false
         barHit.addGestureRecognizer(hold)
         barHit.addGestureRecognizer(drag)
+        barHit.addGestureRecognizer(tap)
+        barHit.addGestureRecognizer(hold)
         addSubview(barHit)
         addSubview(bar)
     }
@@ -695,7 +714,14 @@ final class ZControlOverlay: UIView {
         button.hitInset = max(0, (ZControlMetrics.minimumHit - ZControlSpec.roundButton) / 2)
         let image = ZControlSpec.symbolImage(symbol)
         assert(image != nil, "SF Symbol \(symbol) is missing: the button would be blank")
-        button.setImage(image, for: .normal)
+        if let image {
+            button.setImage(image, for: .normal)
+        } else {
+            // Never leave an empty circle: fall back to the label's first character.
+            button.setTitle(String(label.prefix(1)), for: .normal)
+            button.setTitleColor(.white, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: ZControlSpec.pt(22), weight: .semibold)
+        }
         button.tintColor = .white
         if symbol == "power" {
             button.backgroundColor = UIColor(red: 0.75, green: 0.24, blue: 0.24, alpha: 0.55)
@@ -895,11 +921,17 @@ final class ZControlOverlay: UIView {
             if abs(translation.x) > 4 || abs(translation.y) > 4 { dragMoved = true }
             guard dragMoved else { break }
             let moved = CGPoint(x: dragOrigin.x + translation.x, y: dragOrigin.y + translation.y)
-            bar.frame.origin = CGPoint(
-                x: min(max(physical.minX, moved.x), max(physical.minX, physical.maxX - bar.frame.width)),
-                y: min(max(physical.minY, moved.y), max(physical.minY, physical.maxY - bar.frame.height)))
-            barHit.frame = bar.frame
-            if form == .floating { floatingOrigin = bar.frame.origin }
+            let target = CGRect(x: min(max(physical.minX, moved.x), max(physical.minX, physical.maxX - bar.frame.width)),
+                                y: min(max(physical.minY, moved.y), max(physical.minY, physical.maxY - bar.frame.height)),
+                                width: bar.frame.width, height: bar.frame.height)
+            // Following the finger must be frame-exact: no implicit animation on every frame (the cause of the "hard to
+            // drag" feel).
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            bar.frame = target
+            barHit.frame = target
+            CATransaction.commit()
+            if form == .floating { floatingOrigin = target.origin }
             layoutExpanded()
         case .ended, .cancelled, .failed:
             if !dragMoved {
@@ -911,6 +943,12 @@ final class ZControlOverlay: UIView {
             } else {
                 placement = ZPlacement.snap(centre: CGPoint(x: bar.frame.midX, y: bar.frame.midY), safe: physical)
                 layoutBar()
+                // The snap is a spring, not a linear animation.
+                UIView.animate(withDuration: 0.28, delay: 0,
+                               usingSpringWithDamping: 0.82, initialSpringVelocity: 0.4,
+                               options: [.beginFromCurrentState, .allowUserInteraction]) {
+                    self.bar.frame = self.bar.frame
+                }
             }
             layoutExpanded()
         default:
@@ -1284,7 +1322,8 @@ final class ZControlOverlay: UIView {
     /// inside the physical screen. It follows the bar instead of being a permanent full-height side panel.
     private func layoutPanelCard() {
         let physical = physicalBounds
-        let margin = ZControlSpec.pt(16)
+        // 16 pt from the screen edge is the one hard number ZS gave us.
+        let margin = max(16, ZControlSpec.pt(16))
         let gap = ZControlSpec.expandedGap
         let width = min(ZControlSpec.metrics.pt(704), physical.width * 0.52)
         panelStack.layoutIfNeeded()
@@ -1439,16 +1478,22 @@ final class ZControlOverlay: UIView {
         closeMenu()
         closePanel()
         releaseAllInputs()
-        // Hide the pad only: the bar (or the floating icon) stays, so the controls can be opened again (#W333 ⑤).
+        // ZScripter's semantics (#W338 2): the long press hides the *whole* control layer — nothing is left on screen —
+        // and a swipe down anywhere brings it back.
         controlsHidden = true
         expanded = false
-        bar.isHidden = false
-        barHit.isHidden = false
+        bar.isHidden = true
+        barHit.isHidden = true
         sideRow.isHidden = true
         leftColumn.isHidden = true
         rightColumn.isHidden = true
+        panel.isHidden = true
+        keyboard.isHidden = true
+        menu.isHidden = true
         mouseLayer.isHidden = true
         cursor.isHidden = true
+        // A full screen swipe on the host view, installed only while hidden: the overlay passes touches through in that
+        // state, so a recogniser on the overlay itself would never fire.
         let swipe = UISwipeGestureRecognizer(target: self, action: #selector(onRestoreSwipe))
         swipe.direction = .down
         host?.view.addGestureRecognizer(swipe)
@@ -1464,6 +1509,8 @@ final class ZControlOverlay: UIView {
             host?.view.removeGestureRecognizer(swipe)
             restoreSwipe = nil
         }
+        bar.isHidden = false
+        barHit.isHidden = false
         bar.isHidden = false
         layoutBar()
         layoutExpanded()
