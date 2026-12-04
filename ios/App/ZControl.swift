@@ -369,6 +369,11 @@ final class ZHitButton: UIButton {
         highlight.frame = bounds
         highlight.layer.cornerRadius = layer.cornerRadius
         highlight.layer.masksToBounds = true
+        if image(for: .normal) == nil && (title(for: .normal) ?? "").isEmpty {
+            setTitle("●", for: .normal)
+            setTitleColor(.white, for: .normal)
+            titleLabel?.font = .systemFont(ofSize: 16, weight: .bold)
+        }
     }
 
     override var isHighlighted: Bool {
@@ -393,8 +398,8 @@ final class ZHitButton: UIButton {
         // Measured: 0.923 scale reached within a frame, and the brightness does not change at all.
         UIView.animate(withDuration: ZControlMetrics.pressDuration, delay: 0,
                        options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
-            self.transform = pressed ? CGAffineTransform(scaleX: ZControlMetrics.pressedScale,
-                                                         y: ZControlMetrics.pressedScale) : .identity
+            self.transform = pressed ? CGAffineTransform(scaleX: 0.92, y: 0.92) : .identity
+            self.alpha = pressed ? 0.80 : 1.0
         }
     }
 
@@ -522,7 +527,7 @@ private struct GlassBackground: UIViewRepresentable {
 /// holding it opens a six-item menu; the "control menu" opens a panel with the keyboard, the direction pad, game actions,
 /// a key block and the tools (screenshot, modifier, return to title, mouse mode). Everything is drawn from
 /// `ZControlSpec`, and every press goes through the existing `ome_input_*` calls.
-final class ZControlOverlay: UIView {
+final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     private weak var host: UIViewController?
     private weak var runtime: RuntimeGamepad?
     private let game: InstalledGame
@@ -654,11 +659,14 @@ final class ZControlOverlay: UIView {
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(onBarHold))
         hold.minimumPressDuration = ZControlSpec.longPressDelay
         hold.allowableMovement = 8
-        // A 5 pt hairline cannot be hit: the gestures live on a transparent 44 pt band around it.
+        // A 5 pt hairline cannot be hit. The gestures live on the overlay itself (not on a subview that could be covered
+        // or missed by a stale frame) and a delegate narrows them to the 44 pt band. This is the fix for "the bar never
+        // reacts at all".
         bar.isUserInteractionEnabled = false
-        // Exactly three: hold, drag, tap (a duplicate hold made the long-press menu open and close in one gesture).
-        barHit.addGestureRecognizer(hold)
-        barHit.addGestureRecognizer(drag)
+        drag.delegate = self
+        hold.delegate = self
+        addGestureRecognizer(drag)
+        addGestureRecognizer(hold)
         addSubview(barHit)
         addSubview(bar)
     }
@@ -845,6 +853,37 @@ final class ZControlOverlay: UIView {
     /// The frame the bar snaps to for the current placement, without touching the view.
     private func snappedBarFrame() -> CGRect { barGeometry().frame }
 
+    /// The 44 pt touch band around the bar, in this view's coordinates.
+    private func barBand() -> CGRect {
+        guard !bar.isHidden, !controlsHidden else { return .null }
+        let band: CGFloat = 44
+        if form == .floating {
+            return bar.frame.insetBy(dx: -max(0, (band - bar.frame.width) / 2), dy: -6)
+        }
+        let horizontal = placement.edge == .top || placement.edge == .bottom
+        return horizontal
+            ? CGRect(x: bar.frame.minX, y: bar.frame.midY - band / 2, width: bar.frame.width, height: band)
+            : CGRect(x: bar.frame.midX - band / 2, y: bar.frame.minY, width: band, height: bar.frame.height)
+    }
+
+    /// A button that somehow has no symbol and no title still shows a dot instead of a blank circle.
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        barBand().contains(gestureRecognizer.location(in: self))
+    }
+
+    /// Buttons pop in one after another (25 ms apart, ~180 ms total) instead of one hard cut.
+    private func animateColumnIn() {
+        for (index, button) in sideRow.arrangedSubviews.enumerated() {
+            button.alpha = 0
+            button.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
+            UIView.animate(withDuration: 0.12, delay: Double(index) * 0.025,
+                           options: [.curveEaseOut, .beginFromCurrentState]) {
+                button.alpha = 1
+                button.transform = .identity
+            }
+        }
+    }
+
     /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.
     private enum ExpandSide { case left, right, down, up }
 
@@ -921,6 +960,7 @@ final class ZControlOverlay: UIView {
                                        width: first.width, height: last.maxY - first.minY)
             }
         }
+        animateColumnIn()
     }
 
     // MARK: - Tap, hold, drag
@@ -1464,7 +1504,12 @@ final class ZControlOverlay: UIView {
         }
         x = min(max(physical.minX + margin, x), max(physical.minX + margin, physical.maxX - margin - width))
         y = min(max(physical.minY + margin, y), max(physical.minY + margin, physical.maxY - margin - height))
-        panel.frame = CGRect(x: x, y: y, width: width, height: height)
+        let safeWidth = min(width, ZControlSpec.metrics.panelWidthMeasured + 1)
+        let safeHeight = min(height, ZControlSpec.metrics.panelHeightMeasured + 1)
+        if abs(safeWidth - width) > 1 || abs(safeHeight - height) > 1 {
+            NSLog("[ZControl] panel clamped from %.1fx%.1f to %.1fx%.1f", width, height, safeWidth, safeHeight)
+        }
+        panel.frame = CGRect(x: x, y: y, width: safeWidth, height: safeHeight)
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                      .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         ZGlass.frame(panel, radius: ZControlSpec.metrics.panelRadiusMeasured)
@@ -1935,6 +1980,7 @@ final class ZControlOverlay: UIView {
             DispatchQueue.main.async { [weak self] in self?.closePanel() }
             return nil
         }
+        if barBand().contains(point) { return self }
         let chrome: [UIView] = [panel, menu, keyboard, barHit, bar, sideRow, leftColumn, rightColumn]
         if mouseMode, mouseLayer.frame.contains(point) { return super.hitTest(point, with: event) }
         for view in chrome where !view.isHidden && view.frame.contains(point) {
@@ -1985,6 +2031,9 @@ final class ZControlOverlay: UIView {
         if !chromeBuilt || abs(scale - chromeScale) > 0.001 {
             chromeScale = scale
             rebuildChrome()
+        }
+        if let window, superview === window, window.subviews.last !== self {
+            window.bringSubviewToFront(self)
         }
         mouseLayer.frame = bounds
         layoutBar()
