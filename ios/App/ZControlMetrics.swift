@@ -67,7 +67,6 @@ struct ZControlMetrics {
     var capsuleWidth: CGFloat { pt(58) }            // 32.4
     var capsuleHeight: CGFloat { pt(96) }           // 53.6
     var capsuleRadius: CGFloat { pt(29) }           // 16.2
-    var guideSideWidth: CGFloat { pt(734) }         // 409.9: 41% of 874, flush to the right edge
 
     /// A hairline is impossible to hit; every control gets at least this touch band.
     static let minimumHit: CGFloat = 44
@@ -102,6 +101,23 @@ struct ZControlMetrics {
             return (control: blockX, exit: blockX + columnWidth + gap)
         }
         return (exit: blockX, control: blockX + columnWidth + gap)
+    }
+
+    // The floating form opens as one row of seven buttons (#W316): collapse, exit, fast-forward, right click,
+    // keyboard, settings, modifier. Design values: 72 pt squares, 14 pt apart, 20 pt from the left edge, row bottom
+    // 23 pt above the screen bottom.
+    var floatingButtonSize: CGFloat { pt(72) }        // 40.2
+    var floatingSpacing: CGFloat { pt(14) }           // 7.8
+    var floatingLeading: CGFloat { pt(20) }           // 11.2
+    var floatingBottomInset: CGFloat { pt(23) }       // 12.8
+
+    /// The seven frames, left to right, bottom-anchored: the same function the layout uses.
+    func floatingRowFrames(screenWidth: CGFloat, screenHeight: CGFloat) -> [CGRect] {
+        let size = floatingButtonSize
+        let y = screenHeight - floatingBottomInset - size
+        return (0..<7).map { index in
+            CGRect(x: floatingLeading + CGFloat(index) * (size + floatingSpacing), y: y, width: size, height: size)
+        }
     }
 
     /// The guide's side panel: 41% of the screen, flush to the physical right edge.

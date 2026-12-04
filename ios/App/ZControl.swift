@@ -90,6 +90,17 @@ enum ZControlSpec {
         ("move-bottom", "arrow.down.to.line", "Move to bottom edge"),
         ("float", "arrow.up.and.down.and.arrow.left.and.right", "Switch to floating bar")
     ]
+    /// The floating row, left to right (#W316): collapse, exit, fast-forward, right click, keyboard, settings, modifier.
+    static let floatingRow: [(id: String, symbol: String, title: String)] = [
+        ("collapse", "chevron.left", "Collapse"),
+        ("exit", "power", "Exit game"),
+        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
+        ("right-click", "computermouse", "Right click"),
+        ("keyboard", "keyboard", "Keyboard"),
+        ("settings", "gearshape", "Game settings"),
+        ("modifier", "pencil", "Modifier")
+    ]
+
     static let floatingMenu: [(id: String, symbol: String, title: String)] = [
         ("game-menu", "line.3.horizontal", "Game menu"),
         ("hide", "eye.slash", "Hide controls"),
@@ -256,6 +267,16 @@ enum ZKeys {
 }
 
 // MARK: - Glass
+
+/// A button whose touch target can be larger than its frame (the row buttons are 40.2 pt, the target is 44).
+final class ZHitButton: UIButton {
+    var hitInset: CGFloat = 0
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard hitInset > 0 else { return super.point(inside: point, with: event) }
+        return bounds.insetBy(dx: -hitInset, dy: -hitInset).contains(point)
+    }
+}
 
 enum ZGlass {
     /// The bar is light glass, the panel and the menu dark glass: both are `UIVisualEffect`, never a flat imitation.
@@ -511,9 +532,9 @@ final class ZControlOverlay: UIView {
             addColumn(ZControlSpec.sideRight, to: rightColumn)
             addColumn(ZControlSpec.sideLeft, to: leftColumn)
         } else {
-            // The floating icon opens one horizontal row.
-            addColumn(ZControlSpec.sideRight, to: sideRow)
-            addColumn(ZControlSpec.sideLeft, to: sideRow)
+            // The floating icon opens one row of seven: collapse, exit, fast-forward, right click, keyboard,
+            // settings, modifier (#W316).
+            addColumn(ZControlSpec.floatingRow, to: sideRow)
         }
     }
 
@@ -528,7 +549,8 @@ final class ZControlOverlay: UIView {
     }
 
     private func roundButton(_ symbol: String, label: String) -> UIButton {
-        let button = UIButton(type: .system)
+        let button = ZHitButton(type: .system)
+        button.hitInset = max(0, (ZControlMetrics.minimumHit - ZControlSpec.roundButton) / 2)
         let config = UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(24), weight: .semibold)
         button.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
         button.tintColor = .white
@@ -565,7 +587,9 @@ final class ZControlOverlay: UIView {
         if form == .floating {
             let size = ZControlSpec.roundButton
             if floatingOrigin == .zero {
-                floatingOrigin = CGPoint(x: safe.minX + 16, y: safe.maxY - size - 24)
+                let metrics = ZControlSpec.metrics
+                floatingOrigin = CGPoint(x: safe.minX + metrics.floatingLeading,
+                                         y: safe.maxY - metrics.floatingBottomInset - size)
             }
             bar.frame = CGRect(x: floatingOrigin.x, y: floatingOrigin.y, width: size, height: size)
             ZGlass.frame(bar, radius: ZControlSpec.roundRadius)
@@ -650,23 +674,23 @@ final class ZControlOverlay: UIView {
         let gap = ZControlSpec.expandedGap
 
         if form == .floating {
-            // The floating block: the two columns side by side, on the side with room, always inside the screen.
-            let width = leftSize.width + gap + rightSize.width
-            let height = max(leftSize.height, rightSize.height)
-            let side = sideForFloating(block: CGSize(width: width, height: height))
-            var origin: CGPoint
-            switch side {
-            case .right: origin = CGPoint(x: bar.frame.maxX + gap, y: bar.frame.midY - height / 2)
-            case .left: origin = CGPoint(x: bar.frame.minX - gap - width, y: bar.frame.midY - height / 2)
-            case .down: origin = CGPoint(x: bar.frame.midX - width / 2, y: bar.frame.maxY + gap)
-            case .up: origin = CGPoint(x: bar.frame.midX - width / 2, y: bar.frame.minY - gap - height)
+            // One row of seven, bottom-anchored, from the same formula the metrics test asserts.
+            leftColumn.isHidden = true
+            rightColumn.isHidden = true
+            sideRow.isHidden = false
+            sideRow.axis = .horizontal
+            sideRow.spacing = ZControlSpec.metrics.floatingSpacing
+            sideRow.layoutIfNeeded()
+            let frames = ZControlSpec.metrics.floatingRowFrames(screenWidth: physical.width,
+                                                                screenHeight: physical.height)
+            guard let first = frames.first, let last = frames.last else { return }
+            let row = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                             width: last.maxX - first.minX, height: first.height)
+            sideRow.frame = row
+            for (index, button) in sideRow.arrangedSubviews.enumerated() where frames.indices.contains(index) {
+                button.frame = CGRect(x: CGFloat(index) * (first.width + ZControlSpec.metrics.floatingSpacing),
+                                      y: 0, width: first.width, height: first.height)
             }
-            origin.x = min(max(physical.minX + 2, origin.x), max(physical.minX + 2, physical.maxX - width - 2))
-            origin.y = min(max(physical.minY + 2, origin.y), max(physical.minY + 2, physical.maxY - height - 2))
-            // The block keeps the exit column next to the bar and the control column outside it.
-            rightColumn.frame = CGRect(x: origin.x, y: origin.y, width: rightSize.width, height: rightSize.height)
-            leftColumn.frame = CGRect(x: origin.x + rightSize.width + gap, y: origin.y,
-                                      width: leftSize.width, height: leftSize.height)
             return
         }
 
@@ -683,17 +707,22 @@ final class ZControlOverlay: UIView {
         origin.x = min(max(physical.minX + 2, origin.x), max(physical.minX + 2, physical.maxX - blockWidth - 2))
         origin.y = min(max(physical.minY + 2, origin.y), max(physical.minY + 2, physical.maxY - blockHeight - 2))
         // Right column (exit/session/fast-forward/right click) sits nearest the bar, the control column beyond it.
-        // Exit/session/fast-forward/right-click sits next to the bar; control/settings/modifier beyond it.
+        // Exit/session/fast-forward/right-click sits next to the bar; control/settings/modifier beyond it. The column
+        // positions come from the same helper the unit test asserts.
+        let dockedSide: String
         switch sideForDockedEdge() {
-        case .left, .down:      // the block is left of / below the bar: the bar is on the right
-            leftColumn.frame = CGRect(x: origin.x, y: origin.y, width: leftSize.width, height: leftSize.height)
-            rightColumn.frame = CGRect(x: origin.x + leftSize.width + gap, y: origin.y,
-                                       width: rightSize.width, height: rightSize.height)
-        case .right, .up:       // the block is right of / above the bar: the bar is on the left
-            rightColumn.frame = CGRect(x: origin.x, y: origin.y, width: rightSize.width, height: rightSize.height)
-            leftColumn.frame = CGRect(x: origin.x + rightSize.width + gap, y: origin.y,
-                                      width: leftSize.width, height: leftSize.height)
+        case .left: dockedSide = "left"
+        case .right: dockedSide = "right"
+        case .down: dockedSide = "down"
+        case .up: dockedSide = "up"
         }
+        let columns = ZControlSpec.metrics.columnX(side: dockedSide, blockX: origin.x,
+                                                   blockWidth: leftSize.width + gap + rightSize.width,
+                                                   columnWidth: leftSize.width, gap: gap)
+        leftColumn.frame = CGRect(x: columns.control, y: origin.y,
+                                  width: leftSize.width, height: leftSize.height)
+        rightColumn.frame = CGRect(x: columns.exit, y: origin.y,
+                                   width: rightSize.width, height: rightSize.height)
     }
 
     // MARK: - Tap, hold, drag
@@ -745,6 +774,9 @@ final class ZControlOverlay: UIView {
 
     @objc private func sideButtonTapped(_ sender: UIButton) {
         switch sender.accessibilityIdentifier {
+        case "collapse":
+            expanded = false
+            layoutExpanded()
         case "exit": askExit()
         case "session": sessionLog()
         case "fast-forward": runtime?.toggleSkip()
@@ -752,6 +784,8 @@ final class ZControlOverlay: UIView {
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()
         case "modifier": presentModifier()
+        case "keyboard": toggleKeyboard()
+        case "settings": presentGamepadSettings()
         default: break
         }
     }
@@ -1123,6 +1157,8 @@ final class ZControlOverlay: UIView {
             holdKey(sender.accessibilityIdentifier ?? "")
         case "screenshot": runtime?.screenshot()
         case "modifier": presentModifier()
+        case "keyboard": toggleKeyboard()
+        case "settings": presentGamepadSettings()
         case "title": ome_request_return_to_title()
         case "mouse": toggleMouseMode()
         case "speed": cycleSpeed()

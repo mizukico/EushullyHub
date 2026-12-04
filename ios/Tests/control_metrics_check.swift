@@ -86,6 +86,19 @@ check("capsule y", capsuleRight.y, 215.0, tolerance: 0.3)
 let capsuleLeft = phone.capsuleOrigin(barOnLeft: true, screenWidth: 874, screenHeight: 402)
 check("capsule x (bar on the left)", capsuleLeft.x, 874 - 32.4 - 11.2, tolerance: 0.3)
 
+// The floating form is one row of seven (#W316): 40.2 pt squares, 7.8 apart, first left edge 11.2, row bottom 12.8.
+let row = phone.floatingRowFrames(screenWidth: 874, screenHeight: 402)
+check("floating row count", row.count == 7)
+if let first = row.first, let last = row.last {
+    check("row first left edge", first.minX, 11.2, tolerance: 0.2)
+    check("row button width", first.width, 40.2, tolerance: 0.1)
+    check("row button height", first.height, 40.2, tolerance: 0.1)
+    check("row last right edge", last.maxX, 11.2 + 7 * 40.2 + 6 * 7.8, tolerance: 0.3)
+    check("row bottom edge", first.maxY, 402 - 12.8, tolerance: 0.2)
+    check("row is a single line", row.allSatisfy { abs($0.midY - first.midY) < 0.01 })
+    check("row buttons do not overlap", zip(row, row.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 0.01 })
+    check("row touch band is 44", max(ZControlMetrics.minimumHit, first.width), 44)
+}
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)
