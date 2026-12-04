@@ -57,14 +57,14 @@ struct ZGuidePosition {
     }
 }
 
-// MARK: - The guide window, its capsule and its memory
+// MARK: - The guide guideWindow, its capsule and its memory
 
-/// The in-game guide (#W270): a draggable/resizable floating window (A) that can widen into a side panel (B), a capsule
+/// The in-game guide (#W270): a draggable/resizable floating guideWindow (A) that can widen into a side panel (B), a capsule
 /// it collapses into (tap reopens at the same place, long-press offers 关闭攻略), and the four renderers the plan asks
 /// for — a long-strip image reader, a PDFKit page flipper, a TXT reader with codepage detection, and a WKWebView that
 /// refuses anything but https.
 final class ZGuideView: UIView {
-    /// The window's two shapes.
+    /// The guideWindow's two shapes.
     enum Form: String { case floating, side }
 
     private weak var host: UIViewController?
@@ -76,7 +76,7 @@ final class ZGuideView: UIView {
     private var form: Form = .floating
 
     // Chrome
-    private let window = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    private let guideWindow = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
     private let titleLabel = UILabel()
     private let body = UIView()
     private let footer = UILabel()
@@ -125,19 +125,19 @@ final class ZGuideView: UIView {
     // MARK: - Window chrome
 
     private func buildWindow() {
-        window.isHidden = true
-        window.isUserInteractionEnabled = true
-        ZGlass.frame(window, radius: 22)
-        addSubview(window)
+        guideWindow.isHidden = true
+        guideWindow.isUserInteractionEnabled = true
+        ZGlass.frame(guideWindow, radius: 22)
+        addSubview(guideWindow)
 
         header = UIView()
         header.isUserInteractionEnabled = true
         header.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView.addSubview(header)
+        guideWindow.contentView.addSubview(header)
         NSLayoutConstraint.activate([
-            header.leadingAnchor.constraint(equalTo: window.contentView.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: window.contentView.trailingAnchor),
-            header.topAnchor.constraint(equalTo: window.contentView.topAnchor),
+            header.leadingAnchor.constraint(equalTo: guideWindow.contentView.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: guideWindow.contentView.trailingAnchor),
+            header.topAnchor.constraint(equalTo: guideWindow.contentView.topAnchor),
             header.heightAnchor.constraint(equalToConstant: 40)
         ])
 
@@ -171,26 +171,26 @@ final class ZGuideView: UIView {
 
         body.translatesAutoresizingMaskIntoConstraints = false
         body.clipsToBounds = true
-        window.contentView.addSubview(body)
+        guideWindow.contentView.addSubview(body)
         footer.textColor = UIColor(white: 1, alpha: 0.62)
         footer.font = .systemFont(ofSize: 11)
         footer.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView.addSubview(footer)
+        guideWindow.contentView.addSubview(footer)
         hint.textColor = UIColor(white: 1, alpha: 0.62)
         hint.font = .systemFont(ofSize: 11)
         hint.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView.addSubview(hint)
+        guideWindow.contentView.addSubview(hint)
         hint.text = HubLanguage.text("Double tap to fit · pinch to zoom · outside taps still reach the game")
 
         NSLayoutConstraint.activate([
-            body.leadingAnchor.constraint(equalTo: window.contentView.leadingAnchor),
-            body.trailingAnchor.constraint(equalTo: window.contentView.trailingAnchor),
+            body.leadingAnchor.constraint(equalTo: guideWindow.contentView.leadingAnchor),
+            body.trailingAnchor.constraint(equalTo: guideWindow.contentView.trailingAnchor),
             body.topAnchor.constraint(equalTo: header.bottomAnchor),
             body.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -2),
-            footer.leadingAnchor.constraint(equalTo: window.contentView.leadingAnchor, constant: 14),
-            footer.bottomAnchor.constraint(equalTo: window.contentView.bottomAnchor, constant: -8),
+            footer.leadingAnchor.constraint(equalTo: guideWindow.contentView.leadingAnchor, constant: 14),
+            footer.bottomAnchor.constraint(equalTo: guideWindow.contentView.bottomAnchor, constant: -8),
             footer.heightAnchor.constraint(equalToConstant: 16),
-            hint.trailingAnchor.constraint(equalTo: window.contentView.trailingAnchor, constant: -14),
+            hint.trailingAnchor.constraint(equalTo: guideWindow.contentView.trailingAnchor, constant: -14),
             hint.centerYAnchor.constraint(equalTo: footer.centerYAnchor)
         ])
 
@@ -201,12 +201,12 @@ final class ZGuideView: UIView {
         ZGlass.frame(resizeHandle, radius: 6)
         resizeHandle.backgroundColor = UIColor(white: 1, alpha: 0.25)
         resizeHandle.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView.addSubview(resizeHandle)
+        guideWindow.contentView.addSubview(resizeHandle)
         NSLayoutConstraint.activate([
             resizeHandle.widthAnchor.constraint(equalToConstant: 18),
             resizeHandle.heightAnchor.constraint(equalToConstant: 18),
-            resizeHandle.trailingAnchor.constraint(equalTo: window.contentView.trailingAnchor, constant: -10),
-            resizeHandle.bottomAnchor.constraint(equalTo: window.contentView.bottomAnchor, constant: -26)
+            resizeHandle.trailingAnchor.constraint(equalTo: guideWindow.contentView.trailingAnchor, constant: -10),
+            resizeHandle.bottomAnchor.constraint(equalTo: guideWindow.contentView.bottomAnchor, constant: -26)
         ])
         resizeHandle.addGestureRecognizer(grip)
     }
@@ -224,7 +224,7 @@ final class ZGuideView: UIView {
 
     // MARK: - Open / close / collapse
 
-    /// Shows the guide on a source; the window comes back where this game last had it.
+    /// Shows the guide on a source; the guideWindow comes back where this game last had it.
     func open(_ source: ZGuideSource) {
         self.source = source
         remember(source)
@@ -237,7 +237,7 @@ final class ZGuideView: UIView {
         capsule?.removeFromSuperview()
         capsule = nil
         hideCapsuleMenu()
-        window.isHidden = false
+        guideWindow.isHidden = false
         isUserInteractionEnabled = true
         form = Form(rawValue: defaults.string(forKey: formKey) ?? "") ?? .floating
         layoutWindow()
@@ -248,22 +248,22 @@ final class ZGuideView: UIView {
         let safe = safeBounds
         if form == .side {
             let width = min(max(safe.width * 0.40, 420), safe.width * 0.50)
-            window.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
-            window.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-            ZGlass.frame(window, radius: 28)
-            window.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+            guideWindow.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
+            guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+            ZGlass.frame(guideWindow, radius: 28)
+            guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
             return
         }
 
-        window.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
+        guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                       .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-        ZGlass.frame(window, radius: 22)
+        ZGlass.frame(guideWindow, radius: 22)
         if let stored = defaults.string(forKey: frameKey), let frame = parseFrame(stored, safe: safe) {
-            window.frame = frame
+            guideWindow.frame = frame
         } else {
             let width: CGFloat = min(620, safe.width - 40)
             let height: CGFloat = min(500, safe.height - 40)
-            window.frame = CGRect(x: safe.minX + 40, y: safe.minY + 40, width: width, height: height)
+            guideWindow.frame = CGRect(x: safe.minX + 40, y: safe.minY + 40, width: width, height: height)
         }
     }
 
@@ -271,7 +271,7 @@ final class ZGuideView: UIView {
     @objc private func collapseToCapsule() {
         saveFrame()
         savePosition()
-        window.isHidden = true
+        guideWindow.isHidden = true
         showCapsule()
         hint.isHidden = true
     }
@@ -285,7 +285,7 @@ final class ZGuideView: UIView {
 
     @objc private func closeGuide() {
         savePosition()
-        window.isHidden = true
+        guideWindow.isHidden = true
         isUserInteractionEnabled = false
         hideCapsuleMenu()
         capsule?.removeFromSuperview()
@@ -773,7 +773,7 @@ final class ZGuideView: UIView {
     }
 
     private func saveFrame() {
-        defaults.set("\(window.frame.minX),\(window.frame.minY),\(window.frame.width),\(window.frame.height)",
+        defaults.set("\(guideWindow.frame.minX),\(guideWindow.frame.minY),\(guideWindow.frame.width),\(guideWindow.frame.height)",
                      forKey: frameKey)
     }
 
@@ -793,15 +793,15 @@ final class ZGuideView: UIView {
     @objc private func onDrag(_ recognizer: UIPanGestureRecognizer) {
         guard form == .floating else { return }
         let translation = recognizer.translation(in: self)
-        if recognizer.state == .began { dragOrigin = window.frame.origin }
+        if recognizer.state == .began { dragOrigin = guideWindow.frame.origin }
         if recognizer.state == .changed {
-            window.frame.origin = CGPoint(x: dragOrigin.x + translation.x, y: dragOrigin.y + translation.y)
+            guideWindow.frame.origin = CGPoint(x: dragOrigin.x + translation.x, y: dragOrigin.y + translation.y)
         }
         if recognizer.state == .ended || recognizer.state == .cancelled {
             let safe = safeBounds
-            window.frame.origin = CGPoint(
-                x: min(max(safe.minX - window.frame.width + 80, window.frame.minX), safe.maxX - 80),
-                y: min(max(safe.minY, window.frame.minY), max(safe.minY, safe.maxY - 60)))
+            guideWindow.frame.origin = CGPoint(
+                x: min(max(safe.minX - guideWindow.frame.width + 80, guideWindow.frame.minX), safe.maxX - 80),
+                y: min(max(safe.minY, guideWindow.frame.minY), max(safe.minY, safe.maxY - 60)))
             saveFrame()
         }
     }
@@ -812,11 +812,11 @@ final class ZGuideView: UIView {
     @objc private func onResize(_ recognizer: UIPanGestureRecognizer) {
         guard form == .floating else { return }
         let translation = recognizer.translation(in: self)
-        if recognizer.state == .began { resizeOrigin = window.frame.size }
+        if recognizer.state == .began { resizeOrigin = guideWindow.frame.size }
         if recognizer.state == .changed {
             let width = max(320, min(safeBounds.width - 20, resizeOrigin.width + translation.x))
             let height = max(240, min(safeBounds.height - 20, resizeOrigin.height + translation.y))
-            window.frame.size = CGSize(width: width, height: height)
+            guideWindow.frame.size = CGSize(width: width, height: height)
         }
         if recognizer.state == .ended || recognizer.state == .cancelled { saveFrame() }
     }
@@ -832,7 +832,7 @@ final class ZGuideView: UIView {
     // MARK: - Hit testing (outside taps belong to the game)
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let inWindow = !window.isHidden && window.frame.contains(point)
+        let inWindow = !guideWindow.isHidden && guideWindow.frame.contains(point)
         let inCapsule = capsule.map { !$0.isHidden && $0.frame.contains(point) } ?? false
         let inMenu = capsuleMenu.map { $0.frame.contains(point) } ?? false
         guard inWindow || inCapsule || inMenu else { return nil }
