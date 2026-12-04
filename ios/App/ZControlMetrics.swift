@@ -1,3 +1,4 @@
+import Foundation
 import CoreGraphics
 
 /// The control layer's geometry, free of UIKit so it can be checked by a unit test on any platform.
