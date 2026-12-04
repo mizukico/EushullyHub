@@ -29,8 +29,12 @@ jobs:
         run: dotnet workload install mobile-librarybuilder --skip-manifest-update
       - name: Control layer metrics test
         run: |
-          xcrun swiftc ios/App/ZControlMetrics.swift ios/Tests/test_control_metrics.swift -o /tmp/zcontrol-metrics
-          /tmp/zcontrol-metrics
+          mkdir -p /tmp/zcontrol-metrics
+          cp ios/App/ZControlMetrics.swift /tmp/zcontrol-metrics/
+          # Top-level code is only legal in a file called main.swift.
+          cp ios/Tests/control_metrics_check.swift /tmp/zcontrol-metrics/main.swift
+          xcrun swiftc /tmp/zcontrol-metrics/ZControlMetrics.swift /tmp/zcontrol-metrics/main.swift -o /tmp/zcontrol-metrics/run
+          /tmp/zcontrol-metrics/run
       - name: Build and verify unsigned IPA
         run: |
           bash ios/build-app.sh ipa
