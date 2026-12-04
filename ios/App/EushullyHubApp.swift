@@ -547,7 +547,9 @@ private struct GameDetailView: View {
             overlay.useZControl()
             host.view.addSubview(overlay)
             let control = ZControlOverlay(host: host, game: game, runtime: overlay)
-            host.view.addSubview(control)
+            // On the window, not the game view: with letterboxing the picture is smaller than the screen and the bar
+            // docks to the screen edge (it still lets every touch outside its own chrome through to the game).
+            (host.view.window ?? host.view).addSubview(control)
             runtime = overlay
             zcontrol = control
         }, { runtime?.tick(); zcontrol?.tick() },

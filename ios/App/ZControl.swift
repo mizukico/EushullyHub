@@ -4,43 +4,59 @@ import UIKit
 // MARK: - The spec (one file: numbers, shapes and labels; the GDScript port mirrors this table)
 
 enum ZControlSpec {
-    // Side bar: a hairline when collapsed (9 x 113, radius 4.5), only wider when open (22 x 113, radius 11).
-    static let barWidth: CGFloat = 9
-    static let barWidthExpanded: CGFloat = 22
-    static let barLength: CGFloat = 113
-    static let barRadius: CGFloat = 4.5
-    static let barRadiusExpanded: CGFloat = 11
-    static let barMargin: CGFloat = 16
-    static let roundButton: CGFloat = 72
-    static let roundRadius: CGFloat = 21
-    static let roundSpacing: CGFloat = 12
-    static let expandedGap: CGFloat = 12
+    // Every value below is written in the prototype's design space (1565 x 720) and converted to screen points with
+    // `scale` = screen width / 1565 (an iPhone's 874 pt gives 0.5585). The overlay sets it once per layout.
+    static var scale: CGFloat = 1
+
+    static func pt(_ design: CGFloat) -> CGFloat { design * scale }
+
+    // Side bar: a hairline when collapsed (9 x 113 -> 5 x 63 pt), only wider when open (22 x 113 -> 12 x 63 pt).
+    static var barWidth: CGFloat { pt(9) }
+    static var barWidthExpanded: CGFloat { pt(22) }
+    static var barLength: CGFloat { pt(113) }
+    static var barRadius: CGFloat { pt(4.5) }
+    static var barRadiusExpanded: CGFloat { pt(11) }
+    static var barMargin: CGFloat { pt(16) }
+    static var roundButton: CGFloat { pt(72) }
+    static var roundRadius: CGFloat { pt(21) }
+    static var roundSpacing: CGFloat { pt(12) }
+    static var expandedGap: CGFloat { pt(12) }
 
     // Long-press menu
     static let menuWidthShare: CGFloat = 0.56
-    static let menuWidthMin: CGFloat = 300
-    static let menuWidthMax: CGFloat = 430
-    static let menuRowHeight: CGFloat = 56
-    static let menuRadius: CGFloat = 24
-    static let menuPadding: CGFloat = 10
+    static var menuWidthMin: CGFloat { pt(300) }
+    static var menuWidthMax: CGFloat { pt(430) }
+    static var menuRowHeight: CGFloat { pt(52) }
+    static var menuRadius: CGFloat { pt(24) }
+    static var menuPadding: CGFloat { pt(10) }
 
     // Control panel
     static let panelWidthShare: CGFloat = 0.45
-    static let panelWidthMin: CGFloat = 600
-    static let panelWidthMax: CGFloat = 760
-    static let panelRadius: CGFloat = 28
-    static let panelPadding: CGFloat = 18
+    static var panelWidthMin: CGFloat { pt(600) }
+    static var panelWidthMax: CGFloat { pt(760) }
+    static var panelRadius: CGFloat { pt(28) }
+    static var panelPadding: CGFloat { pt(18) }
+    static var panelFixedWidth: CGFloat { pt(704) }
     static let gridColumns = 3
-    static let gridButtonHeight: CGFloat = 70
-    static let gridButtonWidth: CGFloat = 210
-    static let gridSpacing: CGFloat = 10
+    static var gridButtonHeight: CGFloat { pt(70) }
+    static var gridButtonWidth: CGFloat { pt(210) }
+    static var gridSpacing: CGFloat { pt(10) }
 
     // Behaviour
     static let longPressDelay: TimeInterval = 0.5
     static let holdDragDelay: TimeInterval = 0.35
     static let scrollNotchPixels: CGFloat = 26
     static let dialogueBandShare: CGFloat = 0.22
-    static let dialogueBandMax: CGFloat = 140
+    static var dialogueBandMax: CGFloat { pt(140) }
+
+    // Guide window and its capsule (design: 620 x 500 and 58 x 96).
+    static var guideWindowWidth: CGFloat { pt(620) }
+    static var guideWindowHeight: CGFloat { pt(500) }
+    static var guideWindowRadius: CGFloat { pt(22) }
+    static var guideCapsuleWidth: CGFloat { pt(58) }
+    static var guideCapsuleHeight: CGFloat { pt(96) }
+    static var guideCapsuleRadius: CGFloat { pt(29) }
+    static var guideHeaderHeight: CGFloat { pt(40) }
 
     /// SF Symbols for the two columns beside the bar, top to bottom. "BUG report" is our modifier.
     static let sideRight: [(id: String, symbol: String, title: String)] = [
@@ -60,6 +76,7 @@ enum ZControlSpec {
         ("game-menu", "line.3.horizontal", "Game menu"),
         ("hide", "eye.slash", "Hide controls"),
         ("move-left", "arrow.left.to.line", "Move to left edge"),
+        ("move-right", "arrow.right.to.line", "Move to right edge"),
         ("move-top", "arrow.up.to.line", "Move to top edge"),
         ("move-bottom", "arrow.down.to.line", "Move to bottom edge"),
         ("float", "arrow.up.and.down.and.arrow.left.and.right", "Switch to floating bar")
@@ -245,8 +262,9 @@ enum ZGlass {
         return view
     }
 
-    static let barTint = UIColor.white.withAlphaComponent(0.30)
-    static let panelTint = UIColor.black.withAlphaComponent(0.42)
+    /// Design values: the bar is white glass at 55%, every dark surface is #0C0F16 at 72% (CONTROL-LAYER-SPEC.md).
+    static let barTint = UIColor(white: 1, alpha: 0.55)
+    static let panelTint = UIColor(red: 12.0 / 255, green: 15.0 / 255, blue: 22.0 / 255, alpha: 0.72)
     static let rowTint = UIColor(white: 0.55, alpha: 0.22)
     static let border = UIColor(white: 1.0, alpha: 0.28)
 
@@ -258,6 +276,36 @@ enum ZGlass {
             view.layer.borderColor = border ? ZGlass.border.cgColor : UIColor.clear.cgColor
         }
     }
+}
+
+/// The modifier, presented as a glass sheet (#W277): the same dark glass as the panel, a grabber, and the live view
+/// inside it — no full-screen NavigationView of its own.
+private struct ZModifierSheet: View {
+    let game: InstalledGame
+
+    var body: some View {
+        NavigationView {
+            GameModifierView(game: game, live: true)
+                .navigationTitle(HubLanguage.text("Modifier"))
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        .navigationViewStyle(.stack)
+        .tint(HubTheme.primary)
+        .background(GlassBackground())
+    }
+}
+
+private struct GlassBackground: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        let view = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+        let fill = UIView()
+        fill.backgroundColor = ZGlass.panelTint
+        fill.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.contentView.addSubview(fill)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIVisualEffectView, context: Context) {}
 }
 
 // MARK: - The overlay
@@ -288,7 +336,7 @@ final class ZControlOverlay: UIView {
     private var sideButtons: [UIButton] = []
 
     // Long-press menu
-    private let menu = ZGlass.make(style: .systemMaterialLight, tint: ZGlass.barTint)
+    private let menu = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
     private let menuStack = UIStackView()
 
     // Control panel
@@ -348,6 +396,19 @@ final class ZControlOverlay: UIView {
     required init?(coder: NSCoder) { nil }
 
     private var safeBounds: CGRect { bounds.inset(by: safeAreaInsets) }
+
+    /// The screen's safe area in this view's coordinates: with letterboxing the game view is smaller than the screen,
+    /// and the bar has to dock to the screen edge, not to the picture's edge.
+    private var screenSafeBounds: CGRect {
+        guard let window else { return safeBounds }
+        return window.convert(window.bounds, to: self).inset(by: window.safeAreaInsets)
+    }
+
+    /// The design-to-points factor for this screen (the prototype is 1565 pt wide).
+    private var designScale: CGFloat {
+        let width = window?.bounds.width ?? UIScreen.main.bounds.width
+        return width > 0 ? width / 1565 : 1
+    }
 
     // MARK: - Bar
 
@@ -443,7 +504,8 @@ final class ZControlOverlay: UIView {
     /// Places the bar: a hairline on an edge when collapsed, a slightly wider line when the columns are open, and a
     /// 72 square when floating.
     private func layoutBar() {
-        let safe = safeBounds
+        ZControlSpec.scale = designScale
+        let safe = screenSafeBounds
         if form == .floating {
             let size = ZControlSpec.roundButton
             if floatingOrigin == .zero {
@@ -478,6 +540,7 @@ final class ZControlOverlay: UIView {
     }
 
     private func layoutExpanded() {
+        ZControlSpec.scale = designScale
         guard expanded else {
             for stack in [sideRow, leftColumn, rightColumn] { stack.isHidden = true }
             layoutBar()
@@ -609,7 +672,7 @@ final class ZControlOverlay: UIView {
             config.title = HubLanguage.text(spec.title)
             config.imagePadding = 14
             config.baseForegroundColor = .white
-            config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+            config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
             config.background.backgroundColor = UIColor.clear
             button.configuration = config
             button.contentHorizontalAlignment = .leading
@@ -650,6 +713,7 @@ final class ZControlOverlay: UIView {
         case "game-menu": ome_input_key(27, 1); ome_input_key(27, 0)
         case "hide": hideControls()
         case "move-left": placement = ZPlacement(edge: .left, offset: placement.offset); layoutBar(); layoutExpanded()
+        case "move-right": placement = ZPlacement(edge: .right, offset: placement.offset); layoutBar(); layoutExpanded()
         case "move-top": placement = ZPlacement(edge: .top, offset: placement.offset); layoutBar(); layoutExpanded()
         case "move-bottom": placement = ZPlacement(edge: .bottom, offset: placement.offset); layoutBar(); layoutExpanded()
         case "float": setForm(.floating)
@@ -888,8 +952,8 @@ final class ZControlOverlay: UIView {
         expanded = false
         layoutExpanded()
         let safe = safeBounds
-        let width = min(max(safe.width * ZControlSpec.panelWidthShare, ZControlSpec.panelWidthMin),
-                        min(ZControlSpec.panelWidthMax, safe.width - 20))
+        let safe = screenSafeBounds
+        let width = min(ZControlSpec.panelFixedWidth, safe.width - 8)
         panel.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
         panel.isHidden = false
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Control panel"))
@@ -963,18 +1027,14 @@ final class ZControlOverlay: UIView {
 
     private func presentModifier() {
         guard let host else { return }
-        let view = NavigationView {
-            GameModifierView(game: game, live: true)
-                .navigationTitle(HubLanguage.text("Modifier"))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(HubLanguage.text("Done")) { [weak self] in self?.host?.dismiss(animated: true) }
-                    }
-                }
+        let sheet = UIHostingController(rootView: ZModifierSheet(game: game))
+        sheet.modalPresentationStyle = .pageSheet
+        if let presentation = sheet.sheetPresentationController {
+            presentation.detents = [.medium(), .large()]
+            presentation.prefersGrabberVisible = true
+            presentation.preferredCornerRadius = ZControlSpec.pt(22)
         }
-        .navigationViewStyle(.stack)
-        .tint(HubTheme.primary)
-        host.present(UIHostingController(rootView: view), animated: true)
+        host.present(sheet, animated: true)
     }
 
     private func presentGamepadSettings() {
@@ -1013,6 +1073,7 @@ final class ZControlOverlay: UIView {
     private func openGuide() {
         closeMenu()
         guard let host else { return }
+        ZControlSpec.scale = designScale
         if guide == nil { guide = ZGuideView(host: host, gameID: game.id) }
         guard let guide else { return }
         if guide.superview == nil { addSubview(guide) }
@@ -1357,9 +1418,8 @@ final class ZControlOverlay: UIView {
         layoutExpanded()
         layoutCursor()
         if !panel.isHidden {
-            let safe = safeBounds
-            let width = min(max(safe.width * ZControlSpec.panelWidthShare, ZControlSpec.panelWidthMin),
-                            min(ZControlSpec.panelWidthMax, safe.width - 20))
+            let safe = screenSafeBounds
+            let width = min(ZControlSpec.panelFixedWidth, safe.width - 8)
             panel.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
         }
     }

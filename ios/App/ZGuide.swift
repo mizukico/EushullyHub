@@ -127,7 +127,7 @@ final class ZGuideView: UIView {
     private func buildWindow() {
         guideWindow.isHidden = true
         guideWindow.isUserInteractionEnabled = true
-        ZGlass.frame(guideWindow, radius: 22)
+        ZGlass.frame(guideWindow, radius: ZControlSpec.guideWindowRadius)
         addSubview(guideWindow)
 
         header = UIView()
@@ -138,7 +138,7 @@ final class ZGuideView: UIView {
             header.leadingAnchor.constraint(equalTo: guideWindow.contentView.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: guideWindow.contentView.trailingAnchor),
             header.topAnchor.constraint(equalTo: guideWindow.contentView.topAnchor),
-            header.heightAnchor.constraint(equalToConstant: 40)
+            header.heightAnchor.constraint(equalToConstant: ZControlSpec.guideHeaderHeight)
         ])
 
         titleLabel.text = HubLanguage.text("Guide")
@@ -250,7 +250,7 @@ final class ZGuideView: UIView {
             let width = min(max(safe.width * 0.40, 420), safe.width * 0.50)
             guideWindow.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
             guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-            ZGlass.frame(guideWindow, radius: 28)
+            ZGlass.frame(guideWindow, radius: ZControlSpec.panelRadius)
             guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
             return
         }
@@ -261,8 +261,8 @@ final class ZGuideView: UIView {
         if let stored = defaults.string(forKey: frameKey), let frame = parseFrame(stored, safe: safe) {
             guideWindow.frame = frame
         } else {
-            let width: CGFloat = min(620, safe.width - 40)
-            let height: CGFloat = min(500, safe.height - 40)
+            let width = min(ZControlSpec.guideWindowWidth, safe.width - ZControlSpec.pt(40))
+            let height = min(ZControlSpec.guideWindowHeight, safe.height - ZControlSpec.pt(40))
             guideWindow.frame = CGRect(x: safe.minX + 40, y: safe.minY + 40, width: width, height: height)
         }
     }
@@ -303,8 +303,9 @@ final class ZGuideView: UIView {
         }
         let button = ZGlassButton(symbol: "book.closed.fill", label: HubLanguage.text("Guide"))
         button.accessibilityIdentifier = "guide-capsule"
-        button.frame = CGRect(x: 20, y: safeBounds.maxY - 96 - 238, width: 58, height: 96)
-        button.layer.cornerRadius = 29
+        button.frame = CGRect(x: ZControlSpec.pt(16), y: safeBounds.maxY - ZControlSpec.guideCapsuleHeight - ZControlSpec.pt(238),
+                              width: ZControlSpec.guideCapsuleWidth, height: ZControlSpec.guideCapsuleHeight)
+        button.layer.cornerRadius = ZControlSpec.guideCapsuleRadius
         button.addTarget(self, action: #selector(capsuleTapped), for: .touchUpInside)
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(capsuleHeld(_:)))
         hold.minimumPressDuration = 0.5

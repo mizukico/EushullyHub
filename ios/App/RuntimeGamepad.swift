@@ -416,7 +416,8 @@ final class RuntimeGamepad: UIView {
     /// Hands the screen to `ZControlOverlay`: the pad's own controls and menu disappear, its input plumbing stays.
     func useZControl() {
         touchControlsSuppressed = true
-        menu.isHidden = true
+        // The old ellipsis button goes for good: the ZScripter-style bar is the only control surface now.
+        menu.removeFromSuperview()
         rebuild()
     }
 
