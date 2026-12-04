@@ -45,6 +45,26 @@ enum ZControlSpec {
     static var padWidth: CGFloat { metrics.padWidth }
     static var padHeight: CGFloat { metrics.padHeight }
 
+    /// SF Symbol with fallbacks: a symbol missing on the running OS would otherwise draw a blank button (#W333 ②).
+    static func symbolImage(_ name: String, pointSize: CGFloat = 24, weight: UIImage.SymbolWeight = .semibold)
+        -> UIImage? {
+        let fallbacks: [String: [String]] = [
+            "cursorarrow.click": ["cursorarrow", "hand.tap"],
+            "square.grid.2x2": ["square.grid.2x2.fill"],
+            "gearshape": ["gear"],
+            "pencil": ["pencil.circle"],
+            "backward.end.fill": ["backward.end", "backward.fill"],
+            "chevron.left": ["chevron.left.circle", "chevron.backward"]
+        ]
+        let configuration = UIImage.SymbolConfiguration(pointSize: pt(pointSize), weight: weight)
+        for candidate in [name] + (fallbacks[name] ?? []) {
+            if let image = UIImage(systemName: candidate, withConfiguration: configuration) {
+                return image
+            }
+        }
+        return nil
+    }
+
     // Type scale (design 22/18/17/15 -> 12.3/10.1/9.5/8.4 pt)
     static var panelTitleSize: CGFloat { metrics.panelTitleSize }
     static var menuTitleSize: CGFloat { metrics.menuTitleSize }
@@ -95,7 +115,7 @@ enum ZControlSpec {
         ("collapse", "chevron.left", "Collapse"),
         ("exit", "power", "Exit game"),
         ("fast-forward", "backward.end.fill", "Keep fast-forward"),
-        ("right-click", "computermouse", "Right click"),
+        ("right-click", "cursorarrow.click", "Right click"),
         ("session", "square.grid.2x2", "Open session log"),
         ("settings", "gearshape", "Game settings"),
         ("modifier", "pencil", "Modifier")
@@ -268,9 +288,117 @@ enum ZKeys {
 
 // MARK: - Glass
 
-/// A button whose touch target can be larger than its frame (the row buttons are 40.2 pt, the target is 44).
+/// A dark glass card presented as a sheet: title on the left, close on the right, the content inset below. The same
+/// look as the control panel, so no native form ever appears (#W333 ③).
+final class ZGlassSheetHost: UIViewController {
+    private let card = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    private let titleLabel = UILabel()
+    private let content: UIViewController
+
+    init(title: String, content: UIViewController) {
+        self.content = content
+        super.init(nibName: nil, bundle: nil)
+        titleLabel.text = title
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        ZGlass.frame(card, radius: ZControlSpec.pt(18))
+        card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: ZControlSpec.pt(16)),
+            card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -ZControlSpec.pt(16)),
+            card.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: ZControlSpec.pt(16)),
+            card.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -ZControlSpec.pt(16))
+        ])
+
+        titleLabel.textColor = .white
+        titleLabel.font = .systemFont(ofSize: ZControlSpec.panelTitleSize, weight: .bold)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        card.contentView.addSubview(titleLabel)
+
+        let close = UIButton(type: .system)
+        close.setImage(ZControlSpec.symbolImage("xmark", pointSize: 20), for: .normal)
+        close.tintColor = .white
+        close.accessibilityLabel = HubLanguage.text("Close")
+        close.translatesAutoresizingMaskIntoConstraints = false
+        close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        card.contentView.addSubview(close)
+
+        addChild(content)
+        content.view.translatesAutoresizingMaskIntoConstraints = false
+        content.view.backgroundColor = .clear
+        card.contentView.addSubview(content.view)
+        content.didMove(toParent: self)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: ZControlSpec.panelPadding),
+            titleLabel.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: ZControlSpec.pt(18)),
+            close.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -ZControlSpec.pt(8)),
+            close.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 44),
+            close.heightAnchor.constraint(equalToConstant: 44),
+            content.view.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
+            content.view.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
+            content.view.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: ZControlSpec.pt(10)),
+            content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor)
+        ])
+    }
+
+    @objc private func closeTapped() { dismiss(animated: true) }
+}
+
+/// A button whose touch target can be larger than its frame (the row buttons are 40.2 pt, the target is 44), with the
+/// pressed look the review asked for: a brighter glass and a slight scale, 0.1 s, for both a tap and a hold.
 final class ZHitButton: UIButton {
     var hitInset: CGFloat = 0
+    private let highlight = UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isExclusiveTouch = true
+        highlight.backgroundColor = UIColor(white: 1, alpha: 0.18)
+        highlight.alpha = 0
+        highlight.isUserInteractionEnabled = false
+        highlight.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(highlight)
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(onHoldFeedback(_:)))
+        hold.minimumPressDuration = 0.4
+        hold.cancelsTouchesInView = false
+        addGestureRecognizer(hold)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        highlight.frame = bounds
+        highlight.layer.cornerRadius = layer.cornerRadius
+        highlight.layer.masksToBounds = true
+    }
+
+    override var isHighlighted: Bool {
+        didSet { setPressed(isHighlighted) }
+    }
+
+    @objc private func onHoldFeedback(_ recognizer: UILongPressGestureRecognizer) {
+        switch recognizer.state {
+        case .began: setPressed(true)
+        case .ended, .cancelled, .failed: setPressed(isHighlighted)
+        default: break
+        }
+    }
+
+    private func setPressed(_ pressed: Bool) {
+        UIView.animate(withDuration: 0.1, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.transform = pressed ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
+            self.highlight.alpha = pressed ? 1 : 0
+        }
+    }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard hitInset > 0 else { return super.point(inside: point, with: event) }
@@ -281,15 +409,15 @@ final class ZHitButton: UIButton {
 enum ZGlass {
     /// The bar is light glass, the panel and the menu dark glass: both are `UIVisualEffect`, never a flat imitation.
     static func make(style: UIBlurEffect.Style, tint: UIColor) -> UIVisualEffectView {
-        let view = UIVisualEffectView(effect: UIBlurEffect(style: style))
-        view.translatesAutoresizingMaskIntoConstraints = true
-        view.layer.masksToBounds = true
+        let glass = UIVisualEffectView(effect: UIBlurEffect(style: style))
+        glass.translatesAutoresizingMaskIntoConstraints = true
+        glass.layer.masksToBounds = true
         let fillView = UIView()
         fillView.backgroundColor = tint
         fillView.isUserInteractionEnabled = false
         fillView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.contentView.addSubview(fillView)
-        return view
+        glass.contentView.addSubview(fillView)
+        return glass
     }
 
     /// Design values: the bar is white glass at 55%, every dark surface is #0C0F16 at 72% (CONTROL-LAYER-SPEC.md).
@@ -355,12 +483,12 @@ private struct ZGamepadSheet: View {
 
 private struct GlassBackground: UIViewRepresentable {
     func makeUIView(context: Context) -> UIVisualEffectView {
-        let view = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+        let effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
         let fill = UIView()
         fill.backgroundColor = ZGlass.panelTint
         fill.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.contentView.addSubview(fill)
-        return view
+        effectView.contentView.addSubview(fill)
+        return effectView
     }
 
     func updateUIView(_ uiView: UIVisualEffectView, context: Context) {}
@@ -419,6 +547,7 @@ final class ZControlOverlay: UIView {
 
     // Gesture state
     private var dragArmed = false
+    private var dragMoved = false
     private var twoFingerMoved = false
     private var twoFingerAnchor: CGPoint = .zero
     private var wheelAccumulator: CGFloat = 0
@@ -489,15 +618,17 @@ final class ZControlOverlay: UIView {
             chevron.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor)
         ])
 
-        let tap = UITapGestureRecognizer(target: self, action: #selector(onBarTap))
+        // The pan starts immediately and moves the bar with the finger; a press that never travels is the tap, so no
+        // tap recogniser has to wait for the hold to fail (#W333 ①).
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(onBarHold))
         hold.minimumPressDuration = ZControlSpec.longPressDelay
         let drag = UIPanGestureRecognizer(target: self, action: #selector(onBarDrag))
         drag.maximumNumberOfTouches = 1
-        tap.require(toFail: hold)
+        drag.delaysTouchesBegan = false
+        drag.cancelsTouchesInView = false
+        hold.require(toFail: drag)
         // A 5 pt hairline cannot be hit: the gestures live on a transparent 44 pt band around it.
         bar.isUserInteractionEnabled = false
-        barHit.addGestureRecognizer(tap)
         barHit.addGestureRecognizer(hold)
         barHit.addGestureRecognizer(drag)
         addSubview(barHit)
@@ -519,7 +650,18 @@ final class ZControlOverlay: UIView {
         rebuildSideButtons()
     }
 
+    /// A blank button is a bug, not a theme: assert every symbol of every row resolves on this OS.
+    private func assertRowSymbols() {
+        #if DEBUG
+        for spec in ZControlSpec.sideRight + ZControlSpec.sideLeft + ZControlSpec.floatingRow + ZControlSpec.sideMenu
+            + ZControlSpec.floatingMenu {
+            assert(ZControlSpec.symbolImage(spec.symbol) != nil, "missing SF Symbol: \(spec.symbol)")
+        }
+        #endif
+    }
+
     private func rebuildSideButtons() {
+        assertRowSymbols()
         for stack in [sideRow, leftColumn, rightColumn] {
             for view in stack.arrangedSubviews {
                 stack.removeArrangedSubview(view)
@@ -551,8 +693,9 @@ final class ZControlOverlay: UIView {
     private func roundButton(_ symbol: String, label: String) -> UIButton {
         let button = ZHitButton(type: .system)
         button.hitInset = max(0, (ZControlMetrics.minimumHit - ZControlSpec.roundButton) / 2)
-        let config = UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(24), weight: .semibold)
-        button.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
+        let image = ZControlSpec.symbolImage(symbol)
+        assert(image != nil, "SF Symbol \(symbol) is missing: the button would be blank")
+        button.setImage(image, for: .normal)
         button.tintColor = .white
         if symbol == "power" {
             button.backgroundColor = UIColor(red: 0.75, green: 0.24, blue: 0.24, alpha: 0.55)
@@ -725,7 +868,8 @@ final class ZControlOverlay: UIView {
     // MARK: - Tap, hold, drag
 
     @objc private func onBarTap() {
-        guard !controlsHidden else { return }
+        controlsHidden = false
+        barHit.isHidden = false
         expanded.toggle()
         layoutBar()
         layoutExpanded()
@@ -741,24 +885,31 @@ final class ZControlOverlay: UIView {
     }
 
     @objc private func onBarDrag(_ recognizer: UIPanGestureRecognizer) {
-        guard !controlsHidden else { return }
-        let safe = safeBounds
+        let physical = physicalBounds
         switch recognizer.state {
         case .began:
             dragOrigin = bar.frame.origin
+            dragMoved = false
         case .changed:
             let translation = recognizer.translation(in: self)
+            if abs(translation.x) > 4 || abs(translation.y) > 4 { dragMoved = true }
+            guard dragMoved else { break }
             let moved = CGPoint(x: dragOrigin.x + translation.x, y: dragOrigin.y + translation.y)
             bar.frame.origin = CGPoint(
-                x: min(max(safe.minX, moved.x), max(safe.minX, safe.maxX - bar.frame.width)),
-                y: min(max(safe.minY, moved.y), max(safe.minY, safe.maxY - bar.frame.height)))
+                x: min(max(physical.minX, moved.x), max(physical.minX, physical.maxX - bar.frame.width)),
+                y: min(max(physical.minY, moved.y), max(physical.minY, physical.maxY - bar.frame.height)))
+            barHit.frame = bar.frame
             if form == .floating { floatingOrigin = bar.frame.origin }
             layoutExpanded()
         case .ended, .cancelled, .failed:
+            if !dragMoved {
+                onBarTap()          // a press that never travelled is the tap
+                break
+            }
             if form == .floating {
                 floatingOrigin = bar.frame.origin
             } else {
-                placement = ZPlacement.snap(centre: CGPoint(x: bar.frame.midX, y: bar.frame.midY), safe: safe)
+                placement = ZPlacement.snap(centre: CGPoint(x: bar.frame.midX, y: bar.frame.midY), safe: physical)
                 layoutBar()
             }
             layoutExpanded()
@@ -1124,11 +1275,39 @@ final class ZControlOverlay: UIView {
         expanded = false
         layoutExpanded()
         let safe = safeBounds
-        let physical = physicalBounds
-        let width = min(ZControlSpec.panelFixedWidth, physical.width)
-        panel.frame = CGRect(x: physical.maxX - width, y: physical.minY, width: width, height: physical.height)
+        layoutPanelCard()
         panel.isHidden = false
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Control panel"))
+    }
+
+    /// A floating card on the bar's side (#W333 ④): half the screen wide at most, as tall as its content needs, kept
+    /// inside the physical screen. It follows the bar instead of being a permanent full-height side panel.
+    private func layoutPanelCard() {
+        let physical = physicalBounds
+        let margin = ZControlSpec.pt(16)
+        let gap = ZControlSpec.expandedGap
+        let width = min(ZControlSpec.metrics.pt(704), physical.width * 0.52)
+        panelStack.layoutIfNeeded()
+        let contentHeight = panelStack.systemLayoutSizeFitting(
+            CGSize(width: width - ZControlSpec.panelPadding * 2, height: 0),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel).height
+        let header = ZControlSpec.panelTitleSize + ZControlSpec.pt(60)
+        let height = min(contentHeight + header, physical.height - margin * 2)
+
+        var x: CGFloat
+        switch placement.edge {
+        case .right: x = bar.frame.minX - gap - width
+        case .left: x = bar.frame.maxX + gap
+        case .top, .bottom: x = bar.frame.midX - width / 2
+        }
+        x = min(max(physical.minX + margin, x), max(physical.minX + margin, physical.maxX - margin - width))
+        var y = bar.frame.midY - height / 2
+        y = min(max(physical.minY + margin, y), max(physical.minY + margin, physical.maxY - margin - height))
+        panel.frame = CGRect(x: x, y: y, width: width, height: height)
+        panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
+                                     .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        ZGlass.frame(panel, radius: ZControlSpec.pt(18))
     }
 
     @objc private func closePanel() {
@@ -1200,27 +1379,29 @@ final class ZControlOverlay: UIView {
 
     private func presentModifier() {
         guard let host else { return }
-        let sheet = UIHostingController(rootView: ZModifierSheet(game: game))
-        sheet.modalPresentationStyle = .pageSheet
-        if let presentation = sheet.sheetPresentationController {
+        presentGlassSheet(title: HubLanguage.text("Modifier"),
+                          content: UIHostingController(rootView: ZModifierSheet(game: game)), from: host)
+    }
+
+    /// Every secondary page goes through here: a dark glass card with its own title and close button, never a native
+    /// form and never a full screen page (#W333 ③).
+    private func presentGlassSheet(title: String, content: UIViewController, from host: UIViewController) {
+        let card = ZGlassSheetHost(title: title, content: content)
+        card.modalPresentationStyle = .pageSheet
+        if let presentation = card.sheetPresentationController {
             presentation.detents = [.medium(), .large()]
-            presentation.prefersGrabberVisible = true
-            presentation.preferredCornerRadius = ZControlSpec.pt(22)
+            presentation.prefersGrabberVisible = false
+            presentation.preferredCornerRadius = ZControlSpec.pt(18)
         }
-        host.present(sheet, animated: true)
+        host.present(card, animated: true)
     }
 
     private func presentGamepadSettings() {
         guard let host else { return }
-        let sheet = UIHostingController(rootView: ZGamepadSheet(gameID: game.id,
-                                                                onSave: { [weak self] in self?.runtime?.editedProfile() }))
-        sheet.modalPresentationStyle = .pageSheet
-        if let presentation = sheet.sheetPresentationController {
-            presentation.detents = [.medium(), .large()]
-            presentation.prefersGrabberVisible = true
-            presentation.preferredCornerRadius = ZControlSpec.pt(22)
-        }
-        host.present(sheet, animated: true)
+        presentGlassSheet(title: HubLanguage.text("Gamepad and touch controls"),
+                          content: UIHostingController(rootView: ZGamepadSheet(
+                              gameID: game.id, onSave: { [weak self] in self?.runtime?.editedProfile() })),
+                          from: host)
     }
 
     private func askExit() {
@@ -1258,8 +1439,11 @@ final class ZControlOverlay: UIView {
         closeMenu()
         closePanel()
         releaseAllInputs()
+        // Hide the pad only: the bar (or the floating icon) stays, so the controls can be opened again (#W333 ⑤).
         controlsHidden = true
-        bar.isHidden = true
+        expanded = false
+        bar.isHidden = false
+        barHit.isHidden = false
         sideRow.isHidden = true
         leftColumn.isHidden = true
         rightColumn.isHidden = true

@@ -33,19 +33,24 @@ enum ZGuideSource: Equatable {
     }
 }
 
-/// A remembered place inside one document: a page index plus a scroll ratio (0…1).
+/// A remembered place inside one document: page, scroll ratio (0…1) and image zoom, so shrinking and reopening shows
+/// exactly the same view (#W333 ⑧).
 struct ZGuidePosition {
     var page: Int
     var ratio: CGFloat
+    var zoom: CGFloat
 
-    static let start = ZGuidePosition(page: 0, ratio: 0)
+    static let start = ZGuidePosition(page: 0, ratio: 0, zoom: 1)
 
-    var text: String { "p=\(page);r=\(String(format: "%.4f", ratio))" }
+    var text: String {
+        "p=\(page);r=\(String(format: "%.4f", ratio));z=\(String(format: "%.3f", zoom))"
+    }
 
     static func parse(_ text: String?) -> ZGuidePosition {
         guard let text else { return .start }
         var page = 0
         var ratio: CGFloat = 0
+        var zoom: CGFloat = 1
         for part in text.split(separator: ";") {
             let halves = part.split(separator: "=", maxSplits: 1)
             guard halves.count == 2 else { continue }
@@ -53,8 +58,9 @@ struct ZGuidePosition {
             let value = String(halves[1])
             if name == "p", let number = Int(value) { page = max(0, number) }
             if name == "r", let number = Double(value) { ratio = CGFloat(min(1, max(0, number))) }
+            if name == "z", let number = Double(value) { zoom = CGFloat(min(4, max(1, number))) }
         }
-        return ZGuidePosition(page: page, ratio: ratio)
+        return ZGuidePosition(page: page, ratio: ratio, zoom: zoom)
     }
 }
 
@@ -75,6 +81,8 @@ final class ZGuideView: UIView {
     private let defaults = UserDefaults.standard
 
     private(set) var source: ZGuideSource?
+    /// The open document. Collapsing the window only hides it; the session (source + place) survives until 关闭攻略.
+    private var session: ZGuideSource?
     private var position = ZGuidePosition.start
     private var form: Form = .floating
 
@@ -225,12 +233,10 @@ final class ZGuideView: UIView {
     private func configureHeaderButtons() {
         for view in header.subviews where view is UIButton { view.removeFromSuperview() }
         var trailing = header.trailingAnchor
-        let sideSymbol = form == .side ? "rectangle.portrait.and.arrow.right" : "rectangle.righthalf.inset.filled"
-        let sideAction: Selector = form == .side ? #selector(expandToFloating) : #selector(expandToSide)
+        // Only one button: collapse into the capsule. There is no close button here on purpose — closing the guide is
+        // the capsule's long-press menu (#W333 ⑥), and the side form is gone.
         for (id, symbol, action) in [
-            ("guide-side", sideSymbol, sideAction),
-            ("guide-collapse", "minus", #selector(collapseToCapsule)),
-            ("guide-close", "xmark", #selector(closeGuide))
+            ("guide-collapse", "minus", #selector(collapseToCapsule))
         ] as [(String, String, Selector)] {
             let button = iconButton(symbol, action: action)
             button.accessibilityIdentifier = id
@@ -264,10 +270,25 @@ final class ZGuideView: UIView {
 
     func open(_ source: ZGuideSource) {
         self.source = source
+        self.session = source
         remember(source)
         showWindow()
-        render(source)
-        restorePosition()
+        renderWhenSized(source)
+    }
+
+    /// Renders once the body actually has a size. The window is laid out right after being unhidden, so a single
+    /// immediate render could see a zero-width body and leave the guide blank — the root of the "reopen shows nothing"
+    /// reports. Bounded retries instead of one `async`.
+    private func renderWhenSized(_ source: ZGuideSource, attempt: Int = 0) {
+        body.layoutIfNeeded()
+        if body.bounds.width > 1 || attempt >= 60 {
+            render(source)
+            restorePosition()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+            self?.renderWhenSized(source, attempt: attempt + 1)
+        }
     }
 
     private func showWindow() {
@@ -284,6 +305,7 @@ final class ZGuideView: UIView {
 
     private func layoutWindow() {
         let safe = safeBounds
+        form = .floating
         if form == .side {
             let physical = physicalBounds
             let width = ZControlSpec.metrics.guideSideWidth(screenWidth: physical.width)
@@ -302,8 +324,8 @@ final class ZGuideView: UIView {
             guideWindow.frame = frame
         } else {
             let physical = physicalBounds
-            let width = min(ZControlSpec.guideWindowWidth, physical.width - ZControlSpec.pt(40))
-            let height = min(ZControlSpec.guideWindowHeight, physical.height - ZControlSpec.pt(40))
+            let width = min(ZControlSpec.metrics.pt(520), physical.width - ZControlSpec.pt(40))
+            let height = min(ZControlSpec.metrics.pt(420), physical.height - ZControlSpec.pt(40))
             guideWindow.frame = CGRect(x: physical.minX + ZControlSpec.pt(120),
                                        y: physical.minY + ZControlSpec.pt(120),
                                        width: width, height: height)
@@ -325,18 +347,10 @@ final class ZGuideView: UIView {
         defaults.set(form.rawValue, forKey: formKey)
         layoutWindow()
         saveFrame()
-        if let source { render(source); restorePosition() }
+        if let session { renderWhenSized(session) }
     }
 
-    @objc private func expandToSide() {
-        form = .side
-        configureHeaderButtons()
-        defaults.set(form.rawValue, forKey: formKey)
-        layoutWindow()
-        saveFrame()
-    }
-
-    @objc private func closeGuide() {
+        @objc private func closeGuide() {
         savePosition()
         guideWindow.isHidden = true
         isUserInteractionEnabled = false
@@ -344,6 +358,7 @@ final class ZGuideView: UIView {
         capsule?.removeFromSuperview()
         capsule = nil
         source = nil
+        session = nil
     }
 
     /// The capsule that stands for the collapsed guide.
@@ -383,7 +398,7 @@ final class ZGuideView: UIView {
 
     @objc private func capsuleTapped() {
         showWindow()
-        if let source { render(source) ; restorePosition() }
+        if let session { renderWhenSized(session) }
         showCapsuleMenu(false)
     }
 
@@ -431,7 +446,7 @@ final class ZGuideView: UIView {
         ])
         let items: [(String, String, Selector)] = [
             ("关闭攻略", "xmark", #selector(closeGuide)),
-            ("展开成侧栏", "rectangle.righthalf.inset.filled", #selector(expandToSideFromCapsule)),
+            ("展开浮窗", "rectangle.expand.vertical", #selector(showFromCapsule)),
             ("切换内容", "arrow.triangle.2.circlepath", #selector(changeContent))
         ]
         for (title, symbol, action) in items {
@@ -468,16 +483,14 @@ final class ZGuideView: UIView {
         capsuleMenu = nil
     }
 
-    @objc private func expandToSideFromCapsule() {
+    /// Reopens the floating window from the capsule (the only "open" path left, since the side form is gone).
+    @objc private func showFromCapsule() {
         hideCapsuleMenu()
         showWindow()
-        form = .side
-        defaults.set(form.rawValue, forKey: formKey)
-        layoutWindow()
-        if let source { render(source); restorePosition() }
+        if let session { renderWhenSized(session) }
     }
 
-    @objc private func changeContent() {
+        @objc private func changeContent() {
         hideCapsuleMenu()
         presentSourcePicker()
     }
@@ -653,7 +666,7 @@ final class ZGuideView: UIView {
         imageView.frame = CGRect(x: 0, y: 0, width: width, height: height)
         scroll.addSubview(imageView)
         scroll.contentSize = CGSize(width: width, height: height)
-        imageScroll?.zoomScale = 1
+        scroll.zoomScale = min(max(1, position.zoom), scroll.maximumZoomScale)
         footer.text = imageUrls.count > 1 ? "\(imageIndex + 1) / \(imageUrls.count)" : HubLanguage.text("Scroll to read")
     }
 
@@ -803,6 +816,7 @@ final class ZGuideView: UIView {
         var ratio: CGFloat = 0
         if let scroll = imageScroll {
             position.page = imageIndex
+            position.zoom = min(4, max(1, scroll.zoomScale))
             let scrollable = max(1, scroll.contentSize.height - scroll.bounds.height)
             ratio = min(1, max(0, scroll.contentOffset.y / scrollable))
         } else if let pdfView, let document = pdfView.document, let page = pdfView.currentPage {
@@ -825,6 +839,9 @@ final class ZGuideView: UIView {
             guard let self else { return }
             if let scroll = self.imageScroll {
                 scroll.layoutIfNeeded()
+                if self.position.zoom > 1.01 {
+                    scroll.setZoomScale(self.position.zoom, animated: false)
+                }
                 let scrollable = max(0, scroll.contentSize.height - scroll.bounds.height)
                 scroll.setContentOffset(CGPoint(x: 0, y: scrollable * self.position.ratio), animated: false)
             } else if let pdfView = self.pdfView, let document = pdfView.document,
@@ -919,6 +936,10 @@ extension ZGuideView: UIScrollViewDelegate {
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if scrollView === imageScroll { savePosition() }
+    }
+
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         if scrollView === imageScroll { savePosition() }
     }
 
