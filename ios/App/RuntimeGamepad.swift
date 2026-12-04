@@ -29,6 +29,8 @@ final class RuntimeGamepad: UIView {
     private var running = true
     private var skipEnabled = false
     private var inMovie = false
+    /// The ZScripter-style layer owns the controls now: the old ellipsis menu never comes back, not even after a movie.
+    private var menuSuppressed = false
     /// The ZScripter-style bar draws the controls now (#W264); this pad keeps the controller, movie and skip logic.
     private var touchControlsSuppressed = false
 
@@ -226,7 +228,7 @@ final class RuntimeGamepad: UIView {
             inMovie = playingMovie
             releaseAllInputs()
             controls.forEach { $0.isHidden = playingMovie }
-            menu.isHidden = playingMovie
+            menu.isHidden = playingMovie || menuSuppressed
             if playingMovie { host?.dismiss(animated: false) }
         }
         guard host?.presentedViewController == nil else { return }
@@ -416,7 +418,9 @@ final class RuntimeGamepad: UIView {
     /// Hands the screen to `ZControlOverlay`: the pad's own controls and menu disappear, its input plumbing stays.
     func useZControl() {
         touchControlsSuppressed = true
-        // The old ellipsis button goes for good: the ZScripter-style bar is the only control surface now.
+        // The old ellipsis button goes for good: the ZScripter-style bar is the only control surface now, and the movie
+        // callback must not bring it back either.
+        menuSuppressed = true
         menu.removeFromSuperview()
         rebuild()
     }

@@ -1,3 +1,4 @@
+import CryptoKit
 import PDFKit
 import SwiftUI
 import UIKit
@@ -69,6 +70,8 @@ final class ZGuideView: UIView {
 
     private weak var host: UIViewController?
     private let gameID: String
+    /// The control bar's docked edge: the capsule defaults to the opposite side.
+    private var barEdge: ZEdge = .right
     private let defaults = UserDefaults.standard
 
     private(set) var source: ZGuideSource?
@@ -100,16 +103,21 @@ final class ZGuideView: UIView {
     private var formKey: String { "zguide.form.\(gameID)" }
     private var recentKey: String { "zguide.recent.\(gameID)" }
     private var capsuleKey: String { "zguide.capsule.\(gameID)" }
-    private func positionKey(_ doc: String) -> String { "zguide.pos.\(doc.hashValue)" }
+    /// A stable key: SHA-256 of the document identity survives relaunches (`hashValue` does not).
+    private func positionKey(_ doc: String) -> String {
+        let digest = SHA256.hash(data: Data(doc.utf8))
+        return "zguide.pos." + digest.map { String(format: "%02x", $0) }.joined().prefix(32)
+    }
 
     // Capsule
     private var capsule: ZGlassButton?
     private var capsuleOrigin = CGPoint.zero
     private var capsuleMenu: UIView?
 
-    init(host: UIViewController, gameID: String) {
+    init(host: UIViewController, gameID: String, barEdge: ZEdge = .right) {
         self.host = host
         self.gameID = gameID
+        self.barEdge = barEdge
         super.init(frame: host.view.bounds)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         backgroundColor = .clear
@@ -152,8 +160,11 @@ final class ZGuideView: UIView {
         ])
 
         var trailing = header.trailingAnchor
+        // The side panel can go back to the floating window (#W280 item 7): same button, opposite direction.
+        let sideSymbol = form == .side ? "rectangle.portrait.and.arrow.right" : "rectangle.righthalf.inset.filled"
+        let sideAction: Selector = form == .side ? #selector(expandToFloating) : #selector(expandToSide)
         for (id, symbol, action) in [
-            ("guide-side", "rectangle.righthalf.inset.filled", #selector(expandToSide)),
+            ("guide-side", sideSymbol, sideAction),
             ("guide-collapse", "minus", #selector(collapseToCapsule)),
             ("guide-close", "xmark", #selector(closeGuide))
         ] as [(String, String, Selector)] {
@@ -163,8 +174,8 @@ final class ZGuideView: UIView {
             NSLayoutConstraint.activate([
                 button.trailingAnchor.constraint(equalTo: trailing, constant: -8),
                 button.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-                button.widthAnchor.constraint(equalToConstant: 30),
-                button.heightAnchor.constraint(equalToConstant: 30)
+                button.widthAnchor.constraint(equalToConstant: 44),
+                button.heightAnchor.constraint(equalToConstant: 44)
             ])
             trailing = button.leadingAnchor
         }
@@ -199,12 +210,23 @@ final class ZGuideView: UIView {
         header.addGestureRecognizer(drag)
         let grip = UIPanGestureRecognizer(target: self, action: #selector(onResize(_:)))
         ZGlass.frame(resizeHandle, radius: 6)
-        resizeHandle.backgroundColor = UIColor(white: 1, alpha: 0.25)
+        resizeHandle.backgroundColor = .clear
+        let gripDot = UIView()
+        gripDot.backgroundColor = UIColor(white: 1, alpha: 0.25)
+        gripDot.layer.cornerRadius = 5
+        gripDot.translatesAutoresizingMaskIntoConstraints = false
+        resizeHandle.addSubview(gripDot)
+        NSLayoutConstraint.activate([
+            gripDot.widthAnchor.constraint(equalToConstant: 10),
+            gripDot.heightAnchor.constraint(equalToConstant: 10),
+            gripDot.centerXAnchor.constraint(equalTo: resizeHandle.centerXAnchor),
+            gripDot.centerYAnchor.constraint(equalTo: resizeHandle.centerYAnchor)
+        ])
         resizeHandle.translatesAutoresizingMaskIntoConstraints = false
         guideWindow.contentView.addSubview(resizeHandle)
         NSLayoutConstraint.activate([
-            resizeHandle.widthAnchor.constraint(equalToConstant: 18),
-            resizeHandle.heightAnchor.constraint(equalToConstant: 18),
+            resizeHandle.widthAnchor.constraint(equalToConstant: 44),
+            resizeHandle.heightAnchor.constraint(equalToConstant: 44),
             resizeHandle.trailingAnchor.constraint(equalTo: guideWindow.contentView.trailingAnchor, constant: -10),
             resizeHandle.bottomAnchor.constraint(equalTo: guideWindow.contentView.bottomAnchor, constant: -26)
         ])
@@ -225,6 +247,9 @@ final class ZGuideView: UIView {
     // MARK: - Open / close / collapse
 
     /// Shows the guide on a source; the guideWindow comes back where this game last had it.
+    /// The overlay tells the guide where the control bar sits (the capsule dodges it).
+    func setBarEdge(_ edge: ZEdge) { barEdge = edge }
+
     func open(_ source: ZGuideSource) {
         self.source = source
         remember(source)
@@ -276,6 +301,14 @@ final class ZGuideView: UIView {
         hint.isHidden = true
     }
 
+    @objc private func expandToFloating() {
+        form = .floating
+        defaults.set(form.rawValue, forKey: formKey)
+        layoutWindow()
+        saveFrame()
+        if let source { render(source); restorePosition() }
+    }
+
     @objc private func expandToSide() {
         form = .side
         defaults.set(form.rawValue, forKey: formKey)
@@ -302,8 +335,12 @@ final class ZGuideView: UIView {
             return
         }
         let button = ZGlassButton(symbol: "book.closed.fill", label: HubLanguage.text("Guide"))
+        button.hitBand = 44
         button.accessibilityIdentifier = "guide-capsule"
-        button.frame = CGRect(x: ZControlSpec.pt(16), y: safeBounds.maxY - ZControlSpec.guideCapsuleHeight - ZControlSpec.pt(238),
+        // Default on the side the control bar is not on (the overlay hands its docked edge in through `barEdge`).
+        let capsuleX = barEdge == .left ? safeBounds.maxX - ZControlSpec.guideCapsuleWidth - ZControlSpec.pt(16)
+                                        : safeBounds.minX + ZControlSpec.pt(16)
+        button.frame = CGRect(x: capsuleX, y: safeBounds.maxY - ZControlSpec.guideCapsuleHeight - ZControlSpec.pt(238),
                               width: ZControlSpec.guideCapsuleWidth, height: ZControlSpec.guideCapsuleHeight)
         button.layer.cornerRadius = ZControlSpec.guideCapsuleRadius
         button.addTarget(self, action: #selector(capsuleTapped), for: .touchUpInside)
@@ -389,8 +426,8 @@ final class ZGuideView: UIView {
             button.addTarget(self, action: action, for: .touchUpInside)
             stack.addArrangedSubview(button)
         }
-        let width: CGFloat = 220
-        let height = CGFloat(items.count) * 42 + 16
+        let width = ZControlSpec.pt(240)
+        let height = CGFloat(items.count) * ZControlSpec.pt(42) + ZControlSpec.pt(16)
         var x = capsule.frame.maxX + 10
         if x + width > safeBounds.maxX { x = capsule.frame.minX - width - 10 }
         let y = min(max(safeBounds.minY, capsule.frame.minY), max(safeBounds.minY, safeBounds.maxY - height))
@@ -815,8 +852,8 @@ final class ZGuideView: UIView {
         let translation = recognizer.translation(in: self)
         if recognizer.state == .began { resizeOrigin = guideWindow.frame.size }
         if recognizer.state == .changed {
-            let width = max(320, min(safeBounds.width - 20, resizeOrigin.width + translation.x))
-            let height = max(240, min(safeBounds.height - 20, resizeOrigin.height + translation.y))
+            let width = max(200, min(safeBounds.width - 20, resizeOrigin.width + translation.x))
+            let height = max(150, min(safeBounds.height - 20, resizeOrigin.height + translation.y))
             guideWindow.frame.size = CGSize(width: width, height: height)
         }
         if recognizer.state == .ended || recognizer.state == .cancelled { saveFrame() }
@@ -909,6 +946,15 @@ enum ZGuideText {
 // MARK: - Small glass button used by the capsule and the panel
 
 final class ZGlassButton: UIButton {
+    /// A minimum touch band around a small visual control (the capsule is 32 x 54 pt).
+    var hitBand: CGFloat = 0
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard hitBand > 0 else { return super.point(inside: point, with: event) }
+        let band = max(hitBand, max(bounds.width, bounds.height))
+        return bounds.insetBy(dx: (bounds.width - band) / 2, dy: (bounds.height - band) / 2).contains(point)
+    }
+
     init(symbol: String, label: String) {
         super.init(frame: .zero)
         var config = UIButton.Configuration.plain()

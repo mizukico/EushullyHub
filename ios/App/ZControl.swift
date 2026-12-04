@@ -295,6 +295,22 @@ private struct ZModifierSheet: View {
     }
 }
 
+private struct ZGamepadSheet: View {
+    let gameID: String
+    let onSave: () -> Void
+
+    var body: some View {
+        NavigationView {
+            GamepadSettingsView(gameID: gameID, onSave: onSave)
+                .navigationTitle(HubLanguage.text("Gamepad and touch controls"))
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        .navigationViewStyle(.stack)
+        .tint(HubTheme.primary)
+        .background(GlassBackground())
+    }
+}
+
 private struct GlassBackground: UIViewRepresentable {
     func makeUIView(context: Context) -> UIVisualEffectView {
         let view = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
@@ -322,6 +338,7 @@ final class ZControlOverlay: UIView {
 
     // Bar (side bar or floating icon)
     private let bar = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.barTint)
+    private let barHit = UIView()
     private let chevron = UILabel()
     private var form: ZForm
     private var placement = ZPlacement.initial
@@ -381,6 +398,7 @@ final class ZControlOverlay: UIView {
         isMultipleTouchEnabled = true
         mouseMode = UserDefaults.standard.bool(forKey: "zcontrol.mouse.\(game.id)")
         buildCursor()
+        ZControlSpec.scale = max(0.2, (host.view.window?.bounds.width ?? UIScreen.main.bounds.width) / 1565)
         buildBar()
         buildSideRow()
         buildMenu()
@@ -405,9 +423,20 @@ final class ZControlOverlay: UIView {
     }
 
     /// The design-to-points factor for this screen (the prototype is 1565 pt wide).
+    /// The chrome is rebuilt whenever the screen's scale changes (first layout, rotation, split view): every sized
+    /// constraint is created from the *current* scale instead of the init-time default of 1.
+    private var chromeScale: CGFloat = 0
+    private var chromeBuilt = false
+
+    /// Physical screen edges in this view's coordinates: the bar and the panel dock to these, not to the safe area.
+    private var physicalBounds: CGRect {
+        guard let window else { return bounds }
+        return window.convert(window.bounds, to: self)
+    }
+
     private var designScale: CGFloat {
         let width = window?.bounds.width ?? UIScreen.main.bounds.width
-        return width > 0 ? width / 1565 : 1
+        return width > 1 ? width / 1565 : 0.5585
     }
 
     // MARK: - Bar
@@ -417,7 +446,7 @@ final class ZControlOverlay: UIView {
         bar.contentView.addSubview(chevron)
         chevron.text = "›"
         chevron.textColor = .white
-        chevron.font = .systemFont(ofSize: 22, weight: .semibold)
+        chevron.font = .systemFont(ofSize: ZControlSpec.pt(22), weight: .semibold)
         chevron.textAlignment = .center
         chevron.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -431,9 +460,12 @@ final class ZControlOverlay: UIView {
         let drag = UIPanGestureRecognizer(target: self, action: #selector(onBarDrag))
         drag.maximumNumberOfTouches = 1
         tap.require(toFail: hold)
-        bar.addGestureRecognizer(tap)
-        bar.addGestureRecognizer(hold)
-        bar.addGestureRecognizer(drag)
+        // A 5 pt hairline cannot be hit: the gestures live on a transparent 44 pt band around it.
+        bar.isUserInteractionEnabled = false
+        barHit.addGestureRecognizer(tap)
+        barHit.addGestureRecognizer(hold)
+        barHit.addGestureRecognizer(drag)
+        addSubview(barHit)
         addSubview(bar)
     }
 
@@ -483,7 +515,7 @@ final class ZControlOverlay: UIView {
 
     private func roundButton(_ symbol: String, label: String) -> UIButton {
         let button = UIButton(type: .system)
-        let config = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
+        let config = UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(24), weight: .semibold)
         button.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
         button.tintColor = .white
         button.backgroundColor = ZGlass.rowTint
@@ -505,7 +537,7 @@ final class ZControlOverlay: UIView {
     /// 72 square when floating.
     private func layoutBar() {
         ZControlSpec.scale = designScale
-        let safe = screenSafeBounds
+        let safe = physicalBounds
         if form == .floating {
             let size = ZControlSpec.roundButton
             if floatingOrigin == .zero {
@@ -513,6 +545,7 @@ final class ZControlOverlay: UIView {
             }
             bar.frame = CGRect(x: floatingOrigin.x, y: floatingOrigin.y, width: size, height: size)
             ZGlass.frame(bar, radius: ZControlSpec.roundRadius)
+            barHit.frame = bar.frame
             chevron.text = "‹"
             return
         }
@@ -536,7 +569,42 @@ final class ZControlOverlay: UIView {
         if origin.y + height > band { origin.y = band - height }
         bar.frame = CGRect(x: origin.x, y: origin.y, width: width, height: height)
         ZGlass.frame(bar, radius: expanded ? ZControlSpec.barRadiusExpanded : ZControlSpec.barRadius)
+        // The touch band: at least 44 pt across, centred on the hairline, so the visual stays a hairline.
+        let band: CGFloat = 44
+        barHit.frame = CGRect(x: bar.frame.midX - band / 2, y: bar.frame.minY,
+                              width: band, height: max(band, bar.frame.height))
+        barHit.backgroundColor = .clear
         chevron.text = ""
+    }
+
+    /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.
+    private enum ExpandSide { case left, right, down, up }
+
+    private func sideForDockedEdge() -> ExpandSide {
+        switch placement.edge {
+        case .right: return .left
+        case .left: return .right
+        case .top: return .down
+        case .bottom: return .up
+        }
+    }
+
+    /// Floating: pick the side with room for the block, preferring right, then left, then down, then up.
+    private func sideForFloating(block: CGSize) -> ExpandSide {
+        let physical = physicalBounds
+        let gap = ZControlSpec.expandedGap
+        let right = physical.maxX - bar.frame.maxX - gap
+        let left = bar.frame.minX - physical.minX - gap
+        let down = physical.maxY - bar.frame.maxY - gap
+        let up = bar.frame.minY - physical.minY - gap
+        if right >= block.width { return .right }
+        if left >= block.width { return .left }
+        if down >= block.height { return .down }
+        if up >= block.height { return .up }
+        // Nothing fits: the widest side wins and the caller clamps the block inside the screen.
+        let best = [(ExpandSide.right, right), (.left, left), (.down, down), (.up, up)]
+            .max { $0.1 < $1.1 }?.0 ?? .left
+        return best
     }
 
     private func layoutExpanded() {
@@ -546,33 +614,59 @@ final class ZControlOverlay: UIView {
             layoutBar()
             return
         }
-        let safe = safeBounds
+        let physical = physicalBounds
         for stack in [sideRow, leftColumn, rightColumn] { stack.isHidden = false }
-        if form == .floating {
-            leftColumn.isHidden = true
-            rightColumn.isHidden = true
-            sideRow.layoutIfNeeded()
-            let size = sideRow.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-            let y = min(max(safe.minY, bar.frame.midY - size.height / 2), max(safe.minY, safe.maxY - size.height))
-            sideRow.frame = CGRect(x: bar.frame.maxX + ZControlSpec.expandedGap, y: y,
-                                   width: size.width, height: size.height)
-            return
-        }
-
-        // Side bar: one column on each side of the hairline, both vertically centred on it.
         sideRow.isHidden = true
         leftColumn.layoutIfNeeded()
         rightColumn.layoutIfNeeded()
         let leftSize = leftColumn.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         let rightSize = rightColumn.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        leftColumn.frame = CGRect(x: bar.frame.minX - ZControlSpec.expandedGap - leftSize.width,
-                                  y: min(max(safe.minY, bar.frame.midY - leftSize.height / 2),
-                                         max(safe.minY, safe.maxY - leftSize.height)),
-                                  width: leftSize.width, height: leftSize.height)
-        rightColumn.frame = CGRect(x: bar.frame.maxX + ZControlSpec.expandedGap,
-                                   y: min(max(safe.minY, bar.frame.midY - rightSize.height / 2),
-                                          max(safe.minY, safe.maxY - rightSize.height)),
-                                   width: rightSize.width, height: rightSize.height)
+        let gap = ZControlSpec.expandedGap
+
+        if form == .floating {
+            // The floating block: the two columns side by side, on the side with room, always inside the screen.
+            let width = leftSize.width + gap + rightSize.width
+            let height = max(leftSize.height, rightSize.height)
+            let side = sideForFloating(block: CGSize(width: width, height: height))
+            var origin: CGPoint
+            switch side {
+            case .right: origin = CGPoint(x: bar.frame.maxX + gap, y: bar.frame.midY - height / 2)
+            case .left: origin = CGPoint(x: bar.frame.minX - gap - width, y: bar.frame.midY - height / 2)
+            case .down: origin = CGPoint(x: bar.frame.midX - width / 2, y: bar.frame.maxY + gap)
+            case .up: origin = CGPoint(x: bar.frame.midX - width / 2, y: bar.frame.minY - gap - height)
+            }
+            origin.x = min(max(physical.minX + 2, origin.x), max(physical.minX + 2, physical.maxX - width - 2))
+            origin.y = min(max(physical.minY + 2, origin.y), max(physical.minY + 2, physical.maxY - height - 2))
+            // The block keeps the exit column next to the bar and the control column outside it.
+            rightColumn.frame = CGRect(x: origin.x, y: origin.y, width: rightSize.width, height: rightSize.height)
+            leftColumn.frame = CGRect(x: origin.x + rightSize.width + gap, y: origin.y,
+                                      width: leftSize.width, height: leftSize.height)
+            return
+        }
+
+        // Docked: both columns on the inside of the screen, side by side, centred on the bar.
+        let blockWidth = leftSize.width + gap + rightSize.width
+        let blockHeight = max(leftSize.height, rightSize.height)
+        var origin: CGPoint
+        switch sideForDockedEdge() {
+        case .left: origin = CGPoint(x: bar.frame.minX - gap - blockWidth, y: bar.frame.midY - blockHeight / 2)
+        case .right: origin = CGPoint(x: bar.frame.maxX + gap, y: bar.frame.midY - blockHeight / 2)
+        case .down: origin = CGPoint(x: bar.frame.midX - blockWidth / 2, y: bar.frame.maxY + gap)
+        case .up: origin = CGPoint(x: bar.frame.midX - blockWidth / 2, y: bar.frame.minY - gap - blockHeight)
+        }
+        origin.x = min(max(physical.minX + 2, origin.x), max(physical.minX + 2, physical.maxX - blockWidth - 2))
+        origin.y = min(max(physical.minY + 2, origin.y), max(physical.minY + 2, physical.maxY - blockHeight - 2))
+        // Right column (exit/session/fast-forward/right click) sits nearest the bar, the control column beyond it.
+        switch sideForDockedEdge() {
+        case .left, .up:
+            rightColumn.frame = CGRect(x: origin.x, y: origin.y, width: rightSize.width, height: rightSize.height)
+            leftColumn.frame = CGRect(x: origin.x + rightSize.width + gap, y: origin.y,
+                                      width: leftSize.width, height: leftSize.height)
+        case .right, .down:
+            rightColumn.frame = CGRect(x: origin.x + leftSize.width + gap, y: origin.y,
+                                       width: rightSize.width, height: rightSize.height)
+            leftColumn.frame = CGRect(x: origin.x, y: origin.y, width: leftSize.width, height: leftSize.height)
+        }
     }
 
     // MARK: - Tap, hold, drag
@@ -668,7 +762,7 @@ final class ZControlOverlay: UIView {
             let button = UIButton(type: .system)
             var config = UIButton.Configuration.plain()
             config.image = UIImage(systemName: spec.symbol,
-                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
+                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(18), weight: .medium))
             config.title = HubLanguage.text(spec.title)
             config.imagePadding = 14
             config.baseForegroundColor = .white
@@ -694,7 +788,8 @@ final class ZControlOverlay: UIView {
     private func closeMenu() { menu.isHidden = true }
 
     private func placeMenu() {
-        let safe = safeBounds
+        // The menu opens from the bar's inner side and flips to the other side when there is no room (#W280 item 8).
+        let safe = physicalBounds
         let width = min(max(ZControlSpec.menuWidthMin, safe.width * ZControlSpec.menuWidthShare),
                         ZControlSpec.menuWidthMax)
         menuStack.layoutIfNeeded()
@@ -751,12 +846,12 @@ final class ZControlOverlay: UIView {
 
         panelTitle.text = HubLanguage.text("Control")
         panelTitle.textColor = .white
-        panelTitle.font = .systemFont(ofSize: 22, weight: .bold)
+        panelTitle.font = .systemFont(ofSize: ZControlSpec.pt(22), weight: .bold)
         panelTitle.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView.addSubview(panelTitle)
 
         let close = UIButton(type: .system)
-        close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)),
+        close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(20), weight: .semibold)),
                        for: .normal)
         close.tintColor = .white
         close.accessibilityLabel = HubLanguage.text("Close")
@@ -777,8 +872,8 @@ final class ZControlOverlay: UIView {
             panelTitle.topAnchor.constraint(equalTo: panel.contentView.topAnchor, constant: 20),
             close.trailingAnchor.constraint(equalTo: panel.contentView.trailingAnchor, constant: -ZControlSpec.panelPadding),
             close.centerYAnchor.constraint(equalTo: panelTitle.centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 40),
-            close.heightAnchor.constraint(equalToConstant: 40),
+            close.widthAnchor.constraint(equalToConstant: 44),
+            close.heightAnchor.constraint(equalToConstant: 44),
             panelScroll.leadingAnchor.constraint(equalTo: panel.contentView.leadingAnchor),
             panelScroll.trailingAnchor.constraint(equalTo: panel.contentView.trailingAnchor),
             panelScroll.topAnchor.constraint(equalTo: panelTitle.bottomAnchor, constant: 12),
@@ -861,7 +956,7 @@ final class ZControlOverlay: UIView {
         let label = UILabel()
         label.text = text
         label.textColor = UIColor(white: 1, alpha: 0.6)
-        label.font = .systemFont(ofSize: 15, weight: .semibold)
+        label.font = .systemFont(ofSize: ZControlSpec.pt(15), weight: .semibold)
         return label
     }
 
@@ -900,7 +995,7 @@ final class ZControlOverlay: UIView {
         let button = UIButton(type: .system)
         var config = UIButton.Configuration.plain()
         config.image = UIImage(systemName: symbol,
-                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(17), weight: .medium))
         config.title = title
         config.imagePadding = 8
         config.baseForegroundColor = .white
@@ -912,6 +1007,8 @@ final class ZControlOverlay: UIView {
         button.configuration = config
         button.translatesAutoresizingMaskIntoConstraints = false
         button.heightAnchor.constraint(equalToConstant: ZControlSpec.gridButtonHeight).isActive = true
+        button.widthAnchor.constraint(equalToConstant: ZControlSpec.gridButtonWidth).isActive = true
+        button.setContentHuggingPriority(.required, for: .horizontal)
         button.accessibilityIdentifier = id
         button.layer.cornerRadius = 16
         button.layer.cornerCurve = .continuous
@@ -926,7 +1023,7 @@ final class ZControlOverlay: UIView {
         let button = UIButton(type: .system)
         var config = UIButton.Configuration.plain()
         config.image = UIImage(systemName: symbol,
-                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(18), weight: .medium))
         config.title = title.isEmpty ? nil : title
         config.baseForegroundColor = .white
         config.background.backgroundColor = ZGlass.rowTint
@@ -934,8 +1031,8 @@ final class ZControlOverlay: UIView {
         button.configuration = config
         button.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: 64),
-            button.heightAnchor.constraint(equalToConstant: 56)
+            button.widthAnchor.constraint(equalToConstant: ZControlSpec.pt(64)),
+            button.heightAnchor.constraint(equalToConstant: ZControlSpec.pt(56))
         ])
         button.accessibilityIdentifier = id
         button.layer.cornerRadius = 14
@@ -952,9 +1049,9 @@ final class ZControlOverlay: UIView {
         expanded = false
         layoutExpanded()
         let safe = safeBounds
-        let safe = screenSafeBounds
-        let width = min(ZControlSpec.panelFixedWidth, safe.width - 8)
-        panel.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
+        let physical = physicalBounds
+        let width = min(ZControlSpec.panelFixedWidth, physical.width)
+        panel.frame = CGRect(x: physical.maxX - width, y: physical.minY, width: width, height: physical.height)
         panel.isHidden = false
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Control panel"))
     }
@@ -1039,18 +1136,15 @@ final class ZControlOverlay: UIView {
 
     private func presentGamepadSettings() {
         guard let host else { return }
-        let view = NavigationView {
-            GamepadSettingsView(gameID: game.id) { [weak self] in self?.runtime?.editedProfile() }
-                .navigationTitle(HubLanguage.text("Gamepad and touch controls"))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(HubLanguage.text("Done")) { [weak self] in self?.host?.dismiss(animated: true) }
-                    }
-                }
+        let sheet = UIHostingController(rootView: ZGamepadSheet(gameID: game.id,
+                                                                onSave: { [weak self] in self?.runtime?.editedProfile() }))
+        sheet.modalPresentationStyle = .pageSheet
+        if let presentation = sheet.sheetPresentationController {
+            presentation.detents = [.medium(), .large()]
+            presentation.prefersGrabberVisible = true
+            presentation.preferredCornerRadius = ZControlSpec.pt(22)
         }
-        .navigationViewStyle(.stack)
-        .tint(HubTheme.primary)
-        host.present(UIHostingController(rootView: view), animated: true)
+        host.present(sheet, animated: true)
     }
 
     private func askExit() {
@@ -1074,8 +1168,9 @@ final class ZControlOverlay: UIView {
         closeMenu()
         guard let host else { return }
         ZControlSpec.scale = designScale
-        if guide == nil { guide = ZGuideView(host: host, gameID: game.id) }
+        if guide == nil { guide = ZGuideView(host: host, gameID: game.id, barEdge: placement.edge) }
         guard let guide else { return }
+        guide.setBarEdge(placement.edge)
         if guide.superview == nil { addSubview(guide) }
         guide.frame = bounds
         guide.presentSourcePicker()
@@ -1325,7 +1420,7 @@ final class ZControlOverlay: UIView {
         let title = UILabel()
         title.text = HubLanguage.text("Keyboard")
         title.textColor = .white
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.font = .systemFont(ofSize: ZControlSpec.pt(15), weight: .semibold)
         header.addArrangedSubview(title)
         let close = UIButton(type: .system)
         close.setImage(UIImage(systemName: "xmark"), for: .normal)
@@ -1362,7 +1457,7 @@ final class ZControlOverlay: UIView {
         let button = UIButton(type: .system)
         button.setTitle(title, for: .normal)
         button.setTitleColor(.white, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        button.titleLabel?.font = .systemFont(ofSize: ZControlSpec.pt(15), weight: .medium)
         button.backgroundColor = ZGlass.rowTint
         button.translatesAutoresizingMaskIntoConstraints = false
         button.heightAnchor.constraint(equalToConstant: 32).isActive = true
@@ -1411,16 +1506,46 @@ final class ZControlOverlay: UIView {
         return nil
     }
 
+    /// Tears the sized chrome down and builds it again with the current scale: a constraint can be created only once,
+    /// so the only correct response to a scale change is a rebuild.
+    private func rebuildChrome() {
+        guard !chromeBuilt else {
+            for view in [bar, menu, panel, keyboard, sideRow, leftColumn, rightColumn, mouseLayer, cursor] as [UIView] {
+                view.removeFromSuperview()
+            }
+            sideButtons = []
+            chromeBuilt = false
+            buildCursor()
+            buildBar()
+            buildSideRow()
+            buildMenu()
+            buildPanel()
+            buildKeyboard()
+            buildMouseLayer()
+            applyForm()
+            applyMouseMode(mouseMode)
+            chromeBuilt = true
+            return
+        }
+        chromeBuilt = true
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        let scale = designScale
+        ZControlSpec.scale = scale
+        if !chromeBuilt || abs(scale - chromeScale) > 0.001 {
+            chromeScale = scale
+            rebuildChrome()
+        }
         mouseLayer.frame = bounds
         layoutBar()
         layoutExpanded()
         layoutCursor()
         if !panel.isHidden {
-            let safe = screenSafeBounds
-            let width = min(ZControlSpec.panelFixedWidth, safe.width - 8)
-            panel.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
+            let physical = physicalBounds
+            let width = min(ZControlSpec.panelFixedWidth, physical.width)
+            panel.frame = CGRect(x: physical.maxX - width, y: physical.minY, width: width, height: physical.height)
         }
     }
 

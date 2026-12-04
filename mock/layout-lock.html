@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>实现布局锁版 · 874×402 pt（3x 截图用）</title>
+<style>
+  :root {
+    --ink: #f2f4fa; --muted: rgba(242,244,250,.62);
+    --dark: rgba(12,15,22,.72); --cool: rgba(217,224,242,.35);
+    --white: rgba(255,255,255,.55); --row: rgba(150,158,176,.22);
+    --M: 9px;             /* pt(16) bar margin */
+    --barW: 5px;          /* pt(9) */
+    --barWE: 12px;        /* pt(22) */
+    --barL: 63px;         /* pt(113) */
+    --sq: 40px;           /* pt(72) */
+    --sqR: 12px;          /* pt(21) */
+    --gap: 7px;           /* pt(12) */
+    --panelW: 393px;      /* pt(704) */
+    --cellW: 117px;       /* pt(210) */
+    --cellH: 39px;        /* pt(70) */
+    --cellR: 8px;         /* pt(15) */
+    --cellGap: 6px;
+    --menuRow: 29px;      /* pt(52) */
+    --menuR: 13px;        /* pt(24) */
+    --guideW: 346px;      /* pt(620) */
+    --guideH: 279px;      /* pt(500) */
+    --capW: 32px;         /* pt(58) */
+    --capH: 54px;         /* pt(96) */
+    --capR: 16px;         /* pt(29) */
+    --hit: 44px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 874px; height: 402px; overflow: hidden; background: #05070b;
+    font-family: -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; color: var(--ink); }
+  #stage { position: relative; width: 874px; height: 402px; overflow: hidden; background:
+    radial-gradient(120% 100% at 20% 0%, #22304f 0%, #0b1220 55%, #05070b 100%); }
+  .game .title { position: absolute; left: 34px; top: 30px; font-size: 18px; font-weight: 700; opacity: .85; }
+  .game .sub { position: absolute; left: 35px; top: 58px; font-size: 9px; color: var(--muted); }
+  .game .dialog { position: absolute; left: 30px; right: 30px; bottom: 18px; height: 94px; border-radius: 10px;
+    background: linear-gradient(180deg, rgba(16,20,30,.55), rgba(8,10,16,.8));
+    border: 1px solid rgba(255,255,255,.1); padding: 12px 16px; font-size: 12px; line-height: 1.6; }
+  .game .dialog .name { font-size: 9px; color: #9fb4ff; margin-bottom: 4px; }
+
+  .glass-light { background: var(--white); -webkit-backdrop-filter: blur(20px) saturate(150%);
+    backdrop-filter: blur(20px) saturate(150%); border: 1px solid rgba(255,255,255,.35);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
+  .glass-dark { background: var(--dark); -webkit-backdrop-filter: blur(22px) saturate(140%);
+    backdrop-filter: blur(22px) saturate(140%); border: 1px solid var(--cool); }
+
+  #bar { position: absolute; width: var(--barW); height: var(--barL); border-radius: 2.5px; }
+  #bar.open { width: var(--barWE); border-radius: 6px; }
+  #barHit { position: absolute; width: var(--hit); background: transparent; }   /* 44 pt touch band */
+
+  .col { position: absolute; display: flex; flex-direction: column; gap: var(--gap); }
+  .sq { width: var(--sq); height: var(--sq); border-radius: var(--sqR); background: rgba(18,22,30,.55);
+    border: 1px solid rgba(255,255,255,.28); display: flex; align-items: center; justify-content: center;
+    font-size: 13px; color: #fff; }
+  .sq.red { background: rgba(190,60,60,.55); border-color: rgba(255,190,190,.45); }
+
+  #menu { position: absolute; padding: 5px; border-radius: var(--menuR); display: none; }
+  #menu .row { height: var(--menuRow); display: flex; align-items: center; gap: 8px; padding: 0 8px;
+    border-radius: 7px; font-size: 10px; color: var(--ink); }
+  #menu .row .i { width: 13px; text-align: center; font-size: 10px; opacity: .9; }
+
+  #panel { position: absolute; top: 0; height: 402px; width: var(--panelW); border-radius: 15px 0 0 15px;
+    padding: 10px; display: none; }
+  #panel h2 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+  #panel h3 { margin: 8px 0 4px; font-size: 8px; font-weight: 600; color: var(--muted); }
+  #panel .grid { display: flex; flex-wrap: wrap; gap: var(--cellGap); }
+  #panel .cell { width: var(--cellW); height: var(--cellH); border-radius: var(--cellR); background: var(--row);
+    border: 1px solid var(--cool); display: flex; align-items: center; gap: 5px; padding: 0 7px; font-size: 10px; }
+  #panel .cell.wide { width: 100%; justify-content: center; }
+
+  #sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 224px; border-radius: 14px 14px 0 0;
+    padding: 14px 12px; display: none; }
+  #sheet .grab { position: absolute; left: 50%; top: 5px; width: 26px; height: 3px; margin-left: -13px;
+    border-radius: 2px; background: rgba(255,255,255,.4); }
+  #sheet h2 { margin: 6px 0 8px; font-size: 13px; }
+  #sheet .line { height: 22px; border-radius: 6px; background: rgba(255,255,255,.10); margin: 5px 0; font-size: 10px;
+    display: flex; align-items: center; padding: 0 8px; }
+
+  #guide { position: absolute; width: var(--guideW); height: var(--guideH); border-radius: 12px; display: none;
+    overflow: hidden; }
+  #guide .head { height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 7px; font-size: 9px;
+    border-bottom: 1px solid rgba(255,255,255,.12); }
+  #guide .head .t { flex: 1; font-weight: 600; }
+  #guide .head .d { width: 22px; height: 22px; border-radius: 8px; background: var(--row); display: flex;
+    align-items: center; justify-content: center; font-size: 9px; }
+  #guide .body { position: absolute; inset: 22px 0 18px; overflow: hidden; }
+  #guide .strip div { height: 100px; border-bottom: 1px dashed rgba(255,255,255,.18); display: flex;
+    align-items: center; justify-content: center; font-size: 12px; color: rgba(255,255,255,.85); }
+  #guide .strip div:nth-child(odd) { background: linear-gradient(120deg, rgba(120,150,220,.35), rgba(60,80,120,.25)); }
+  #guide .strip div:nth-child(even) { background: linear-gradient(120deg, rgba(200,140,150,.28), rgba(80,60,80,.25)); }
+  #guide .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; display: flex; align-items: center;
+    justify-content: space-between; padding: 0 7px; font-size: 8px; color: var(--muted); }
+  #capsule { position: absolute; width: var(--capW); height: var(--capH); border-radius: var(--capR);
+    display: none; align-items: center; justify-content: center; font-size: 13px; color: #1b2130; }
+  #capsuleMenu { position: absolute; padding: 4px; border-radius: 10px; display: none; }
+  #capsuleMenu .row { height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 9px;
+    color: #10141c; }
+  #measure-out { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="game">
+    <div class="title">創刻の脉动 · 序章</div>
+    <div class="sub">实现锁版 · 874×402 pt · 1565 设计 ×0.5585</div>
+    <div class="dialog"><div class="name">フィリア</div>「……让我们出发吧。风已经变了。」</div>
+  </div>
+
+  <div id="bar" class="glass-light"></div>
+  <div id="barHit"></div>
+
+  <div class="col" id="colRight">
+    <div class="sq red">⏻</div><div class="sq">▦</div><div class="sq">◀◀</div><div class="sq">◉</div>
+  </div>
+  <div class="col" id="colLeft">
+    <div class="sq">≡</div><div class="sq">⚙</div><div class="sq">✎</div>
+  </div>
+
+  <div id="menu" class="glass-dark">
+    <div class="row"><span class="i">≡</span>游戏菜单</div>
+    <div class="row"><span class="i">◐</span>隐藏控制</div>
+    <div class="row"><span class="i">←</span>移至左边缘</div>
+    <div class="row"><span class="i">→</span>移至右边缘</div>
+    <div class="row"><span class="i">↑</span>移至顶部边缘</div>
+    <div class="row"><span class="i">↓</span>移至底部边缘</div>
+    <div class="row"><span class="i">⤢</span>切换为悬浮栏</div>
+  </div>
+
+  <div id="panel" class="glass-dark">
+    <h2>控制</h2>
+    <h3>键盘</h3><div class="grid"><div class="cell wide">⌨ 键盘</div></div>
+    <h3>方向键</h3><div class="grid"><div class="cell">↑</div><div class="cell">←</div><div class="cell">↓</div></div>
+    <h3>游戏操作</h3><div class="grid">
+      <div class="cell">☞ 前进</div><div class="cell">✕ 取消</div><div class="cell">◉ 左键</div></div>
+    <h3>实用工具</h3><div class="grid">
+      <div class="cell">◉ 截图</div><div class="cell">✎ 修改器</div><div class="cell">↩ 回到标题</div>
+      <div class="cell">◉ 鼠标模式</div><div class="cell">◔ 光标速度</div><div class="cell">▤ 攻略</div></div>
+  </div>
+
+  <div id="sheet" class="glass-dark">
+    <div class="grab"></div><h2>修改器</h2>
+    <div class="line">数值修改 · 局内生效</div><div class="line">速度 / 全局修改 / 预设</div>
+  </div>
+
+  <div id="guide" class="glass-dark">
+    <div class="head"><span class="t">攻略 · 长条图</span><span class="d">⇥</span><span class="d">–</span><span class="d">✕</span></div>
+    <div class="body"><div class="strip"><div>Ⅰ · 序章</div><div>Ⅱ · 出会い</div><div>Ⅲ · 追跡</div></div></div>
+    <div class="foot"><span>第 1 / 3 张 · 纵向滚动</span><span class="hint">双击适宽 · 双指缩放</span></div>
+  </div>
+
+  <div id="capsule" class="glass-light">▤</div>
+  <div id="capsuleMenu" class="glass-light">
+    <div class="row">✕ 关闭攻略</div><div class="row">⇥ 展开成侧栏</div><div class="row">↻ 切换内容</div>
+  </div>
+
+  <pre id="measure-out"></pre>
+</div>
+
+<script>
+  const W = 874, H = 402;
+  const P = { barW: 5, barWE: 12, barL: 63, sq: 40, gap: 7, M: 9,
+              panelW: 393, cellW: 117, cellH: 39, menuW: 244, menuRow: 29,
+              guideW: 346, guideH: 279, capW: 32, capH: 54 };
+  const BAND = 0.22 * H;   // the dialogue band the bar keeps clear of
+
+  const $ = (id) => document.getElementById(id);
+
+  // Dock a bar of `len` along `edge`, keeping clear of the dialogue band, exactly like layoutBar().
+  function dock(edge, len, thickness, t) {
+    const m = P.M;
+    const usable = W - 2 * m;
+    let x, y, w, h;
+    if (edge === 'right' || edge === 'left') { w = thickness; h = len; }
+    else { w = len; h = thickness; }
+    const along = (edge === 'right' || edge === 'left') ? (H - h) : (W - w - 2 * m);
+    const offset = Math.max(0, Math.min(1, t)) * along;
+    if (edge === 'right') { x = W - m - w; y = m + offset; }
+    if (edge === 'left') { x = m; y = m + offset; }
+    if (edge === 'top') { x = m + offset; y = m; }
+    if (edge === 'bottom') { x = m + offset; y = H - m - h; }
+    if (y + h > H - BAND) y = H - BAND - h;   // never cover the dialogue band
+    return { x, y, w, h };
+  }
+
+  // Which side the two columns open to: always the inside of the screen.
+  function innerSide(edge) {
+    return edge === 'right' ? 'left' : edge === 'left' ? 'right' : edge === 'top' ? 'down' : 'up';
+  }
+
+  function clampRect(x, y, w, h) {
+    return { x: Math.min(Math.max(2, x), Math.max(2, W - w - 2)),
+             y: Math.min(Math.max(2, y), Math.max(2, H - h - 2)), w, h };
+  }
+
+  function placeColumns(side, bar, blockW, blockH) {
+    let x, y;
+    if (side === 'left') { x = bar.x - P.gap - blockW; y = bar.y + bar.h / 2 - blockH / 2; }
+    if (side === 'right') { x = bar.x + bar.w + P.gap; y = bar.y + bar.h / 2 - blockH / 2; }
+    if (side === 'down') { x = bar.x + bar.w / 2 - blockW / 2; y = bar.y + bar.h + P.gap; }
+    if (side === 'up') { x = bar.x + bar.w / 2 - blockW / 2; y = bar.y - P.gap - blockH; }
+    const rect = clampRect(x, y, blockW, blockH);
+    // Right column (exit/session/fast-forward/right click) sits nearest the bar on the inside.
+    const rightFirst = (side === 'left' || side === 'up');
+    return { rect, rightFirst };
+  }
+
+  function placeMenu(bar, width, height) {
+    let x = bar.x - width - P.gap;                       // inner side of a right-docked bar
+    if (bar.x < W / 2) x = bar.x + bar.w + P.gap;        // left-docked: open to the right
+    if (x + width > W - 2) x = W - 2 - width;            // clamp inside the screen
+    if (x < 2) x = 2;
+    let y = bar.y + bar.h / 2 - height / 2;
+    y = Math.min(Math.max(2, y), H - height - 2);
+    return { x, y, w: width, h: height };
+  }
+
+  function layout(state) {
+    for (const id of ['colLeft', 'colRight', 'menu', 'panel', 'sheet', 'guide', 'capsule', 'capsuleMenu'])
+      $(id).style.display = 'none';
+    const bar = $('bar');
+    bar.classList.remove('open');
+    bar.style.display = 'block';
+
+    let edge = 'right', t = 0.35, barRect, open = false;
+
+    switch (state) {
+      case 'dock-right': edge = 'right'; t = 0.35; break;
+      case 'dock-left': edge = 'left'; t = 0.35; break;
+      case 'dock-top': edge = 'top'; t = 0.45; break;
+      case 'dock-bottom': edge = 'bottom'; t = 0.45; break;
+      case 'float': edge = 'float'; break;
+      case 'expand': edge = 'right'; t = 0.35; open = true; break;
+      case 'float-expand': edge = 'float'; open = true; break;
+      case 'menu': edge = 'right'; t = 0.35; break;
+      case 'panel': edge = 'right'; t = 0.35; break;
+      case 'sheet': break;
+      case 'guide': break;
+    }
+
+    if (edge === 'float') {
+      barRect = { x: W - P.M - P.sq, y: P.M, w: P.sq, h: P.sq };   // dragged to the top-right corner
+      bar.style.borderRadius = P.sq / 3 + 'px';
+    } else {
+      const thickness = open ? P.barWE : P.barW;
+      barRect = dock(edge, P.barL, thickness, t);
+      bar.classList.toggle('open', open);
+      bar.style.borderRadius = open ? '6px' : '2.5px';
+    }
+    bar.style.left = barRect.x + 'px'; bar.style.top = barRect.y + 'px';
+    bar.style.width = barRect.w + 'px'; bar.style.height = barRect.h + 'px';
+    // The 44 pt touch band, centred on the hairline.
+    const band = $('barHit');
+    band.style.left = (barRect.x + barRect.w / 2 - 22) + 'px';
+    band.style.top = Math.max(0, barRect.y + barRect.h / 2 - 22) + 'px';
+    band.style.height = Math.max(44, barRect.h) + 'px';
+
+    const colR = $('colRight'), colL = $('colLeft');
+    const colH = 4 * P.sq + 3 * P.gap, colH2 = 3 * P.sq + 2 * P.gap;
+    const blockW = P.sq * 2 + P.gap, blockH = colH;
+
+    if (open) {
+      const side = edge === 'float'
+        ? (barRect.x > W - P.sq - 60 ? 'left' : 'right')      // pushed to the right edge: open left
+        : innerSide(edge);
+      const placed = placeColumns(side, barRect, blockW, blockH);
+      colR.style.display = 'flex'; colL.style.display = 'flex';
+      const rx = placed.rightFirst ? placed.rect.x : placed.rect.x + P.sq + P.gap;
+      const lx = placed.rightFirst ? placed.rect.x + P.sq + P.gap : placed.rect.x;
+      colR.style.left = rx + 'px'; colR.style.top = placed.rect.y + 'px';
+      colL.style.left = lx + 'px'; colL.style.top = placed.rect.y + 'px';
+      colL.style.height = colH2 + 'px';
+    }
+
+    if (state === 'menu') {
+      const menu = $('menu');
+      menu.style.display = 'block';
+      const m = placeMenu(barRect, P.menuW, 7 * P.menuRow + 10);
+      menu.style.left = m.x + 'px'; menu.style.top = m.y + 'px';
+      menu.style.width = m.w + 'px';
+    }
+
+    if (state === 'panel') {
+      const panel = $('panel');
+      panel.style.display = 'block';
+      panel.style.left = (W - P.panelW) + 'px';      // flush to the physical right edge
+    }
+
+    if (state === 'sheet') {
+      const sheet = $('sheet');
+      sheet.style.display = 'block';
+    }
+
+    if (state === 'guide') {
+      const guide = $('guide');
+      guide.style.display = 'block';
+      guide.style.left = '24px'; guide.style.top = '26px';
+      const cap = $('capsule');
+      cap.style.display = 'flex';
+      // The capsule defaults to the side the bar is not on, above the dialogue band.
+      cap.style.left = '9px';
+      cap.style.top = (H - BAND - P.capH - 6) + 'px';
+    }
+  }
+
+  function rect(name) {
+    const node = document.getElementById(name);
+    const r = node.getBoundingClientRect();
+    return { x: +r.left.toFixed(1), y: +r.top.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) };
+  }
+
+  const EXPECTED = {
+    bar: { w: 5, h: 63, radius: 2.5 },
+    barOpen: { w: 12, h: 63, radius: 6 },
+    squircle: { w: 40, h: 40, radius: 12 },
+    panel: { w: 393, h: 402, radius: 15 },
+    cell: { w: 117, h: 39, radius: 8 },
+    menuRow: { h: 29 },
+    guide: { w: 346, h: 279, radius: 12 },
+    capsule: { w: 32, h: 54, radius: 16 },
+    hitBand: { w: 44 }
+  };
+
+  function measureAll() {
+    const out = { device: { w: W, h: H }, design: { w: 1565, h: 720 }, scale: +(W / 1565).toFixed(4), controls: [] };
+    const states = [
+      ['dock-right', 'bar'], ['expand', 'bar'], ['expand', 'squircle'], ['panel', 'panel'],
+      ['panel', 'cell'], ['menu', 'menuRow'], ['guide', 'guide'], ['guide', 'capsule'], ['dock-right', 'hitBand']
+    ];
+    for (const [state, name] of states) {
+      layout(state);
+      const map = { bar: 'bar', squircle: 'colRight', panel: 'panel', cell: 'panel', menuRow: 'menu', guide: 'guide', capsule: 'capsule', hitBand: 'barHit' };
+      const node = document.getElementById(map[name]);
+      let r = rect(map[name]);
+      if (name === 'squircle') { const sq = node.querySelector('.sq'); r = { x: 0, y: 0, w: +sq.getBoundingClientRect().width.toFixed(1), h: +sq.getBoundingClientRect().height.toFixed(1) }; }
+      if (name === 'cell') { const c = node.querySelector('.cell:not(.wide)'); r = { x: 0, y: 0, w: +c.getBoundingClientRect().width.toFixed(1), h: +c.getBoundingClientRect().height.toFixed(1) }; }
+      if (name === 'menuRow') { const c = node.querySelector('.row'); r = { x: 0, y: 0, w: 0, h: +c.getBoundingClientRect().height.toFixed(1) }; }
+      const expected = EXPECTED[name === 'bar' && state === 'expand' ? 'barOpen' : name];
+      out.controls.push({ state, control: name, expected: expected, measured: r });
+    }
+    const text = JSON.stringify(out, null, 2);
+    document.getElementById('measure-out').textContent = text;
+    return text;
+  }
+
+  const params = new URLSearchParams(location.search);
+  const state = (location.hash || '').replace('#', '') || params.get('state') || 'dock-right';
+  if (params.get('measure') === '1') { measureAll(); }
+  else { layout(state); }
+</script>
+</body>
+</html>
