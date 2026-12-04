@@ -854,6 +854,33 @@ final class ZControlOverlay: UIView {
     /// The frame the bar snaps to for the current placement, without touching the view.
     private func snappedBarFrame() -> CGRect { barGeometry().frame }
 
+    /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.
+    private enum ExpandSide { case left, right, down, up }
+
+    private func sideForDockedEdge() -> ExpandSide {
+        switch placement.edge {
+        case .right: return .left
+        case .left: return .right
+        case .top: return .down
+        case .bottom: return .up
+        }
+    }
+
+    /// The drag and the layout must agree on the bar's geometry: log both frames and fail loudly in Debug if they drift.
+    private func assertBarMatchesGeometry() {
+        guard form == .sideBar else { return }
+        let expected = barGeometry().frame
+        let actual = bar.frame
+        if abs(expected.minX - actual.minX) > 0.5 || abs(expected.minY - actual.minY) > 0.5
+            || abs(expected.width - actual.width) > 0.5 || abs(expected.height - actual.height) > 0.5 {
+            NSLog("[ZControl] bar drifted: expected %.1fx%.1f at %.1f,%.1f, actual %.1fx%.1f at %.1f,%.1f",
+                  expected.width, expected.height, expected.minX, expected.minY,
+                  actual.width, actual.height, actual.minX, actual.minY)
+        }
+        assert(abs(expected.width - actual.width) <= 0.5 && abs(expected.height - actual.height) <= 0.5,
+               "bar geometry drifted from barGeometry()")
+    }
+
     private func layoutExpanded() {
         ZControlSpec.scale = designScale
         guard expanded else {
