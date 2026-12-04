@@ -22,6 +22,44 @@ struct ZControlMetrics {
 
     func pt(_ design: CGFloat) -> CGFloat { design * scale }
 
+    /// Values measured from the user's screen recording (1206 x 2622 at 3x = 874 x 402 pt). They are absolute points on
+    /// that screen, so they only need the "other screen" factor, not the 1565 design factor.
+    func measured(_ value: CGFloat) -> CGFloat { value * (scale * ZControlMetrics.designWidth / 874) }
+
+    // ---- Measured on the device (AUDIT / recording) ------------------------------------------------------------
+    var barThicknessMeasured: CGFloat { measured(6.0) }        // vertical bar 6.0 x 63.3
+    var barLengthMeasured: CGFloat { measured(63.3) }
+    var barRadiusMeasured: CGFloat { measured(3.0) }
+    var barEdgeInset: CGFloat { measured(2.0) }               // 2 pt from the physical screen edge
+    var barHorizontalLength: CGFloat { measured(73.3) }       // same control rotated on the top edge
+    var barHorizontalThickness: CGFloat { measured(7.0) }
+
+    var panelWidthMeasured: CGFloat { measured(330.3) }
+    var panelHeightMeasured: CGFloat { measured(357.7) }      // fixed height, the content scrolls inside
+    var panelRadiusMeasured: CGFloat { measured(17.3) }
+    var panelPaddingMeasured: CGFloat { measured(12.3) }
+    var panelTitleFont: CGFloat { measured(20.5) }            // cap height 15.3 pt
+    var panelSectionFont: CGFloat { measured(13.5) }          // cap height 10.7 pt
+    var panelCloseGlyph: CGFloat { measured(24.0) }           // visual; the target stays 44
+
+    var keyboardRowWidth: CGFloat { measured(303.3) }
+    var keyboardRowHeight: CGFloat { measured(44.0) }
+    var keyboardRowRadius: CGFloat { measured(6.3) }
+    var dpadButtonWidth: CGFloat { measured(48.0) }
+    var dpadButtonHeight: CGFloat { measured(44.0) }
+    var dpadGap: CGFloat { measured(5.0) }
+    var actionButtonWidth: CGFloat { measured(96.3) }
+    var actionButtonHeight: CGFloat { measured(42.0) }
+    var actionGap: CGFloat { measured(8.0) }
+
+    /// Idle opacity of the bar, measured at 0.17-0.20 (adjustable 20%-100%).
+    static let barIdleOpacity: CGFloat = 0.20
+    /// Pressed scale, measured at 0.923 and reached within one frame; no brightness change.
+    static let pressedScale: CGFloat = 0.923
+    static let pressDuration: TimeInterval = 0.03
+    /// The palette opens with a 0.06 s fade only: no movement, no scale.
+    static let panelFadeDuration: TimeInterval = 0.06
+
     // Side bar
     var barWidth: CGFloat { pt(9) }                 // 5.0
     var barWidthExpanded: CGFloat { pt(22) }        // 12.3

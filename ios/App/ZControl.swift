@@ -35,12 +35,12 @@ enum ZControlSpec {
     static var panelWidthMin: CGFloat { metrics.pt(600) }
     static var panelWidthMax: CGFloat { metrics.pt(760) }
     static var panelRadius: CGFloat { metrics.panelRadius }
-    static var panelPadding: CGFloat { metrics.panelPadding }
+    static var panelPadding: CGFloat { metrics.panelPaddingMeasured }
     static var panelFixedWidth: CGFloat { metrics.panelWidth }
     static let gridColumns = 3
     static var gridButtonHeight: CGFloat { metrics.cellHeight }
     static var gridButtonWidth: CGFloat { metrics.cellWidth }
-    static var gridSpacing: CGFloat { metrics.cellGap }
+    static var gridSpacing: CGFloat { metrics.actionGap }
     static var cellRadius: CGFloat { metrics.cellRadius }
     static var padWidth: CGFloat { metrics.padWidth }
     static var padHeight: CGFloat { metrics.padHeight }
@@ -361,7 +361,8 @@ final class ZHitButton: UIButton {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isExclusiveTouch = true
-        highlight.backgroundColor = UIColor(white: 1, alpha: 0.18)
+        // No brightness feedback any more (measured 47.9 -> 48.0); the view stays for layout compatibility only.
+        highlight.backgroundColor = .clear
         highlight.alpha = 0
         highlight.isUserInteractionEnabled = false
         highlight.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -400,9 +401,11 @@ final class ZHitButton: UIButton {
             ZHitButton.impact.prepare()
             ZHitButton.impact.impactOccurred()
         }
-        UIView.animate(withDuration: 0.1, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-            self.transform = pressed ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
-            self.highlight.alpha = pressed ? 1 : 0
+        // Measured: 0.923 scale reached within a frame, and the brightness does not change at all.
+        UIView.animate(withDuration: ZControlMetrics.pressDuration, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
+            self.transform = pressed ? CGAffineTransform(scaleX: ZControlMetrics.pressedScale,
+                                                         y: ZControlMetrics.pressedScale) : .identity
         }
     }
 
@@ -445,7 +448,7 @@ enum ZGlass {
     }
 
     /// Design values: the bar is white glass at 55%, every dark surface is #0C0F16 at 72% (CONTROL-LAYER-SPEC.md).
-    static let barTint = UIColor(white: 1, alpha: 0.55)
+    static let barTint = UIColor(white: 1, alpha: ZControlMetrics.barIdleOpacity)
     static let panelTint = UIColor(red: 12.0 / 255, green: 15.0 / 255, blue: 22.0 / 255, alpha: 0.72)
     static let rowTint = UIColor(white: 0.55, alpha: 0.22)
     static let border = UIColor(white: 1.0, alpha: 0.28)
@@ -777,12 +780,17 @@ final class ZControlOverlay: UIView {
             return
         }
 
-        let thickness = expanded ? ZControlSpec.barWidthExpanded : ZControlSpec.barWidth
-        let length = ZControlSpec.barLength
         let horizontal = placement.edge == .top || placement.edge == .bottom
+        let metrics = ZControlSpec.metrics
+        // Measured: a 6.0 x 63.3 vertical hairline (2 pt from the edge, radius 3), the same control rotated into
+        // 73.3 x 7.0 when it is docked on the top or bottom edge.
+        let thickness = horizontal
+            ? metrics.barHorizontalThickness
+            : (expanded ? ZControlSpec.barWidthExpanded : metrics.barThicknessMeasured)
+        let length = horizontal ? metrics.barHorizontalLength : metrics.barLengthMeasured
         let width = horizontal ? length : thickness
         let height = horizontal ? thickness : length
-        let margin = ZControlSpec.barMargin
+        let margin = metrics.barEdgeInset
         // The same arithmetic the metrics test asserts (margin + offset x free space).
         let barMetrics = ZControlSpec.metrics
         let startY = safe.minY + barMetrics.barTop(offset: placement.offset, screenHeight: safe.height)
@@ -798,7 +806,9 @@ final class ZControlOverlay: UIView {
         let dialogueTop = safe.maxY - min(ZControlSpec.dialogueBandMax, safe.height * ZControlSpec.dialogueBandShare)
         if origin.y + height > dialogueTop { origin.y = dialogueTop - height }
         bar.frame = CGRect(x: origin.x, y: origin.y, width: width, height: height)
-        ZGlass.frame(bar, radius: expanded ? ZControlSpec.barRadiusExpanded : ZControlSpec.barRadius)
+        ZGlass.frame(bar, radius: horizontal ? ZControlSpec.barRadius
+                                           : (expanded ? ZControlSpec.barRadiusExpanded
+                                                       : ZControlSpec.metrics.barRadiusMeasured))
         // The band is 44 pt across and runs the whole length of the bar, whichever way it lies.
         barHit.frame = ZControlSpec.metrics.hitBand(barFrame: bar.frame, horizontal: horizontal)
         barHit.backgroundColor = .clear
@@ -1132,12 +1142,12 @@ final class ZControlOverlay: UIView {
 
         panelTitle.text = HubLanguage.text("Control")
         panelTitle.textColor = .white
-        panelTitle.font = .systemFont(ofSize: ZControlSpec.pt(22), weight: .bold)
+        panelTitle.font = .systemFont(ofSize: ZControlSpec.metrics.panelTitleFont, weight: .bold)
         panelTitle.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView.addSubview(panelTitle)
 
         let close = UIButton(type: .system)
-        close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(20), weight: .semibold)),
+        close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.metrics.panelCloseGlyph, weight: .semibold)),
                        for: .normal)
         close.tintColor = .white
         close.accessibilityLabel = HubLanguage.text("Close")
@@ -1242,7 +1252,7 @@ final class ZControlOverlay: UIView {
         let label = UILabel()
         label.text = text
         label.textColor = UIColor(white: 1, alpha: 0.6)
-        label.font = .systemFont(ofSize: ZControlSpec.pt(15), weight: .semibold)
+        label.font = .systemFont(ofSize: ZControlSpec.metrics.panelSectionFont, weight: .semibold)
         return label
     }
 
@@ -1297,14 +1307,14 @@ final class ZControlOverlay: UIView {
         config.background.cornerRadius = 16
         button.configuration = config
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: ZControlSpec.gridButtonHeight).isActive = true
+        button.heightAnchor.constraint(equalToConstant: ZControlSpec.metrics.actionButtonHeight).isActive = true
         if !fullWidth {
-            button.widthAnchor.constraint(equalToConstant: ZControlSpec.gridButtonWidth).isActive = true
+            button.widthAnchor.constraint(equalToConstant: ZControlSpec.metrics.actionButtonWidth).isActive = true
         } else {
             button.setContentHuggingPriority(.defaultLow, for: .horizontal)
         }
         button.accessibilityIdentifier = id
-        button.layer.cornerRadius = ZControlSpec.cellRadius
+        button.layer.cornerRadius = fullWidth ? ZControlSpec.metrics.keyboardRowRadius : ZControlSpec.cellRadius
         button.layer.cornerCurve = .continuous
         button.layer.masksToBounds = true
         button.layer.borderWidth = 1 / UIScreen.main.scale
@@ -1330,8 +1340,8 @@ final class ZControlOverlay: UIView {
         button.configuration = config
         button.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: ZControlSpec.padWidth),
-            button.heightAnchor.constraint(equalToConstant: ZControlSpec.padHeight)
+            button.widthAnchor.constraint(equalToConstant: ZControlSpec.metrics.dpadButtonWidth),
+            button.heightAnchor.constraint(equalToConstant: ZControlSpec.metrics.dpadButtonHeight)
         ])
         button.accessibilityIdentifier = id
         button.layer.cornerRadius = ZControlSpec.cellRadius
@@ -1349,7 +1359,16 @@ final class ZControlOverlay: UIView {
         layoutExpanded()
         let safe = safeBounds
         layoutPanelCard()
-        panel.isHidden = false
+        if panel.isHidden {
+            panel.alpha = 0
+            panel.isHidden = false
+            UIView.animate(withDuration: ZControlMetrics.panelFadeDuration,
+                           delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+                self.panel.alpha = 1
+            }
+        } else {
+            panel.alpha = 1
+        }
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Control panel"))
     }
 
@@ -1360,14 +1379,9 @@ final class ZControlOverlay: UIView {
         // 16 pt from the screen edge is the one hard number ZS gave us.
         let margin = max(16, ZControlSpec.pt(16))
         let gap = ZControlSpec.expandedGap
-        let width = min(ZControlSpec.metrics.pt(704), physical.width * 0.52)
-        panelStack.layoutIfNeeded()
-        let contentHeight = panelStack.systemLayoutSizeFitting(
-            CGSize(width: width - ZControlSpec.panelPadding * 2, height: 0),
-            withHorizontalFittingPriority: .required,
-            verticalFittingPriority: .fittingSizeLevel).height
-        let header = ZControlSpec.panelTitleSize + ZControlSpec.pt(60)
-        let height = min(contentHeight + header, physical.height - margin * 2)
+        let width = ZControlSpec.metrics.panelWidthMeasured
+        // Fixed height: the content scrolls inside instead of the card growing (measured 357.7 pt).
+        let height = min(ZControlSpec.metrics.panelHeightMeasured, physical.height - margin * 2)
 
         var x: CGFloat
         var y: CGFloat
@@ -1392,12 +1406,18 @@ final class ZControlOverlay: UIView {
         panel.frame = CGRect(x: x, y: y, width: width, height: height)
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                      .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-        // 18 is a design-space value, not 18 pt: it becomes 10.05 pt on an 874 pt screen.
-        ZGlass.frame(panel, radius: ZControlSpec.pt(18))
+        ZGlass.frame(panel, radius: ZControlSpec.metrics.panelRadiusMeasured)
     }
 
     @objc private func closePanel() {
-        panel.isHidden = true
+        guard !panel.isHidden else { return }
+        UIView.animate(withDuration: ZControlMetrics.panelFadeDuration, delay: 0,
+                       options: [.beginFromCurrentState, .curveEaseIn]) {
+            self.panel.alpha = 0
+        } completion: { _ in
+            self.panel.isHidden = true
+            self.panel.alpha = 1
+        }
         keyboard.isHidden = true
     }
 
