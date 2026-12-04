@@ -353,7 +353,7 @@ final class ZControlOverlay: UIView {
 
     private func buildBar() {
         bar.isUserInteractionEnabled = true
-        bar.addSubview(chevron)
+        bar.contentView.addSubview(chevron)
         chevron.text = "›"
         chevron.textColor = .white
         chevron.font = .systemFont(ofSize: 22, weight: .semibold)
