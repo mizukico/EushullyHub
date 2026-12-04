@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1565, initial-scale=1">
+<title>EushullyHub 控制层 + 攻略浮窗 · 可点原型（1565×720）</title>
+<style>
+  :root {
+    --ink: #f2f4fa;
+    --muted: rgba(242, 244, 250, 0.62);
+    --white-glass: rgba(255, 255, 255, 0.30);
+    --white-border: rgba(255, 255, 255, 0.35);
+    --dark-fill: rgba(12, 15, 22, 0.72);
+    --dark-border: rgba(217, 224, 242, 0.35);
+    --row: rgba(150, 158, 176, 0.22);
+    --row-hover: rgba(170, 180, 200, 0.32);
+    --accent: #9fb4ff;
+    --radius-bar: 22px;
+    --radius-panel: 28px;
+    --radius-cell: 15px;
+    --radius-squircle: 21px; /* side 72 * 0.29 */
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05070b; font-family: -apple-system, "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+
+  /* The phone: exactly the device's logical size, landscape. */
+  .stage {
+    position: relative; width: 1565px; height: 720px; overflow: hidden;
+    border-radius: 0; background:
+      radial-gradient(120% 100% at 20% 0%, #22304f 0%, #0b1220 55%, #05070b 100%);
+    color: var(--ink);
+  }
+  /* A stand-in for the game picture, so the glass has something to blur. */
+  .game { position: absolute; inset: 0; opacity: 0.9; }
+  .game .sky { position: absolute; inset: 0; background:
+      radial-gradient(60% 50% at 70% 30%, rgba(120, 150, 220, 0.35), transparent 70%),
+      radial-gradient(50% 45% at 25% 70%, rgba(200, 120, 120, 0.18), transparent 70%); }
+  .game .title { position: absolute; left: 64px; top: 64px; font-size: 34px; font-weight: 700; letter-spacing: 2px; opacity: 0.85; }
+  .game .sub { position: absolute; left: 66px; top: 112px; font-size: 16px; color: var(--muted); }
+  .game .dialog {
+    position: absolute; left: 60px; right: 60px; bottom: 36px; height: 168px; border-radius: 18px;
+    background: linear-gradient(180deg, rgba(16, 20, 30, 0.55), rgba(8, 10, 16, 0.8));
+    border: 1px solid rgba(255, 255, 255, 0.10); padding: 26px 32px; font-size: 22px; line-height: 1.6;
+  }
+  .game .dialog .name { font-size: 16px; color: var(--accent); margin-bottom: 8px; }
+  .game .hud { position: absolute; left: 64px; bottom: 226px; font-size: 14px; color: var(--muted); }
+
+  /* ---------- glass primitives ---------- */
+  .glass {
+    background: var(--dark-fill);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    backdrop-filter: blur(22px) saturate(140%);
+    border: 1px solid var(--dark-border);
+    border-radius: 18px;
+  }
+  .glass-light {
+    background: var(--white-glass);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    backdrop-filter: blur(20px) saturate(150%);
+    border: 1px solid var(--white-border);
+  }
+
+  /* ---------- A. side bar ---------- */
+  .bar {
+    position: absolute; right: 0; top: 210px; width: 44px; height: 300px;
+    border-radius: var(--radius-bar); display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: #fff; cursor: pointer; user-select: none;
+    transition: transform .18s ease;
+  }
+  .bar.left { left: 0; right: auto; }
+  .bar.top { left: 50%; transform: translateX(-50%); top: 0; width: 300px; height: 44px; }
+  .bar.bottom { left: 50%; transform: translateX(-50%); bottom: 0; top: auto; width: 300px; height: 44px; }
+  .bar .chev { opacity: .9; }
+
+  /* ---------- the two columns (squircles: square + big rounded corners) ---------- */
+  .columns { position: absolute; right: 56px; top: 50%; transform: translateY(-50%); display: flex; gap: 12px; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 12px; }
+  .squircle {
+    width: 72px; height: 72px; border-radius: var(--radius-squircle);
+    display: flex; align-items: center; justify-content: center; font-size: 26px; color: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  }
+  .squircle.danger { background: rgba(190, 60, 60, 0.45); border-color: rgba(255, 190, 190, 0.45); }
+  .squircle .glyph { filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+
+  /* ---------- long-press menu ---------- */
+  .menu {
+    position: absolute; right: 120px; top: 300px; width: 420px; padding: 10px;
+    border-radius: 24px; display: flex; flex-direction: column; gap: 2px;
+    box-shadow: 0 20px 50px rgba(0,0,0,.45);
+  }
+  .menu .item { display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 12px; border-radius: 14px; font-size: 18px; }
+  .menu .item:hover { background: rgba(255,255,255,.10); }
+  .menu .item .icon { width: 26px; text-align: center; opacity: .9; font-size: 19px; }
+
+  /* ---------- control panel ---------- */
+  .panel {
+    position: absolute; right: 0; top: 0; width: 704px; height: 720px;
+    border-radius: var(--radius-panel) 0 0 var(--radius-panel);
+    background: var(--dark-fill);
+    -webkit-backdrop-filter: blur(26px) saturate(140%);
+    backdrop-filter: blur(26px) saturate(140%);
+    border: 1px solid var(--dark-border); border-right: none;
+    padding: 20px 18px 18px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .panel .head { display: flex; align-items: center; justify-content: space-between; }
+  .panel .head h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: .5px; }
+  .panel .head .close { font-size: 22px; opacity: .85; }
+  .panel .scroll { overflow: hidden; flex: 1; }
+  .group { margin-bottom: 16px; }
+  .group h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .cell {
+    height: 70px; border-radius: var(--radius-cell); background: var(--row);
+    border: 1px solid var(--dark-border); display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; font-size: 17px; color: #fff; white-space: nowrap; overflow: hidden;
+  }
+  .cell .icon { font-size: 18px; opacity: .95; }
+  .cell.wide { grid-column: span 3; justify-content: center; }
+  .cross { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .cross .mid { display: flex; gap: 10px; }
+  .cross .cell { width: 84px; justify-content: center; }
+
+  /* ---------- floating capsule ---------- */
+  .capsule-icon {
+    position: absolute; left: 20px; bottom: 22px; width: 72px; height: 72px;
+    border-radius: var(--radius-squircle); display: flex; align-items: center; justify-content: center;
+    font-size: 26px; color: #fff; box-shadow: 0 8px 22px rgba(0,0,0,.35);
+  }
+  .capsule-row { position: absolute; left: 104px; bottom: 22px; display: flex; gap: 12px; align-items: center; }
+
+  /* ---------- guide window ---------- */
+  .guide {
+    position: absolute; left: 120px; top: 70px; width: 620px; height: 500px;
+    border-radius: 22px; display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.5);
+  }
+  .guide .bar-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; font-size: 15px; border-bottom: 1px solid rgba(255,255,255,.12); }
+  .guide .bar-head .t { flex: 1; font-weight: 600; }
+  .guide .bar-head .dot { width: 26px; height: 26px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--row); font-size: 13px; }
+  .guide .body { flex: 1; overflow: hidden; position: relative; }
+  /* the long-strip picture: a tall column that scrolls vertically inside the body */
+  .strip { position: absolute; left: 0; right: 0; top: 0; padding: 0; }
+  .strip .slice { height: 210px; border-bottom: 1px dashed rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 28px; color: rgba(255,255,255,.85); }
+  .strip .slice:nth-child(odd) { background: linear-gradient(120deg, rgba(120,150,220,.35), rgba(60,80,120,.25)); }
+  .strip .slice:nth-child(even) { background: linear-gradient(120deg, rgba(200,140,150,.28), rgba(80,60,80,.25)); }
+  .guide .foot { height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; font-size: 12px; color: var(--muted); border-top: 1px solid rgba(255,255,255,.10); }
+
+  /* PDF page */
+  .pdfpage { position: absolute; inset: 18px; border-radius: 12px; background: #f4f1e8; color: #222; padding: 26px 30px; font-size: 15px; line-height: 1.7; overflow: hidden; }
+  .pdfpage h4 { margin: 0 0 10px; font-size: 18px; }
+  .pdfpage .ln { height: 9px; border-radius: 4px; background: rgba(0,0,0,.12); margin: 9px 0; }
+
+  /* web page */
+  .webpage { position: absolute; inset: 0; background: #fff; color: #1b1f27; padding: 0; overflow: hidden; }
+  .webpage .wbar { height: 34px; background: #eef0f4; display: flex; align-items: center; padding: 0 12px; font-size: 12px; color: #5b6170; border-bottom: 1px solid #dfe3ea; }
+  .webpage .wbody { padding: 18px 20px; }
+  .webpage h4 { margin: 0 0 10px; font-size: 18px; }
+  .webpage p { margin: 8px 0; font-size: 14px; color: #333; }
+  .webpage .wimg { height: 120px; border-radius: 10px; background: linear-gradient(120deg,#dbe4f5,#c7d3ea); margin: 12px 0; }
+
+  /* guide capsule */
+  /* The guide's own capsule: a real capsule (half-round ends), not a squircle, and it lives above the
+     dialogue band on the side opposite the control bar. */
+  .gcap {
+    position: absolute; left: 20px; bottom: 238px; width: 58px; height: 96px; border-radius: 29px;
+    display: flex; align-items: center; justify-content: center; font-size: 24px; color: #fff;
+    box-shadow: 0 8px 22px rgba(0,0,0,.35);
+  }
+  .gmenu { position: absolute; left: 92px; bottom: 232px; width: 240px; padding: 8px; border-radius: 18px; display: flex; flex-direction: column; gap: 2px; }
+  .gmenu .item { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 12px; font-size: 15px; }
+  .gmenu .item.danger { color: #ffb3b3; }
+
+  /* the prototype's own state switcher (hidden in screenshots) */
+  .palette { position: absolute; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 6px; width: 520px; z-index: 99; }
+  .palette button {
+    font: 600 11px/1 -apple-system, "PingFang SC", sans-serif; color: #dbe3ff;
+    background: rgba(10, 14, 22, .8); border: 1px solid rgba(140,160,220,.5);
+    border-radius: 8px; padding: 7px 9px; cursor: pointer;
+  }
+  .palette button:hover { background: rgba(40, 56, 90, .9); }
+  [data-shot="1"] .palette { display: none; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage" data-shot="0">
+
+  <div class="game">
+    <div class="sky"></div>
+    <div class="title">創刻の脉动 · 序章</div>
+    <div class="sub">原型：1565×720 · 安全区 111/0/111/35.8 · 玻璃与形状按定稿数值</div>
+    <div class="hud">按住 Ctrl 快进 · 右键返回 · 滚轮回看</div>
+    <div class="dialog">
+      <div class="name">フィリア</div>
+      「……让我们出发吧。风已经变了。」
+    </div>
+  </div>
+
+  <!-- ============ A. side bar ============ -->
+  <div class="bar glass-light" id="barA"><span class="chev">›</span></div>
+
+  <!-- ============ two columns (squircle buttons) ============ -->
+  <div class="columns hidden" id="columnsA">
+    <div class="col" id="colLeft">
+      <div class="squircle glass-light" title="控制菜单"><span class="glyph">☰</span></div>
+      <div class="squircle glass-light" title="游戏设置"><span class="glyph">⚙</span></div>
+      <div class="squircle glass-light" title="修改器"><span class="glyph">🐞</span></div>
+    </div>
+    <div class="col" id="colRight">
+      <div class="squircle glass-light danger" title="退出游戏"><span class="glyph">⏻</span></div>
+      <div class="squircle glass-light" title="打开会话记录"><span class="glyph">▦</span></div>
+      <div class="squircle glass-light" title="保持快进"><span class="glyph">⏪</span></div>
+      <div class="squircle glass-light" title="右键返回"><span class="glyph">🖱</span></div>
+    </div>
+  </div>
+
+  <!-- ============ long-press menu ============ -->
+  <div class="menu glass-light hidden" id="menuA">
+    <div class="item"><span class="icon">☰</span>游戏菜单</div>
+    <div class="item"><span class="icon">🙈</span>隐藏控制</div>
+    <div class="item"><span class="icon">⬅</span>移至左边缘</div>
+    <div class="item"><span class="icon">⬆</span>移至顶部边缘</div>
+    <div class="item"><span class="icon">⬇</span>移至底部边缘</div>
+    <div class="item"><span class="icon">⤢</span>切换为悬浮栏</div>
+  </div>
+
+  <!-- ============ control panel ============ -->
+  <div class="panel hidden" id="panel">
+    <div class="head"><h2>控制</h2><span class="close">✕</span></div>
+    <div class="scroll" id="panelScroll">
+      <div class="group">
+        <div class="grid"><div class="cell wide"><span class="icon">⌨</span>键盘</div></div>
+      </div>
+      <div class="group">
+        <h3>方向键</h3>
+        <div class="cross">
+          <div class="cell"><span class="icon">↑</span></div>
+          <div class="mid">
+            <div class="cell"><span class="icon">←</span></div>
+            <div class="cell"><span class="icon">↓</span></div>
+            <div class="cell"><span class="icon">→</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="group">
+        <h3>游戏操作</h3>
+        <div class="grid">
+          <div class="cell"><span class="icon">☝</span>前进</div>
+          <div class="cell"><span class="icon">✕</span>取消</div>
+          <div class="cell"><span class="icon">🖱</span>左键单击</div>
+          <div class="cell"><span class="icon">☰</span>游戏菜单</div>
+        </div>
+      </div>
+      <div class="group">
+        <h3>键盘键区</h3>
+        <div class="grid">
+          <div class="cell"><span class="icon">✕</span>Esc</div>
+          <div class="cell"><span class="icon">⏎</span>回车</div>
+          <div class="cell"><span class="icon">▭</span>空格</div>
+          <div class="cell"><span class="icon">⇥</span>Tab</div>
+          <div class="cell"><span class="icon">⇞</span>上一页</div>
+          <div class="cell"><span class="icon">⇟</span>下一页</div>
+        </div>
+        <div class="grid" style="margin-top:10px">
+          <div class="cell">F1</div><div class="cell">F2</div><div class="cell">F3</div>
+          <div class="cell">F4</div><div class="cell">F5</div><div class="cell">F6</div>
+          <div class="cell">F7</div><div class="cell">F8</div><div class="cell">F9</div>
+          <div class="cell">F10</div><div class="cell">F11</div><div class="cell">F12</div>
+        </div>
+      </div>
+      <div class="group">
+        <h3>实用工具</h3>
+        <div class="grid">
+          <div class="cell"><span class="icon">📷</span>截图</div>
+          <div class="cell"><span class="icon">🐞</span>修改器</div>
+          <div class="cell"><span class="icon">⏮</span>回到标题</div>
+          <div class="cell"><span class="icon">🖱</span>鼠标模式</div>
+          <div class="cell"><span class="icon">⏱</span>光标速度</div>
+          <div class="cell"><span class="icon">📖</span>攻略</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ floating capsule ============ -->
+  <div class="capsule-icon glass-light hidden" id="floatIcon"><span>‹</span></div>
+  <div class="capsule-row hidden" id="floatRow">
+    <div class="squircle glass-light danger"><span class="glyph">⏻</span></div>
+    <div class="squircle glass-light"><span class="glyph">⏪</span></div>
+    <div class="squircle glass-light"><span class="glyph">🖱</span></div>
+    <div class="squircle glass-light"><span class="glyph">▦</span></div>
+    <div class="squircle glass-light"><span class="glyph">⚙</span></div>
+    <div class="squircle glass-light"><span class="glyph">🐞</span></div>
+  </div>
+
+  <!-- ============ guide window A ============ -->
+  <div class="guide glass hidden" id="guideA">
+    <div class="bar-head">
+      <span class="t">攻略 · 長編イラスト（长条图）</span>
+      <span class="dot" title="展开成侧栏">⇥</span>
+      <span class="dot" title="收起成胶囊">–</span>
+      <span class="dot" title="关闭攻略">✕</span>
+    </div>
+    <div class="body" id="guideBody">
+      <div class="strip" id="strip">
+        <div class="slice">Ⅰ · 序章</div>
+        <div class="slice">Ⅱ · 出会い</div>
+        <div class="slice">Ⅲ · 追跡</div>
+        <div class="slice">Ⅳ · 決戦</div>
+        <div class="slice">Ⅴ · 終章</div>
+      </div>
+      <div class="pdfpage hidden" id="pdfPage">
+        <h4>攻略 PDF · 第 3 / 12 页</h4>
+        <div class="ln" style="width:92%"></div><div class="ln" style="width:86%"></div>
+        <div class="ln" style="width:95%"></div><div class="ln" style="width:70%"></div>
+        <div class="ln" style="width:88%"></div><div class="ln" style="width:60%"></div>
+        <div class="ln" style="width:90%"></div><div class="ln" style="width:78%"></div>
+        <div style="position:absolute;left:18px;bottom:14px;font-size:12px;color:#6b6b6b">← 左右滑动翻页 · 双指缩放</div>
+      </div>
+      <div class="webpage hidden" id="webPage">
+        <div class="wbar">🔒 https://guide.example.com/arterial/ch02</div>
+        <div class="wbody">
+          <h4>第二章 · 王都の夜</h4>
+          <p>イベント発生条件：好感度 30 以上、かつ 21:00 以降に広場へ。</p>
+          <div class="wimg"></div>
+          <p>分岐：選択肢 2 を選ぶと「月下の会話」へ。選択肢 1 は通常ルート。</p>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><span>第 1 / 3 张 · 纵向滚动阅读</span><span>双击适宽 · 双指缩放 · 点外部不拦截游戏</span></div>
+  </div>
+
+  <!-- ============ guide B (side panel) ============ -->
+  <div class="panel glass hidden" id="guideB" style="width:640px">
+    <div class="head"><h2>攻略 · 侧栏</h2><span class="close">✕</span></div>
+    <div class="scroll">
+      <div class="strip" style="position:static">
+        <div class="slice">Ⅰ · 序章</div>
+        <div class="slice">Ⅱ · 出会い</div>
+        <div class="slice">Ⅲ · 追跡</div>
+      </div>
+    </div>
+    <div class="foot" style="border:none"><span>侧栏 B · 与浮窗 A 共享内容与阅读位置</span><span>滑回 → 收起成胶囊</span></div>
+  </div>
+
+  <!-- ============ guide capsule ============ -->
+  <div class="gcap glass-light hidden" id="gcap"><span>📖</span></div>
+  <div class="gmenu glass-light hidden" id="gmenu">
+    <div class="item danger"><span class="icon">✕</span>关闭攻略</div>
+    <div class="item"><span class="icon">⇥</span>展开成侧栏</div>
+    <div class="item"><span class="icon">🔁</span>切换内容</div>
+  </div>
+
+  <!-- prototype state switcher -->
+  <div class="palette" id="palette"></div>
+</div>
+
+<script>
+  const STATES = [
+    ["default", "默认侧栏"],
+    ["columns", "单击展开两列"],
+    ["menu", "长按六项菜单"],
+    ["panel1", "面板①键盘/方向/操作"],
+    ["panel2", "面板②键区/F1-F12"],
+    ["panel3", "面板③实用工具(含攻略)"],
+    ["float", "悬浮胶囊(收起)"],
+    ["floatOpen", "悬浮胶囊单击展开"],
+    ["guideImage", "攻略浮窗·长条图"],
+    ["guidePdf", "攻略浮窗·PDF"],
+    ["guideWeb", "攻略浮窗·网页"],
+    ["guideSide", "攻略侧栏 B"],
+    ["guideCapsule", "攻略收起成胶囊"],
+    ["guideMenu", "长按胶囊菜单"]
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const show = (el, on) => el.classList.toggle("hidden", !on);
+
+  function reset() {
+    show($("columnsA"), false); show($("menuA"), false); show($("panel"), false);
+    show($("floatIcon"), false); show($("floatRow"), false);
+    show($("guideA"), false); show($("guideB"), false);
+    show($("gcap"), false); show($("gmenu"), false);
+    $("guideA").classList.add("hidden");
+    $("barA").classList.remove("hidden");
+    $("strip").classList.remove("hidden");
+    $("pdfPage").classList.add("hidden");
+    $("webPage").classList.add("hidden");
+    $("panelScroll").scrollTop = 0;
+  }
+
+  function apply(state) {
+    reset();
+    const bar = $("barA"), cols = $("columnsA");
+    switch (state) {
+      case "default":
+        break;
+      case "columns":
+        show(cols, true);
+        break;
+      case "menu":
+        show($("menuA"), true);
+        break;
+      case "panel1":
+        show($("panel"), true);
+        $("panelScroll").scrollTop = 0;
+        break;
+      case "panel2":
+        show($("panel"), true);
+        $("panelScroll").scrollTop = 330;
+        break;
+      case "panel3":
+        show($("panel"), true);
+        $("panelScroll").scrollTop = 640;
+        break;
+      case "float":
+        show(bar, false); show($("floatIcon"), true);
+        break;
+      case "floatOpen":
+        show(bar, false); show($("floatIcon"), true); show($("floatRow"), true);
+        break;
+      case "guideImage":
+        show($("guideA"), true);
+        $("strip").scrollTop = 90;
+        break;
+      case "guidePdf":
+        show($("guideA"), true);
+        $("strip").classList.add("hidden");
+        $("pdfPage").classList.remove("hidden");
+        $("guideA").querySelector(".bar-head .t").textContent = "攻略 · PDF（第 3 / 12 页）";
+        break;
+      case "guideWeb":
+        show($("guideA"), true);
+        $("strip").classList.add("hidden");
+        $("webPage").classList.remove("hidden");
+        $("guideA").querySelector(".bar-head .t").textContent = "攻略 · 网页（仅 https）";
+        break;
+      case "guideSide":
+        show($("guideB"), true);
+        show($("gcap"), true);
+        break;
+      case "guideCapsule":
+        show($("gcap"), true);
+        break;
+      case "guideMenu":
+        show($("gcap"), true); show($("gmenu"), true);
+        break;
+    }
+  }
+
+  // The state switcher: present for the clickable prototype, hidden for screenshots.
+  const palette = $("palette");
+  for (const [id, label] of STATES) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.onclick = () => { location.hash = id; apply(id); };
+    palette.appendChild(button);
+  }
+
+  const params = new URLSearchParams(location.search);
+  const state = (location.hash || "").replace("#", "") || params.get("state") || "default";
+  $("stage").dataset.shot = params.get("shot") || "0";
+  apply(state);
+</script>
+</body>
+</html>
