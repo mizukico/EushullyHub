@@ -71,9 +71,6 @@ struct ZGuidePosition {
 /// for — a long-strip image reader, a PDFKit page flipper, a TXT reader with codepage detection, and a WKWebView that
 /// refuses anything but https.
 final class ZGuideView: UIView {
-    /// The guideWindow's two shapes.
-    enum Form: String { case floating, side }
-
     private weak var host: UIViewController?
     private let gameID: String
     /// The control bar's docked edge: the capsule defaults to the opposite side.
@@ -84,7 +81,6 @@ final class ZGuideView: UIView {
     /// The open document. Collapsing the window only hides it; the session (source + place) survives until 关闭攻略.
     private var session: ZGuideSource?
     private var position = ZGuidePosition.start
-    private var form: Form = .floating
 
     // Chrome
     private let guideWindow = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
@@ -108,7 +104,6 @@ final class ZGuideView: UIView {
 
     // Memory keys
     private var frameKey: String { "zguide.frame.\(gameID)" }
-    private var formKey: String { "zguide.form.\(gameID)" }
     private var recentKey: String { "zguide.recent.\(gameID)" }
     private var capsuleKey: String { "zguide.capsule.\(gameID)" }
     /// A stable key: SHA-256 of the document identity survives relaunches (`hashValue` does not).
@@ -228,8 +223,8 @@ final class ZGuideView: UIView {
         resizeHandle.addGestureRecognizer(grip)
     }
 
-    /// Rebuilds the three header buttons for the current form: the first one toggles A <-> B, so it must be re-bound
-    /// every time the form changes (it was bound once in init before, which is why B could not return to A).
+    /// Rebuilds the header button(s). There is a single form now (the floating window), so this only has to run when the
+    /// header is (re)created.
     private func configureHeaderButtons() {
         for view in header.subviews where view is UIButton { view.removeFromSuperview() }
         var trailing = header.trailingAnchor
@@ -297,7 +292,6 @@ final class ZGuideView: UIView {
         hideCapsuleMenu()
         guideWindow.isHidden = false
         isUserInteractionEnabled = true
-        form = Form(rawValue: defaults.string(forKey: formKey) ?? "") ?? .floating
         layoutWindow()
         configureHeaderButtons()
         playHint()
@@ -305,18 +299,6 @@ final class ZGuideView: UIView {
 
     private func layoutWindow() {
         let safe = safeBounds
-        form = .floating
-        if form == .side {
-            let physical = physicalBounds
-            let width = ZControlSpec.metrics.guideSideWidth(screenWidth: physical.width)
-            guideWindow.frame = CGRect(x: physical.maxX - width, y: physical.minY,
-                                       width: width, height: physical.height)
-            guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-            ZGlass.frame(guideWindow, radius: ZControlSpec.panelRadius)
-            guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-            return
-        }
-
         guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                       .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         ZGlass.frame(guideWindow, radius: 22)
@@ -342,9 +324,7 @@ final class ZGuideView: UIView {
     }
 
     @objc private func expandToFloating() {
-        form = .floating
         configureHeaderButtons()
-        defaults.set(form.rawValue, forKey: formKey)
         layoutWindow()
         saveFrame()
         if let session { renderWhenSized(session) }
@@ -874,7 +854,6 @@ final class ZGuideView: UIView {
     }
 
     @objc private func onDrag(_ recognizer: UIPanGestureRecognizer) {
-        guard form == .floating else { return }
         let translation = recognizer.translation(in: self)
         if recognizer.state == .began { dragOrigin = guideWindow.frame.origin }
         if recognizer.state == .changed {
@@ -897,7 +876,6 @@ final class ZGuideView: UIView {
     private var resizeOrigin = CGSize.zero
 
     @objc private func onResize(_ recognizer: UIPanGestureRecognizer) {
-        guard form == .floating else { return }
         let translation = recognizer.translation(in: self)
         if recognizer.state == .began { resizeOrigin = guideWindow.frame.size }
         if recognizer.state == .changed {

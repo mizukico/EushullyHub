@@ -393,9 +393,12 @@ final class ZHitButton: UIButton {
         }
     }
 
+    private static let impact = UIImpactFeedbackGenerator(style: .light)
+
     private func setPressed(_ pressed: Bool) {
         if pressed {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            ZHitButton.impact.prepare()
+            ZHitButton.impact.impactOccurred()
         }
         UIView.animate(withDuration: 0.1, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.transform = pressed ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
@@ -415,8 +418,14 @@ enum ZGlass {
     /// the class name so the build does not depend on the newer SDK symbol.
     static func systemGlass(style: UIBlurEffect.Style) -> UIVisualEffect {
         if #available(iOS 26.0, *) {
-            if let glassClass = NSClassFromString("UIGlassEffect") as? NSObject.Type,
-               let effect = glassClass.init() as? UIVisualEffect {
+            // UIGlassEffect's public initialiser is initWithStyle:, and an object created with the wrong one may be
+            // invalid — check the selector instead of guessing.
+            if let glassClass = NSClassFromString("UIGlassEffect") as AnyObject?,
+               glassClass.responds(to: NSSelectorFromString("initWithStyle:")),
+               let instance = (glassClass as AnyObject).perform(NSSelectorFromString("alloc"))?.takeUnretainedValue() as AnyObject?,
+               instance.responds(to: NSSelectorFromString("initWithStyle:")),
+               let effect = instance.perform(NSSelectorFromString("initWithStyle:"), with: 0)?.takeUnretainedValue()
+                   as? UIVisualEffect {
                 return effect
             }
         }
@@ -646,10 +655,10 @@ final class ZControlOverlay: UIView {
         hold.allowableMovement = 8
         // A 5 pt hairline cannot be hit: the gestures live on a transparent 44 pt band around it.
         bar.isUserInteractionEnabled = false
+        // Exactly three: hold, drag, tap (a duplicate hold made the long-press menu open and close in one gesture).
         barHit.addGestureRecognizer(hold)
         barHit.addGestureRecognizer(drag)
         barHit.addGestureRecognizer(tap)
-        barHit.addGestureRecognizer(hold)
         addSubview(barHit)
         addSubview(bar)
     }
@@ -796,6 +805,32 @@ final class ZControlOverlay: UIView {
         chevron.text = ""
     }
 
+    /// The frame the bar snaps to for the current placement, without touching the view (layoutBar applies geometry as a
+    /// side effect, which is why the spring had nothing to animate).
+    private func snappedBarFrame() -> CGRect {
+        let physical = physicalBounds
+        let thickness = expanded ? ZControlSpec.barWidthExpanded : ZControlSpec.barWidth
+        let length = ZControlSpec.barLength
+        let horizontal = placement.edge == .top || placement.edge == .bottom
+        let width = horizontal ? length : thickness
+        let height = horizontal ? thickness : length
+        let margin = ZControlSpec.barMargin
+        let metrics = ZControlSpec.metrics
+        let startY = physical.minY + metrics.barTop(offset: placement.offset, screenHeight: physical.height)
+        let startX = physical.minX + metrics.barLeft(offset: placement.offset, screenWidth: physical.width)
+        var origin: CGPoint
+        switch placement.edge {
+        case .left: origin = CGPoint(x: physical.minX + margin, y: startY)
+        case .right: origin = CGPoint(x: physical.maxX - margin - width, y: startY)
+        case .top: origin = CGPoint(x: startX, y: physical.minY + margin)
+        case .bottom: origin = CGPoint(x: startX, y: physical.maxY - margin - height)
+        }
+        let dialogueTop = physical.maxY - min(ZControlSpec.dialogueBandMax,
+                                              physical.height * ZControlSpec.dialogueBandShare)
+        if origin.y + height > dialogueTop { origin.y = dialogueTop - height }
+        return CGRect(x: origin.x, y: origin.y, width: width, height: height)
+    }
+
     /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.
     private enum ExpandSide { case left, right, down, up }
 
@@ -917,9 +952,9 @@ final class ZControlOverlay: UIView {
             dragOrigin = bar.frame.origin
             dragMoved = false
         case .changed:
+            // No dead zone: the bar follows the finger from the first pixel.
+            dragMoved = true
             let translation = recognizer.translation(in: self)
-            if abs(translation.x) > 4 || abs(translation.y) > 4 { dragMoved = true }
-            guard dragMoved else { break }
             let moved = CGPoint(x: dragOrigin.x + translation.x, y: dragOrigin.y + translation.y)
             let target = CGRect(x: min(max(physical.minX, moved.x), max(physical.minX, physical.maxX - bar.frame.width)),
                                 y: min(max(physical.minY, moved.y), max(physical.minY, physical.maxY - bar.frame.height)),
@@ -934,20 +969,20 @@ final class ZControlOverlay: UIView {
             if form == .floating { floatingOrigin = target.origin }
             layoutExpanded()
         case .ended, .cancelled, .failed:
-            if !dragMoved {
-                onBarTap()          // a press that never travelled is the tap
-                break
-            }
+            // A press that never travelled is a tap, and the tap recogniser handles it.
+            guard dragMoved else { break }
             if form == .floating {
                 floatingOrigin = bar.frame.origin
             } else {
+                // Work out the snapped frame first, then animate *to* it: calling layoutBar() first would jump the frame
+                // and leave the spring animating nothing.
                 placement = ZPlacement.snap(centre: CGPoint(x: bar.frame.midX, y: bar.frame.midY), safe: physical)
-                layoutBar()
-                // The snap is a spring, not a linear animation.
+                let target = snappedBarFrame()
                 UIView.animate(withDuration: 0.28, delay: 0,
                                usingSpringWithDamping: 0.82, initialSpringVelocity: 0.4,
                                options: [.beginFromCurrentState, .allowUserInteraction]) {
-                    self.bar.frame = self.bar.frame
+                    self.bar.frame = target
+                    self.barHit.frame = target
                 }
             }
             layoutExpanded()
@@ -1335,17 +1370,29 @@ final class ZControlOverlay: UIView {
         let height = min(contentHeight + header, physical.height - margin * 2)
 
         var x: CGFloat
+        var y: CGFloat
         switch placement.edge {
-        case .right: x = bar.frame.minX - gap - width
-        case .left: x = bar.frame.maxX + gap
-        case .top, .bottom: x = bar.frame.midX - width / 2
+        case .right:
+            x = bar.frame.minX - gap - width
+            y = bar.frame.midY - height / 2
+        case .left:
+            x = bar.frame.maxX + gap
+            y = bar.frame.midY - height / 2
+        case .top:
+            // A bar on the top edge opens the palette downwards, from below the bar.
+            x = bar.frame.midX - width / 2
+            y = bar.frame.maxY + margin
+        case .bottom:
+            // A bar on the bottom edge opens it upwards, from above the bar.
+            x = bar.frame.midX - width / 2
+            y = bar.frame.minY - height - margin
         }
         x = min(max(physical.minX + margin, x), max(physical.minX + margin, physical.maxX - margin - width))
-        var y = bar.frame.midY - height / 2
         y = min(max(physical.minY + margin, y), max(physical.minY + margin, physical.maxY - margin - height))
         panel.frame = CGRect(x: x, y: y, width: width, height: height)
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                      .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        // 18 is a design-space value, not 18 pt: it becomes 10.05 pt on an 874 pt screen.
         ZGlass.frame(panel, radius: ZControlSpec.pt(18))
     }
 
@@ -1857,11 +1904,7 @@ final class ZControlOverlay: UIView {
         layoutBar()
         layoutExpanded()
         layoutCursor()
-        if !panel.isHidden {
-            let physical = physicalBounds
-            let width = min(ZControlSpec.panelFixedWidth, physical.width)
-            panel.frame = CGRect(x: physical.maxX - width, y: physical.minY, width: width, height: physical.height)
-        }
+        if !panel.isHidden { layoutPanelCard() }
     }
 
     func finish() {
