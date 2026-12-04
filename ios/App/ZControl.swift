@@ -1217,7 +1217,7 @@ final class ZControlOverlay: UIView {
         addSubview(keyboard)
     }
 
-    private func toggleKeyboard() {
+    @objc private func toggleKeyboard() {
         if !keyboard.isHidden {
             keyboard.isHidden = true
             return
