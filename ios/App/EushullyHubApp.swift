@@ -546,7 +546,7 @@ private struct GameDetailView: View {
             // The ZScripter-style bar replaces the on-screen pad; the pad keeps the controller, movie and skip logic.
             overlay.useZControl()
             host.view.addSubview(overlay)
-            let control = ZControlOverlay(host: host, game: game)
+            let control = ZControlOverlay(host: host, game: game, runtime: overlay)
             host.view.addSubview(control)
             runtime = overlay
             zcontrol = control

@@ -203,6 +203,40 @@ enum ZGlass {
     }
 }
 
+
+// MARK: - The spec (one place for the numbers and the menu: the GDScript port mirrors this file)
+
+/// What the panel looks like and what its menu offers. Everything here is data: the layout, the gesture speeds and the
+/// menu rows come from it, so porting the layer to a Godot project means translating this one table.
+enum ZControlSpec {
+    static let barThickness: CGFloat = 46
+    static let barLengthShare: CGFloat = 0.42
+    static let barLengthMax: CGFloat = 210
+    static let barMenuWidth: CGFloat = 190
+    static let menuRowHeight: CGFloat = 40
+    static let menuPadding: CGFloat = 8
+    static let dialogueBandShare: CGFloat = 0.22
+    static let dialogueBandMax: CGFloat = 140
+    static let holdDragDelay: TimeInterval = 0.35
+    static let scrollNotchPixels: CGFloat = 26
+    static let keyRepeatNotchPixels: CGFloat = 2
+
+    /// The menu, in order. `id` is what `ZControlOverlay.choose(_:)` switches on.
+    static let menu: [(id: String, title: String)] = [
+        ("modifier", "Modifier"),
+        ("gamepad", "Gamepad and touch controls"),
+        ("right-click", "Right click"),
+        ("screenshot", "Screenshot"),
+        ("title", "Return to title"),
+        ("skip", "Ctrl skip"),
+        ("hide", "Hide controls"),
+        ("mouse", "Mouse mode"),
+        ("keyboard", "Keyboard"),
+        ("speed", "Cursor speed"),
+        ("quit", "Exit game")
+    ]
+}
+
 // MARK: - The overlay
 
 /// The ZScripter-style control layer (#W264): a thin draggable bar, a long-press menu, a touch-to-mouse layer and a
@@ -210,6 +244,7 @@ enum ZGlass {
 /// `ome_input_mouse_button`, `ome_input_mouse_wheel`, `ome_input_pointer_move`), so the engine sees no difference.
 final class ZControlOverlay: UIView {
     private weak var host: UIViewController?
+    private weak var runtime: RuntimeGamepad?
     private let game: InstalledGame
     private let defaults = UserDefaults.standard
 
@@ -242,9 +277,10 @@ final class ZControlOverlay: UIView {
     private var speedKey: String { "zcontrol.speed" }
     private var mouseKey: String { "zcontrol.mouse.\(game.id)" }
 
-    init(host: UIViewController, game: InstalledGame) {
+    init(host: UIViewController, game: InstalledGame, runtime: RuntimeGamepad?) {
         self.host = host
         self.game = game
+        self.runtime = runtime
         placement = ZPlacement.parse(UserDefaults.standard.string(forKey: "zcontrol.bar.\(game.id)"))
         speed = ZCursorSpeed(rawValue: UserDefaults.standard.string(forKey: "zcontrol.speed") ?? "") ?? .normal
         super.init(frame: host.view.bounds)
@@ -322,10 +358,10 @@ final class ZControlOverlay: UIView {
 
     private func applyPlacement() {
         let safe = safeBounds
-        let thickness: CGFloat = 46
-        let length = min(safe.height * 0.42, 210)
+        let thickness = ZControlSpec.barThickness
+        let length = min(safe.height * ZControlSpec.barLengthShare, ZControlSpec.barLengthMax)
         let horizontal = placement.edge == .top || placement.edge == .bottom
-        let width = horizontal ? min(safe.width, 210) : thickness
+        let width = horizontal ? min(safe.width, ZControlSpec.barLengthMax) : thickness
         let height = horizontal ? thickness : length
         let along = horizontal ? max(0, safe.width - width) : max(0, safe.height - height)
         var origin: CGPoint
@@ -336,7 +372,7 @@ final class ZControlOverlay: UIView {
         case .bottom: origin = CGPoint(x: safe.minX + along * placement.offset, y: safe.maxY - height)
         }
         // The dialogue box sits along the bottom; the bar never covers the last fifth of the screen.
-        let band = safe.maxY - min(140, safe.height * 0.22)
+        let band = safe.maxY - min(ZControlSpec.dialogueBandMax, safe.height * ZControlSpec.dialogueBandShare)
         if origin.y + height > band { origin.y = band - height }
         bar.frame = CGRect(x: origin.x, y: origin.y, width: width, height: height)
         barStack.axis = horizontal ? .horizontal : .vertical
@@ -385,31 +421,101 @@ final class ZControlOverlay: UIView {
             menuStack.bottomAnchor.constraint(equalTo: menu.contentView.bottomAnchor, constant: -8)
         ])
 
-        addMenuRow(HubLanguage.text("Hide controls"), #selector(hideControls))
-        addMenuRow(HubLanguage.text("Quit game"), #selector(askQuit))
-        addMenuRow(HubLanguage.text("Mouse mode"), #selector(toggleMouseModeAction))
-        addMenuRow(HubLanguage.text("Keyboard"), #selector(toggleKeyboard))
-        addMenuRow(HubLanguage.text("Cursor speed"), #selector(cycleSpeed))
+        // Built from ZControlSpec.menu: the old in-game menu's entries are all here, in the same order as the spec.
+        for row in ZControlSpec.menu {
+            addMenuRow(HubLanguage.text(row.title), #selector(menuRowTapped(_:)), id: row.id)
+        }
 
         menu.isHidden = true
         addSubview(menu)
     }
 
-    private func addMenuRow(_ title: String, _ action: Selector) {
+    private func addMenuRow(_ title: String, _ action: Selector, id: String) {
         let button = UIButton(type: .system)
         button.setTitle(title, for: .normal)
         button.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
         button.setTitleColor(.white, for: .normal)
-        button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+        button.accessibilityIdentifier = id
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        button.heightAnchor.constraint(equalToConstant: ZControlSpec.menuRowHeight - 4).isActive = true
         ZGlass.styleButton(button)
         button.addTarget(self, action: action, for: .touchUpInside)
         menuStack.addArrangedSubview(button)
     }
 
+    /// One row of the spec's menu: the id decides what happens, so the order can change without touching behaviour.
+    @objc private func menuRowTapped(_ sender: UIButton) {
+        closeMenu()
+        switch sender.accessibilityIdentifier {
+        case "modifier": presentModifier()
+        case "gamepad": presentGamepadSettings()
+        case "right-click": rightClick()
+        case "screenshot": runtime?.screenshot()
+        case "title": ome_request_return_to_title()
+        case "skip": runtime?.toggleSkip()
+        case "hide": hideControls()
+        case "mouse": toggleMouseModeAction()
+        case "keyboard": toggleKeyboard()
+        case "speed": cycleSpeed()
+        case "quit": askQuit()
+        default: break
+        }
+    }
+
+    // MARK: - The entries the old in-game menu had (they must not disappear)
+
+    /// The in-game modifier, presented live exactly as `RuntimeGameMenu` did: it writes to the running game.
+    private func presentModifier() {
+        guard let host else { return }
+        let view = NavigationView {
+            GameModifierView(game: game, live: true)
+                .navigationTitle(HubLanguage.text("Modifier"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(HubLanguage.text("Done")) { [weak self] in self?.host?.dismiss(animated: true) }
+                    }
+                }
+        }
+        .navigationViewStyle(.stack)
+        .tint(HubTheme.primary)
+        let sheet = UIHostingController(rootView: view)
+        host.present(sheet, animated: true)
+    }
+
+    /// Controller and touch-control settings, the old menu's second entry.
+    private func presentGamepadSettings() {
+        guard let host else { return }
+        let view = NavigationView {
+            GamepadSettingsView(gameID: game.id) { [weak self] in self?.runtime?.editedProfile() }
+                .navigationTitle(HubLanguage.text("Gamepad and touch controls"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(HubLanguage.text("Done")) { [weak self] in self?.host?.dismiss(animated: true) }
+                    }
+                }
+        }
+        .navigationViewStyle(.stack)
+        .tint(HubTheme.primary)
+        let sheet = UIHostingController(rootView: view)
+        host.present(sheet, animated: true)
+    }
+
+    /// The old menu's right click, through the pad's own path (pointer move, press, short release).
+    private func rightClick() {
+        if let runtime {
+            runtime.rightClick()
+            return
+        }
+        let (x, y) = cursorPixels()
+        ome_input_pointer_move(x, y)
+        ome_input_mouse_button(1, 1, x, y)
+        ome_input_mouse_button(1, 0, x, y)
+    }
+
     private func placeMenu() {
-        let size = CGSize(width: 190, height: 6 * 42 + 16)
+        let rows = CGFloat(ZControlSpec.menu.count)
+        let size = CGSize(width: ZControlSpec.barMenuWidth,
+                          height: rows * ZControlSpec.menuRowHeight + ZControlSpec.menuPadding * 2)
         let safe = safeBounds
         var x = bar.frame.minX - size.width - 8
         if x < safe.minX { x = bar.frame.maxX + 8 }
@@ -662,7 +768,7 @@ final class ZControlOverlay: UIView {
         mouseLayer.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(onOneFingerPan)))
         mouseLayer.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(onOneFingerTap)))
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(onHoldDrag))
-        hold.minimumPressDuration = 0.35
+        hold.minimumPressDuration = ZControlSpec.holdDragDelay
         hold.allowableMovement = 10
         mouseLayer.addGestureRecognizer(hold)
         let twoTap = UITapGestureRecognizer(target: self, action: #selector(onTwoFingerTap))
@@ -752,12 +858,12 @@ final class ZControlOverlay: UIView {
         case .changed:
             let point = recognizer.location(in: self)
             let delta = point.y - twoFingerAnchor.y
-            if abs(delta) >= 2 { twoFingerMoved = true }
+            if abs(delta) >= ZControlSpec.keyRepeatNotchPixels { twoFingerMoved = true }
             wheelAccumulator += delta
             twoFingerAnchor = point
-            while abs(wheelAccumulator) >= 26 {
+            while abs(wheelAccumulator) >= ZControlSpec.scrollNotchPixels {
                 ome_input_mouse_wheel(wheelAccumulator > 0 ? 120 : -120)
-                wheelAccumulator -= wheelAccumulator > 0 ? 26 : -26
+                wheelAccumulator -= wheelAccumulator > 0 ? ZControlSpec.scrollNotchPixels : -ZControlSpec.scrollNotchPixels
             }
         default:
             break
