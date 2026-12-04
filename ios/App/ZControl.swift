@@ -17,8 +17,11 @@ enum ZControlSpec {
     static var barRadius: CGFloat { metrics.barRadius }
     static var barRadiusExpanded: CGFloat { metrics.barRadiusExpanded }
     static var barMargin: CGFloat { metrics.barMargin }
-    static var roundButton: CGFloat { metrics.roundButton }
-    static var roundRadius: CGFloat { metrics.roundRadius }
+    /// Measured from ZScripter: 52.0 pt squares with a 22.7 pt radius (a 0.44 squircle), not circles.
+    static var roundButton: CGFloat { metrics.expandButton }
+    static var roundRadius: CGFloat { metrics.expandRadius }
+    /// The collapsed floating icon keeps its own size (the handle replaces it once the column opens).
+    static var floatingIconSize: CGFloat { metrics.pt(72) }
     static var roundSpacing: CGFloat { metrics.roundSpacing }
     static var expandedGap: CGFloat { metrics.expandedGap }
 
@@ -772,9 +775,22 @@ final class ZControlOverlay: UIView {
         ZControlSpec.scale = designScale
         let physical = physicalBounds
         if form == .floating {
-            let size = ZControlSpec.roundButton
+            let metrics = ZControlSpec.metrics
+            if expanded {
+                // Expanded, the icon becomes the thin vertical capsule handle the column hangs off (#W355 3).
+                let cluster = metrics.floatingColumnFrames(screenWidth: physical.width,
+                                                           screenHeight: physical.height)
+                let handle = metrics.floatingHandleFrame(screenWidth: physical.width,
+                                                         screenHeight: physical.height,
+                                                         clusterRight: cluster.last?.maxX ?? physical.midX)
+                bar.frame = handle
+                ZGlass.frame(bar, radius: metrics.handleRadius)
+                barHit.frame = handle
+                chevron.text = "›"
+                return
+            }
+            let size = ZControlSpec.floatingIconSize
             if floatingOrigin == .zero {
-                let metrics = ZControlSpec.metrics
                 floatingOrigin = CGPoint(x: physical.minX + metrics.floatingLeading,
                                          y: physical.maxY - metrics.floatingBottomInset - size)
             }
@@ -855,20 +871,19 @@ final class ZControlOverlay: UIView {
         let gap = ZControlSpec.expandedGap
 
         if form == .floating {
-            // One row of seven, bottom-anchored, from the same formula the metrics test asserts.
+            // One vertical column of seven, inset from the right edge, from the formula the metrics test asserts.
             leftColumn.isHidden = true
             rightColumn.isHidden = true
             sideRow.isHidden = false
-            sideRow.axis = .horizontal
-            sideRow.spacing = ZControlSpec.metrics.floatingSpacing
+            sideRow.axis = .vertical
+            sideRow.spacing = ZControlSpec.metrics.expandGap
             sideRow.layoutIfNeeded()
-            let frames = ZControlSpec.metrics.floatingRowFrames(screenWidth: physical.width,
-                                                                screenHeight: physical.height)
+            let frames = ZControlSpec.metrics.floatingColumnFrames(screenWidth: physical.width,
+                                                                   screenHeight: physical.height)
             guard let first = frames.first, let last = frames.last else { return }
-            let row = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                             width: last.maxX - first.minX, height: first.height)
-            // By frame: the stack places the seven buttons itself (one formula, one place).
-            sideRow.frame = row
+            let column = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                                width: first.width, height: last.maxY - first.minY)
+            sideRow.frame = column
             return
         }
 

@@ -152,13 +152,35 @@ struct ZControlMetrics {
     var floatingLeading: CGFloat { pt(20) }           // 11.2
     var floatingBottomInset: CGFloat { pt(23) }       // 12.8
 
-    /// The seven frames, left to right, bottom-anchored: the same function the layout uses.
-    func floatingRowFrames(screenWidth: CGFloat, screenHeight: CGFloat) -> [CGRect] {
-        let size = floatingButtonSize
-        let y = screenHeight - floatingBottomInset - size
+    // The expanded form, measured from ZScripter: 52 pt squircles (radius 22.7 = 0.44 of the side), 60.3 pt pitch
+    // (52 + 8.3 gap), the whole cluster 78 pt in from the right edge, and a 22.0 x 111.3 handle beside it.
+    var expandButton: CGFloat { measured(52.0) }
+    var expandRadius: CGFloat { measured(22.7) }
+    var expandPitch: CGFloat { measured(60.3) }
+    var expandGap: CGFloat { measured(8.3) }
+    var expandClusterRightInset: CGFloat { measured(78.0) }
+    var handleWidth: CGFloat { measured(22.0) }
+    var handleHeight: CGFloat { measured(111.3) }
+    var handleRadius: CGFloat { handleWidth / 2 }
+
+    /// The seven frames, top to bottom, in one vertical column inset from the right edge: the function the layout uses.
+    func floatingColumnFrames(screenWidth: CGFloat, screenHeight: CGFloat) -> [CGRect] {
+        let size = expandButton
+        let pitch = expandPitch
+        let total = pitch * 6 + size
+        let top = max(0, (screenHeight - total) / 2)
+        let x = screenWidth - expandClusterRightInset - size
         return (0..<7).map { index in
-            CGRect(x: floatingLeading + CGFloat(index) * (size + floatingSpacing), y: y, width: size, height: size)
+            CGRect(x: x, y: top + CGFloat(index) * pitch, width: size, height: size)
         }
+    }
+
+    /// The handle that stands in for the floating icon once the column is open: a thin vertical capsule with a chevron.
+    func floatingHandleFrame(screenWidth: CGFloat, screenHeight: CGFloat, clusterRight: CGFloat) -> CGRect {
+        CGRect(x: clusterRight + expandGap,
+               y: max(0, (screenHeight - handleHeight) / 2),
+               width: handleWidth,
+               height: handleHeight)
     }
 
     /// The guide's side panel: 41% of the screen, flush to the physical right edge.
