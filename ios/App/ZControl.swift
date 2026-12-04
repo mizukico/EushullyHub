@@ -1279,7 +1279,6 @@ final class ZControlOverlay: UIView {
         } else {
             button.heightAnchor.constraint(equalToConstant: ZControlSpec.metrics.actionButtonHeight).isActive = true
             button.widthAnchor.constraint(equalToConstant: ZControlSpec.metrics.actionButtonWidth).isActive = true
-        } else {
             button.setContentHuggingPriority(.defaultLow, for: .horizontal)
         }
         button.accessibilityIdentifier = id
