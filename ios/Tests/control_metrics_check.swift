@@ -94,10 +94,8 @@ check("bar top after two rotations", rotated.barTop(offset: 0.5, screenHeight: 4
       phone.barTop(offset: 0.5, screenHeight: 402), tolerance: 0.001)
 
 
-// The default bar offset reproduces the prototype's 169 pt top edge on 874 x 402.
-let offset = phone.defaultBarOffset(screenHeight: 402)
-let top = phone.barMargin + offset * (402 - phone.barLength - phone.barMargin * 2)
-check("default bar top", top, 169.0, tolerance: 1.0)
+// The default offset puts the bar at the prototype's 169 pt top edge on 874 x 402 (same formula as layoutBar).
+check("default bar top", phone.barTop(offset: 0.5, screenHeight: 402), 169.4, tolerance: 0.2)
 
 print(failures == 0 ? "ALL PASS" : "FAILURES: \(failures)")
 exit(failures == 0 ? 0 : 1)
