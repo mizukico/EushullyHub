@@ -423,12 +423,14 @@ enum ZGlass {
         if #available(iOS 26.0, *) {
             // UIGlassEffect's public initialiser is initWithStyle:, and an object created with the wrong one may be
             // invalid — check the selector instead of guessing.
-            if let glassClass = NSClassFromString("UIGlassEffect") as AnyObject?,
-               glassClass.responds(to: NSSelectorFromString("initWithStyle:")),
-               let instance = (glassClass as AnyObject).perform(NSSelectorFromString("alloc"))?.takeUnretainedValue() as AnyObject?,
-               instance.responds(to: NSSelectorFromString("initWithStyle:")),
-               let effect = instance.perform(NSSelectorFromString("initWithStyle:"), with: 0)?.takeUnretainedValue()
-                   as? UIVisualEffect {
+            // `initWithStyle:` is an *instance* method, so the class has to be asked with instancesRespond(to:);
+            // asking the class object with responds(to:) is always false and the glass would never be used.
+            let initialiser = NSSelectorFromString("initWithStyle:")
+            if let glassClass = NSClassFromString("UIGlassEffect") as? NSObject.Type,
+               glassClass.instancesRespond(to: initialiser),
+               let instance = (glassClass as AnyObject).perform(NSSelectorFromString("alloc"))?
+                   .takeUnretainedValue() as AnyObject?,
+               let effect = instance.perform(initialiser, with: 0)?.takeUnretainedValue() as? UIVisualEffect {
                 return effect
             }
         }
@@ -449,6 +451,8 @@ enum ZGlass {
 
     /// Design values: the bar is white glass at 55%, every dark surface is #0C0F16 at 72% (CONTROL-LAYER-SPEC.md).
     static let barTint = UIColor(white: 1, alpha: ZControlMetrics.barIdleOpacity)
+    /// The guide capsule and its menu are small and dark-on-dark: they keep the denser glass.
+    static let capsuleTint = UIColor(white: 1, alpha: 0.55)
     static let panelTint = UIColor(red: 12.0 / 255, green: 15.0 / 255, blue: 22.0 / 255, alpha: 0.72)
     static let rowTint = UIColor(white: 0.55, alpha: 0.22)
     static let border = UIColor(white: 1.0, alpha: 0.28)
@@ -764,13 +768,13 @@ final class ZControlOverlay: UIView {
     /// 72 square when floating.
     private func layoutBar() {
         ZControlSpec.scale = designScale
-        let safe = physicalBounds
+        let physical = physicalBounds
         if form == .floating {
             let size = ZControlSpec.roundButton
             if floatingOrigin == .zero {
                 let metrics = ZControlSpec.metrics
-                floatingOrigin = CGPoint(x: safe.minX + metrics.floatingLeading,
-                                         y: safe.maxY - metrics.floatingBottomInset - size)
+                floatingOrigin = CGPoint(x: physical.minX + metrics.floatingLeading,
+                                         y: physical.maxY - metrics.floatingBottomInset - size)
             }
             bar.frame = CGRect(x: floatingOrigin.x, y: floatingOrigin.y, width: size, height: size)
             ZGlass.frame(bar, radius: ZControlSpec.roundRadius)
@@ -780,10 +784,28 @@ final class ZControlOverlay: UIView {
             return
         }
 
-        let horizontal = placement.edge == .top || placement.edge == .bottom
+        let geometry = barGeometry()
+        bar.frame = geometry.frame
+        ZGlass.frame(bar, radius: geometry.radius)
+        // The band is 44 pt across and runs the whole length of the bar, whichever way it lies.
+        barHit.frame = ZControlSpec.metrics.hitBand(barFrame: geometry.frame, horizontal: geometry.horizontal)
+        barHit.backgroundColor = .clear
+        chevron.text = ""
+    }
+
+    /// The bar's geometry in one place: the frame, its radius and whether it lies horizontally. `layoutBar` applies it and
+    /// `snappedBarFrame` returns it, so a drag can never disagree with a layout (the old copy used stale constants and the
+    /// bar got thinner and further from the edge after every drag).
+    private struct BarGeometry {
+        let frame: CGRect
+        let radius: CGFloat
+        let horizontal: Bool
+    }
+
+    private func barGeometry() -> BarGeometry {
+        let physical = physicalBounds
         let metrics = ZControlSpec.metrics
-        // Measured: a 6.0 x 63.3 vertical hairline (2 pt from the edge, radius 3), the same control rotated into
-        // 73.3 x 7.0 when it is docked on the top or bottom edge.
+        let horizontal = placement.edge == .top || placement.edge == .bottom
         let thickness = horizontal
             ? metrics.barHorizontalThickness
             : (expanded ? ZControlSpec.barWidthExpanded : metrics.barThicknessMeasured)
@@ -791,41 +813,6 @@ final class ZControlOverlay: UIView {
         let width = horizontal ? length : thickness
         let height = horizontal ? thickness : length
         let margin = metrics.barEdgeInset
-        // The same arithmetic the metrics test asserts (margin + offset x free space).
-        let barMetrics = ZControlSpec.metrics
-        let startY = safe.minY + barMetrics.barTop(offset: placement.offset, screenHeight: safe.height)
-        let startX = safe.minX + barMetrics.barLeft(offset: placement.offset, screenWidth: safe.width)
-        var origin: CGPoint
-        switch placement.edge {
-        case .left: origin = CGPoint(x: safe.minX + margin, y: startY)
-        case .right: origin = CGPoint(x: safe.maxX - margin - width, y: startY)
-        case .top: origin = CGPoint(x: startX, y: safe.minY + margin)
-        case .bottom: origin = CGPoint(x: startX, y: safe.maxY - margin - height)
-        }
-        // The dialogue box sits along the bottom; the bar never covers the last fifth of the screen.
-        let dialogueTop = safe.maxY - min(ZControlSpec.dialogueBandMax, safe.height * ZControlSpec.dialogueBandShare)
-        if origin.y + height > dialogueTop { origin.y = dialogueTop - height }
-        bar.frame = CGRect(x: origin.x, y: origin.y, width: width, height: height)
-        ZGlass.frame(bar, radius: horizontal ? ZControlSpec.barRadius
-                                           : (expanded ? ZControlSpec.barRadiusExpanded
-                                                       : ZControlSpec.metrics.barRadiusMeasured))
-        // The band is 44 pt across and runs the whole length of the bar, whichever way it lies.
-        barHit.frame = ZControlSpec.metrics.hitBand(barFrame: bar.frame, horizontal: horizontal)
-        barHit.backgroundColor = .clear
-        chevron.text = ""
-    }
-
-    /// The frame the bar snaps to for the current placement, without touching the view (layoutBar applies geometry as a
-    /// side effect, which is why the spring had nothing to animate).
-    private func snappedBarFrame() -> CGRect {
-        let physical = physicalBounds
-        let thickness = expanded ? ZControlSpec.barWidthExpanded : ZControlSpec.barWidth
-        let length = ZControlSpec.barLength
-        let horizontal = placement.edge == .top || placement.edge == .bottom
-        let width = horizontal ? length : thickness
-        let height = horizontal ? thickness : length
-        let margin = ZControlSpec.barMargin
-        let metrics = ZControlSpec.metrics
         let startY = physical.minY + metrics.barTop(offset: placement.offset, screenHeight: physical.height)
         let startX = physical.minX + metrics.barLeft(offset: placement.offset, screenWidth: physical.width)
         var origin: CGPoint
@@ -838,38 +825,16 @@ final class ZControlOverlay: UIView {
         let dialogueTop = physical.maxY - min(ZControlSpec.dialogueBandMax,
                                               physical.height * ZControlSpec.dialogueBandShare)
         if origin.y + height > dialogueTop { origin.y = dialogueTop - height }
-        return CGRect(x: origin.x, y: origin.y, width: width, height: height)
+        let radius = horizontal
+            ? ZControlSpec.barRadius
+            : (expanded ? ZControlSpec.barRadiusExpanded : metrics.barRadiusMeasured)
+        return BarGeometry(frame: CGRect(x: origin.x, y: origin.y, width: width, height: height),
+                           radius: radius,
+                           horizontal: horizontal)
     }
 
-    /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.
-    private enum ExpandSide { case left, right, down, up }
-
-    private func sideForDockedEdge() -> ExpandSide {
-        switch placement.edge {
-        case .right: return .left
-        case .left: return .right
-        case .top: return .down
-        case .bottom: return .up
-        }
-    }
-
-    /// Floating: pick the side with room for the block, preferring right, then left, then down, then up.
-    private func sideForFloating(block: CGSize) -> ExpandSide {
-        let physical = physicalBounds
-        let gap = ZControlSpec.expandedGap
-        let right = physical.maxX - bar.frame.maxX - gap
-        let left = bar.frame.minX - physical.minX - gap
-        let down = physical.maxY - bar.frame.maxY - gap
-        let up = bar.frame.minY - physical.minY - gap
-        if right >= block.width { return .right }
-        if left >= block.width { return .left }
-        if down >= block.height { return .down }
-        if up >= block.height { return .up }
-        // Nothing fits: the widest side wins and the caller clamps the block inside the screen.
-        let best = [(ExpandSide.right, right), (.left, left), (.down, down), (.up, up)]
-            .max { $0.1 < $1.1 }?.0 ?? .left
-        return best
-    }
+    /// The frame the bar snaps to for the current placement, without touching the view.
+    private func snappedBarFrame() -> CGRect { barGeometry().frame }
 
     private func layoutExpanded() {
         ZControlSpec.scale = designScale
@@ -1202,12 +1167,12 @@ final class ZControlOverlay: UIView {
         panelStack.addArrangedSubview(sectionTitle(HubLanguage.text("Direction pad")))
         let cross = UIStackView()
         cross.axis = .vertical
-        cross.spacing = ZControlSpec.gridSpacing
+        cross.spacing = ZControlSpec.metrics.dpadGap
         cross.alignment = .center
         cross.addArrangedSubview(padButton(id: "up", symbol: "arrow.up", title: ""))
         let middle = UIStackView()
         middle.axis = .horizontal
-        middle.spacing = ZControlSpec.gridSpacing
+        middle.spacing = ZControlSpec.metrics.dpadGap
         for (id, symbol) in [("left", "arrow.left"), ("down", "arrow.down"), ("right", "arrow.right")] {
             middle.addArrangedSubview(padButton(id: id, symbol: symbol, title: ""))
         }
@@ -1307,8 +1272,12 @@ final class ZControlOverlay: UIView {
         config.background.cornerRadius = 16
         button.configuration = config
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: ZControlSpec.metrics.actionButtonHeight).isActive = true
-        if !fullWidth {
+        if fullWidth {
+            // The keyboard entry is one row of its own: 303.3 x 44 measured.
+            button.heightAnchor.constraint(equalToConstant: ZControlSpec.metrics.keyboardRowHeight).isActive = true
+            button.widthAnchor.constraint(equalToConstant: ZControlSpec.metrics.keyboardRowWidth).isActive = true
+        } else {
+            button.heightAnchor.constraint(equalToConstant: ZControlSpec.metrics.actionButtonHeight).isActive = true
             button.widthAnchor.constraint(equalToConstant: ZControlSpec.metrics.actionButtonWidth).isActive = true
         } else {
             button.setContentHuggingPriority(.defaultLow, for: .horizontal)

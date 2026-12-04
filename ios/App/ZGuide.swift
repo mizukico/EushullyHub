@@ -409,7 +409,7 @@ final class ZGuideView: UIView {
     private func showCapsuleMenu(_ show: Bool) {
         hideCapsuleMenu()
         guard show, let capsule, let source else { return }
-        let menu = ZGlass.make(style: .systemMaterialLight, tint: ZGlass.barTint)
+        let menu = ZGlass.make(style: .systemMaterialLight, tint: ZGlass.capsuleTint)
         menu.layer.cornerRadius = ZControlSpec.pt(18)
         addSubview(menu)
         capsuleMenu = menu
@@ -994,7 +994,7 @@ final class ZGlassButton: UIButton {
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))
         config.baseForegroundColor = UIColor(white: 0.08, alpha: 1)
         configuration = config
-        backgroundColor = ZGlass.barTint
+        backgroundColor = ZGlass.capsuleTint
         accessibilityLabel = label
         layer.masksToBounds = true
         layer.borderWidth = 1 / UIScreen.main.scale
