@@ -1,20 +1,142 @@
 import SwiftUI
 import UIKit
 
-// MARK: - The key table (one file: a new key is one line)
+// MARK: - The spec (one file: numbers, shapes and labels; the GDScript port mirrors this table)
+
+enum ZControlSpec {
+    // Side bar
+    static let barWidth: CGFloat = 44
+    static let barLengthMin: CGFloat = 180
+    static let barLengthShare: CGFloat = 0.5
+    static let barLengthMax: CGFloat = 320
+    static let roundButton: CGFloat = 64
+    static let roundSpacing: CGFloat = 14
+    static let expandedGap: CGFloat = 12
+
+    // Long-press menu
+    static let menuWidthShare: CGFloat = 0.56
+    static let menuWidthMin: CGFloat = 300
+    static let menuWidthMax: CGFloat = 430
+    static let menuRowHeight: CGFloat = 56
+    static let menuRadius: CGFloat = 24
+    static let menuPadding: CGFloat = 10
+
+    // Control panel
+    static let panelWidthShare: CGFloat = 0.45
+    static let panelRadius: CGFloat = 28
+    static let panelPadding: CGFloat = 18
+    static let gridColumns = 3
+    static let gridButtonHeight: CGFloat = 64
+    static let gridSpacing: CGFloat = 10
+
+    // Behaviour
+    static let longPressDelay: TimeInterval = 0.5
+    static let holdDragDelay: TimeInterval = 0.35
+    static let scrollNotchPixels: CGFloat = 26
+    static let dialogueBandShare: CGFloat = 0.22
+    static let dialogueBandMax: CGFloat = 140
+
+    /// SF Symbols for the two columns beside the bar, top to bottom. "BUG report" is our modifier.
+    static let sideRight: [(id: String, symbol: String, title: String)] = [
+        ("exit", "power", "Exit game"),
+        ("session", "square.grid.2x2", "Open session log"),
+        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
+        ("right-click", "computermouse", "Right click")
+    ]
+    static let sideLeft: [(id: String, symbol: String, title: String)] = [
+        ("control-menu", "slider.horizontal.3", "Control menu"),
+        ("game-settings", "gearshape", "Game settings"),
+        ("modifier", "ladybug.fill", "Modifier")
+    ]
+
+    /// The long-press menu of the side bar, and its floating-bar variant.
+    static let sideMenu: [(id: String, symbol: String, title: String)] = [
+        ("game-menu", "line.3.horizontal", "Game menu"),
+        ("hide", "eye.slash", "Hide controls"),
+        ("move-left", "arrow.left.to.line", "Move to left edge"),
+        ("move-top", "arrow.up.to.line", "Move to top edge"),
+        ("move-bottom", "arrow.down.to.line", "Move to bottom edge"),
+        ("float", "arrow.up.and.down.and.arrow.left.and.right", "Switch to floating bar")
+    ]
+    static let floatingMenu: [(id: String, symbol: String, title: String)] = [
+        ("game-menu", "line.3.horizontal", "Game menu"),
+        ("hide", "eye.slash", "Hide controls"),
+        ("dock", "sidebar.right", "Switch to side bar")
+    ]
+}
+
+enum ZEdge: String {
+    case left, right, top, bottom
+}
+
+/// Where the bar sits inside the safe area. The position is remembered for this session only (the form is not).
+struct ZPlacement: Equatable {
+    var edge: ZEdge
+    var offset: CGFloat
+
+    static let initial = ZPlacement(edge: .right, offset: 0.33)
+
+    /// The nearest edge to a dragged bar, by the gap from its centre; a tie goes to the right edge.
+    static func snap(centre: CGPoint, safe: CGRect) -> ZPlacement {
+        let gaps: [(ZEdge, CGFloat)] = [
+            (.right, safe.maxX - centre.x),
+            (.left, centre.x - safe.minX),
+            (.top, centre.y - safe.minY),
+            (.bottom, safe.maxY - centre.y)
+        ]
+        let (edge, _) = gaps.min { $0.1 < $1.1 }!
+        let offset: CGFloat = (edge == .left || edge == .right)
+            ? (centre.y - safe.minY) / max(1, safe.height)
+            : (centre.x - safe.minX) / max(1, safe.width)
+        return ZPlacement(edge: edge, offset: min(1, max(0, offset)))
+    }
+}
+
+
+/// How fast the pointer moves in mouse mode: three steps, saved across launches.
+enum ZCursorSpeed: String, CaseIterable {
+    case slow, normal, fast
+
+    var scale: CGFloat {
+        switch self {
+        case .slow: return 0.6
+        case .normal: return 1.0
+        case .fast: return 1.6
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .slow: return HubLanguage.text("Slow")
+        case .normal: return HubLanguage.text("Normal")
+        case .fast: return HubLanguage.text("Fast")
+        }
+    }
+
+    var next: ZCursorSpeed {
+        switch self {
+        case .slow: return .normal
+        case .normal: return .fast
+        case .fast: return .slow
+        }
+    }
+}
+
+enum ZForm: String {
+    case sideBar = "sidebar"
+    case floating = "floating"
+}
+
+// MARK: - The key table (data: a new key is one line)
 
 enum ZPadPage {
     case keys, text
 }
 
 enum ZInput {
-    /// A Win32 virtual key, pressed and released as the button is.
     case key(Int32)
-    /// A virtual key that needs Shift held (underscore, at sign).
     case shifted(Int32)
-    /// A mouse button: 0 = left, 1 = right.
     case mouse(Int32)
-    /// A wheel notch: -120 up, +120 down.
     case wheel(Int32)
 }
 
@@ -27,7 +149,6 @@ struct ZKeySpec {
 }
 
 enum ZKeys {
-    /// The whole table. Adding F11 or F12 is one more line here and nothing else.
     static let all: [ZKeySpec] = [
         ZKeySpec(id: "esc", title: "ESC", input: .key(27), hold: false, page: .keys),
         ZKeySpec(id: "ctrl", title: "Ctrl", input: .key(17), hold: true, page: .keys),
@@ -38,14 +159,20 @@ enum ZKeys {
         ZKeySpec(id: "down", title: "↓", input: .key(40), hold: true, page: .keys),
         ZKeySpec(id: "left", title: "←", input: .key(37), hold: true, page: .keys),
         ZKeySpec(id: "right", title: "→", input: .key(39), hold: true, page: .keys),
-        ZKeySpec(id: "mouse-left", title: "L", input: .mouse(0), hold: false, page: .keys),
-        ZKeySpec(id: "mouse-right", title: "R", input: .mouse(1), hold: false, page: .keys),
-        ZKeySpec(id: "wheel-up", title: "Wheel ↑", input: .wheel(-120), hold: false, page: .keys),
-        ZKeySpec(id: "wheel-down", title: "Wheel ↓", input: .wheel(120), hold: false, page: .keys),
-        ZKeySpec(id: "f5", title: "F5", input: .key(116), hold: false, page: .keys),
-        ZKeySpec(id: "f9", title: "F9", input: .key(120), hold: false, page: .keys),
         ZKeySpec(id: "page-up", title: "PgUp", input: .key(33), hold: false, page: .keys),
         ZKeySpec(id: "page-down", title: "PgDn", input: .key(34), hold: false, page: .keys),
+        ZKeySpec(id: "f1", title: "F1", input: .key(112), hold: false, page: .keys),
+        ZKeySpec(id: "f2", title: "F2", input: .key(113), hold: false, page: .keys),
+        ZKeySpec(id: "f3", title: "F3", input: .key(114), hold: false, page: .keys),
+        ZKeySpec(id: "f4", title: "F4", input: .key(115), hold: false, page: .keys),
+        ZKeySpec(id: "f5", title: "F5", input: .key(116), hold: false, page: .keys),
+        ZKeySpec(id: "f6", title: "F6", input: .key(117), hold: false, page: .keys),
+        ZKeySpec(id: "f7", title: "F7", input: .key(118), hold: false, page: .keys),
+        ZKeySpec(id: "f8", title: "F8", input: .key(119), hold: false, page: .keys),
+        ZKeySpec(id: "f9", title: "F9", input: .key(120), hold: false, page: .keys),
+        ZKeySpec(id: "f10", title: "F10", input: .key(121), hold: false, page: .keys),
+        ZKeySpec(id: "f11", title: "F11", input: .key(122), hold: false, page: .keys),
+        ZKeySpec(id: "f12", title: "F12", input: .key(123), hold: false, page: .keys),
 
         ZKeySpec(id: "a", title: "a", input: .key(65), hold: false, page: .text),
         ZKeySpec(id: "b", title: "b", input: .key(66), hold: false, page: .text),
@@ -96,193 +223,103 @@ enum ZKeys {
     static func find(_ id: String) -> ZKeySpec? { all.first { $0.id == id } }
 }
 
-// MARK: - Placement (pure rules: what a drag snaps to, and how it reads back)
-
-enum ZEdge: String {
-    case left, right, top, bottom
-}
-
-struct ZPlacement: Equatable {
-    var edge: ZEdge
-    var offset: CGFloat
-
-    static let initial = ZPlacement(edge: .right, offset: 0.33)
-
-    var text: String { "edge=\(edge.rawValue);offset=\(String(format: "%.3f", offset))" }
-
-    static func parse(_ text: String?) -> ZPlacement {
-        guard let text else { return .initial }
-        var edge = ZEdge.right
-        var offset = CGFloat(0.33)
-        for part in text.split(separator: ";") {
-            let halves = part.split(separator: "=", maxSplits: 1)
-            guard halves.count == 2 else { continue }
-            let name = String(halves[0]).trimmingCharacters(in: .whitespaces)
-            let value = String(halves[1]).trimmingCharacters(in: .whitespaces)
-            if name == "edge", let parsed = ZEdge(rawValue: value) { edge = parsed }
-            if name == "offset", let number = Double(value) { offset = CGFloat(min(1, max(0, number))) }
-        }
-        return ZPlacement(edge: edge, offset: offset)
-    }
-
-    /// The nearest edge to a dragged bar, by the gap from its centre; a tie goes to the right edge.
-    static func snap(centre: CGPoint, safe: CGRect) -> ZPlacement {
-        let gaps: [(ZEdge, CGFloat)] = [
-            (.right, safe.maxX - centre.x),
-            (.left, centre.x - safe.minX),
-            (.top, centre.y - safe.minY),
-            (.bottom, safe.maxY - centre.y)
-        ]
-        let (edge, _) = gaps.min { $0.1 < $1.1 }!
-        let offset: CGFloat = (edge == .left || edge == .right)
-            ? (centre.y - safe.minY) / max(1, safe.height)
-            : (centre.x - safe.minX) / max(1, safe.width)
-        return ZPlacement(edge: edge, offset: min(1, max(0, offset)))
-    }
-}
-
-enum ZCursorSpeed: String, CaseIterable {
-    case slow, normal, fast
-
-    var scale: CGFloat {
-        switch self {
-        case .slow: return 0.6
-        case .normal: return 1.0
-        case .fast: return 1.6
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .slow: return HubLanguage.text("Slow")
-        case .normal: return HubLanguage.text("Normal")
-        case .fast: return HubLanguage.text("Fast")
-        }
-    }
-
-    var next: ZCursorSpeed {
-        switch self {
-        case .slow: return .normal
-        case .normal: return .fast
-        case .fast: return .slow
-        }
-    }
-}
-
-// MARK: - Glass (values from docs/CONTROL-PAD-STYLE.md)
+// MARK: - Glass
 
 enum ZGlass {
-    static let fill = UIColor(red: 0.06, green: 0.07, blue: 0.10, alpha: 0.72)
-    static let border = UIColor(white: 0.88, alpha: 0.35)
-    static let radiusPanel: CGFloat = 14
-    static let radiusButton: CGFloat = 10
-
-    /// Blur + fill + border: one glass panel. The blur is a real `UIBlurEffect`; nothing depends on it to be legible.
-    static func makePanel(radius: CGFloat = radiusPanel) -> UIVisualEffectView {
-        let view = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+    /// The bar is light glass, the panel and the menu dark glass: both are `UIVisualEffect`, never a flat imitation.
+    static func make(style: UIBlurEffect.Style, tint: UIColor) -> UIVisualEffectView {
+        let view = UIVisualEffectView(effect: UIBlurEffect(style: style))
         view.translatesAutoresizingMaskIntoConstraints = true
-        view.layer.cornerRadius = radius
-        view.layer.cornerCurve = .continuous
         view.layer.masksToBounds = true
-        view.layer.borderWidth = 1 / UIScreen.main.scale
-        view.layer.borderColor = border.cgColor
         let fillView = UIView()
-        fillView.backgroundColor = fill
+        fillView.backgroundColor = tint
         fillView.isUserInteractionEnabled = false
         fillView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.contentView.addSubview(fillView)
         return view
     }
 
-    static func styleButton(_ view: UIView, radius: CGFloat = radiusButton) {
+    static let barTint = UIColor.white.withAlphaComponent(0.30)
+    static let panelTint = UIColor.black.withAlphaComponent(0.42)
+    static let rowTint = UIColor(white: 0.55, alpha: 0.22)
+    static let border = UIColor(white: 1.0, alpha: 0.28)
+
+    static func frame(_ view: UIView, radius: CGFloat, border: Bool = true) {
         view.layer.cornerRadius = radius
         view.layer.cornerCurve = .continuous
-        view.layer.borderWidth = 1 / UIScreen.main.scale
-        view.layer.borderColor = border.cgColor
-        view.backgroundColor = fill
+        if border {
+            view.layer.borderWidth = 1 / UIScreen.main.scale
+            view.layer.borderColor = border ? ZGlass.border.cgColor : UIColor.clear.cgColor
+        }
     }
-}
-
-
-// MARK: - The spec (one place for the numbers and the menu: the GDScript port mirrors this file)
-
-/// What the panel looks like and what its menu offers. Everything here is data: the layout, the gesture speeds and the
-/// menu rows come from it, so porting the layer to a Godot project means translating this one table.
-enum ZControlSpec {
-    static let barThickness: CGFloat = 46
-    static let barLengthShare: CGFloat = 0.42
-    static let barLengthMax: CGFloat = 210
-    static let barMenuWidth: CGFloat = 190
-    static let menuRowHeight: CGFloat = 40
-    static let menuPadding: CGFloat = 8
-    static let dialogueBandShare: CGFloat = 0.22
-    static let dialogueBandMax: CGFloat = 140
-    static let holdDragDelay: TimeInterval = 0.35
-    static let scrollNotchPixels: CGFloat = 26
-    static let keyRepeatNotchPixels: CGFloat = 2
-
-    /// The menu, in order. `id` is what `ZControlOverlay.choose(_:)` switches on.
-    static let menu: [(id: String, title: String)] = [
-        ("modifier", "Modifier"),
-        ("gamepad", "Gamepad and touch controls"),
-        ("right-click", "Right click"),
-        ("screenshot", "Screenshot"),
-        ("title", "Return to title"),
-        ("skip", "Ctrl skip"),
-        ("hide", "Hide controls"),
-        ("mouse", "Mouse mode"),
-        ("keyboard", "Keyboard"),
-        ("speed", "Cursor speed"),
-        ("quit", "Exit game")
-    ]
 }
 
 // MARK: - The overlay
 
-/// The ZScripter-style control layer (#W264): a thin draggable bar, a long-press menu, a touch-to-mouse layer and a
-/// character keyboard. It sends exactly the events the old on-screen pad sent (`ome_input_key`,
-/// `ome_input_mouse_button`, `ome_input_mouse_wheel`, `ome_input_pointer_move`), so the engine sees no difference.
+/// The ZScripter-style control layer (#W266): a thin glass bar on an edge; tapping it opens two columns of round buttons,
+/// holding it opens a six-item menu; the "control menu" opens a panel with the keyboard, the direction pad, game actions,
+/// a key block and the tools (screenshot, modifier, return to title, mouse mode). Everything is drawn from
+/// `ZControlSpec`, and every press goes through the existing `ome_input_*` calls.
 final class ZControlOverlay: UIView {
     private weak var host: UIViewController?
     private weak var runtime: RuntimeGamepad?
     private let game: InstalledGame
     private let defaults = UserDefaults.standard
 
-    private let bar = ZGlass.makePanel()
-    private let barStack = UIStackView()
-    private var placement: ZPlacement
+    // Bar (side bar or floating icon)
+    private let bar = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.barTint)
+    private let chevron = UILabel()
+    private var form: ZForm
+    private var placement = ZPlacement.initial
+    private var expanded = false
     private var dragOrigin: CGPoint = .zero
+    private var floatingOrigin: CGPoint = .zero
 
-    private let menu = ZGlass.makePanel()
+    // The two columns of round buttons and the floating row
+    private let sideRow = UIStackView()
+    private let leftColumn = UIStackView()
+    private let rightColumn = UIStackView()
+    private var sideButtons: [UIButton] = []
+
+    // Long-press menu
+    private let menu = ZGlass.make(style: .systemMaterialLight, tint: ZGlass.barTint)
     private let menuStack = UIStackView()
 
-    private let keyboard = ZGlass.makePanel()
+    // Control panel
+    private let panel = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    private let panelScroll = UIScrollView()
+    private let panelStack = UIStackView()
+    private let panelTitle = UILabel()
+
+    // Character keyboard
+    private let keyboard = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
     private let keyboardStack = UIStackView()
 
+    // Mouse layer
     private let mouseLayer = UIView()
     private let cursor = UIView()
     private var cursorPoint = CGPoint(x: 0.5, y: 0.5)
-    private var speed: ZCursorSpeed
+    private var mouseMode = false
+    private var speed = ZCursorSpeed(
+        rawValue: UserDefaults.standard.string(forKey: "zcontrol.speed") ?? "") ?? .normal
 
+    // Gesture state
     private var dragArmed = false
     private var twoFingerMoved = false
     private var twoFingerAnchor: CGPoint = .zero
     private var wheelAccumulator: CGFloat = 0
 
     private var controlsHidden = false
-    private var mouseMode = false
     private var restoreSwipe: UISwipeGestureRecognizer?
 
-    private var barKey: String { "zcontrol.bar.\(game.id)" }
-    private var speedKey: String { "zcontrol.speed" }
+    private var formKey: String { "zcontrol.form" }
     private var mouseKey: String { "zcontrol.mouse.\(game.id)" }
 
     init(host: UIViewController, game: InstalledGame, runtime: RuntimeGamepad?) {
         self.host = host
         self.game = game
         self.runtime = runtime
-        placement = ZPlacement.parse(UserDefaults.standard.string(forKey: "zcontrol.bar.\(game.id)"))
-        speed = ZCursorSpeed(rawValue: UserDefaults.standard.string(forKey: "zcontrol.speed") ?? "") ?? .normal
+        form = ZForm(rawValue: UserDefaults.standard.string(forKey: "zcontrol.form") ?? "") ?? .sideBar
         super.init(frame: host.view.bounds)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         backgroundColor = .clear
@@ -290,10 +327,12 @@ final class ZControlOverlay: UIView {
         mouseMode = UserDefaults.standard.bool(forKey: "zcontrol.mouse.\(game.id)")
         buildCursor()
         buildBar()
+        buildSideRow()
         buildMenu()
+        buildPanel()
         buildKeyboard()
         buildMouseLayer()
-        applyPlacement()
+        applyForm()
         applyMouseMode(mouseMode)
         NotificationCenter.default.addObserver(self, selector: #selector(releaseAllInputs),
                                                name: UIApplication.willResignActiveNotification, object: nil)
@@ -306,62 +345,115 @@ final class ZControlOverlay: UIView {
     // MARK: - Bar
 
     private func buildBar() {
-        barStack.axis = .vertical
-        barStack.alignment = .fill
-        barStack.distribution = .fillEqually
-        barStack.spacing = 4
-        barStack.translatesAutoresizingMaskIntoConstraints = false
-        bar.contentView.addSubview(barStack)
+        bar.isUserInteractionEnabled = true
+        bar.addSubview(chevron)
+        chevron.text = "›"
+        chevron.textColor = .white
+        chevron.font = .systemFont(ofSize: 22, weight: .semibold)
+        chevron.textAlignment = .center
+        chevron.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            barStack.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 4),
-            barStack.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -4),
-            barStack.topAnchor.constraint(equalTo: bar.contentView.topAnchor, constant: 4),
-            barStack.bottomAnchor.constraint(equalTo: bar.contentView.bottomAnchor, constant: -4)
+            chevron.centerXAnchor.constraint(equalTo: bar.contentView.centerXAnchor),
+            chevron.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor)
         ])
+        ZGlass.frame(bar, radius: ZControlSpec.barWidth / 2)
 
-        let handle = makeBarButton("⠿", action: nil)
-        handle.accessibilityLabel = HubLanguage.text("Drag controls")
-        barStack.addArrangedSubview(handle)
-
-        let keys = makeBarButton("⌨", action: #selector(toggleKeyboard))
-        keys.accessibilityLabel = HubLanguage.text("Keyboard")
-        barStack.addArrangedSubview(keys)
-
-        let mouse = makeBarButton("🖱", action: #selector(toggleMouseModeAction))
-        mouse.accessibilityLabel = HubLanguage.text("Mouse mode")
-        barStack.addArrangedSubview(mouse)
-
-        let more = makeBarButton("⋯", action: #selector(openMenu))
-        more.accessibilityLabel = HubLanguage.text("Game menu")
-        barStack.addArrangedSubview(more)
-
-        bar.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(onLongPress)))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(onBarTap))
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(onBarHold))
+        hold.minimumPressDuration = ZControlSpec.longPressDelay
         let drag = UIPanGestureRecognizer(target: self, action: #selector(onBarDrag))
         drag.maximumNumberOfTouches = 1
+        tap.require(toFail: hold)
+        bar.addGestureRecognizer(tap)
+        bar.addGestureRecognizer(hold)
         bar.addGestureRecognizer(drag)
         addSubview(bar)
     }
 
-    private func makeBarButton(_ title: String, action: Selector?) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setTitle(title, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
-        button.setTitleColor(.white, for: .normal)
-        button.setTitleColor(.white.withAlphaComponent(0.45), for: .disabled)
-        button.translatesAutoresizingMaskIntoConstraints = true
-        ZGlass.styleButton(button)
-        if let action {
-            button.addTarget(self, action: action, for: .touchUpInside)
+    /// The two columns of round buttons (side bar) or the row (floating bar).
+    private func buildSideRow() {
+        for stack in [sideRow, leftColumn, rightColumn] {
+            stack.spacing = ZControlSpec.roundSpacing
+            stack.alignment = .center
+            stack.isUserInteractionEnabled = true
+            stack.isHidden = true
+            addSubview(stack)
         }
+        sideRow.axis = .horizontal
+        leftColumn.axis = .vertical
+        rightColumn.axis = .vertical
+        rebuildSideButtons()
+    }
+
+    private func rebuildSideButtons() {
+        for stack in [sideRow, leftColumn, rightColumn] {
+            for view in stack.arrangedSubviews {
+                stack.removeArrangedSubview(view)
+                view.removeFromSuperview()
+            }
+        }
+        sideButtons = []
+        if form == .sideBar {
+            // Two columns beside the strip: right = exit/session/fast-forward/right click, left = control/settings/modifier.
+            addColumn(ZControlSpec.sideRight, to: rightColumn)
+            addColumn(ZControlSpec.sideLeft, to: leftColumn)
+        } else {
+            // The floating icon opens one horizontal row.
+            addColumn(ZControlSpec.sideRight, to: sideRow)
+            addColumn(ZControlSpec.sideLeft, to: sideRow)
+        }
+    }
+
+    private func addColumn(_ specs: [(id: String, symbol: String, title: String)], to stack: UIStackView) {
+        for spec in specs {
+            let button = roundButton(spec.symbol, label: HubLanguage.text(spec.title))
+            button.accessibilityIdentifier = spec.id
+            button.addTarget(self, action: #selector(sideButtonTapped(_:)), for: .touchUpInside)
+            stack.addArrangedSubview(button)
+            sideButtons.append(button)
+        }
+    }
+
+    private func roundButton(_ symbol: String, label: String) -> UIButton {
+        let button = UIButton(type: .system)
+        let config = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
+        button.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
+        button.tintColor = .white
+        button.backgroundColor = ZGlass.rowTint
+        button.accessibilityLabel = label
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: ZControlSpec.roundButton),
+            button.heightAnchor.constraint(equalToConstant: ZControlSpec.roundButton)
+        ])
+        button.layer.cornerRadius = ZControlSpec.roundButton / 2
+        button.layer.cornerCurve = .continuous
+        button.layer.masksToBounds = true
+        button.layer.borderWidth = 1 / UIScreen.main.scale
+        button.layer.borderColor = ZGlass.border.cgColor
         return button
     }
 
-    private func applyPlacement() {
+    /// Places the bar (side bar: an edge; floating: wherever it was dragged, default bottom-left).
+    private func layoutBar() {
         let safe = safeBounds
-        let thickness = ZControlSpec.barThickness
-        let length = min(safe.height * ZControlSpec.barLengthShare, ZControlSpec.barLengthMax)
+        if form == .floating {
+            let size = ZControlSpec.roundButton
+            if floatingOrigin == .zero {
+                floatingOrigin = CGPoint(x: safe.minX + 12, y: safe.maxY - size - 12)
+            }
+            bar.frame = CGRect(x: floatingOrigin.x, y: floatingOrigin.y, width: size, height: size)
+            ZGlass.frame(bar, radius: size / 2)
+            chevron.text = "‹"
+            chevron.font = .systemFont(ofSize: 20, weight: .semibold)
+            return
+        }
+
+        let thickness = ZControlSpec.barWidth
         let horizontal = placement.edge == .top || placement.edge == .bottom
-        let width = horizontal ? min(safe.width, ZControlSpec.barLengthMax) : thickness
+        let length = min(max(ZControlSpec.barLengthMin, safe.height * ZControlSpec.barLengthShare),
+                         min(ZControlSpec.barLengthMax, horizontal ? safe.width : safe.height))
+        let width = horizontal ? length : thickness
         let height = horizontal ? thickness : length
         let along = horizontal ? max(0, safe.width - width) : max(0, safe.height - height)
         var origin: CGPoint
@@ -375,11 +467,61 @@ final class ZControlOverlay: UIView {
         let band = safe.maxY - min(ZControlSpec.dialogueBandMax, safe.height * ZControlSpec.dialogueBandShare)
         if origin.y + height > band { origin.y = band - height }
         bar.frame = CGRect(x: origin.x, y: origin.y, width: width, height: height)
-        barStack.axis = horizontal ? .horizontal : .vertical
-        placeMenu()
+        ZGlass.frame(bar, radius: thickness / 2)
+        chevron.text = horizontal ? "⌄" : "›"
+        chevron.font = .systemFont(ofSize: 22, weight: .semibold)
     }
 
-    // MARK: - Dragging the bar
+    private func layoutExpanded() {
+        guard expanded else {
+            for stack in [sideRow, leftColumn, rightColumn] { stack.isHidden = true }
+            return
+        }
+        let safe = safeBounds
+        for stack in [sideRow, leftColumn, rightColumn] { stack.isHidden = false }
+        if form == .floating {
+            leftColumn.isHidden = true
+            rightColumn.isHidden = true
+            sideRow.layoutIfNeeded()
+            let size = sideRow.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            let y = min(max(safe.minY, bar.frame.midY - size.height / 2), max(safe.minY, safe.maxY - size.height))
+            sideRow.frame = CGRect(x: bar.frame.maxX + ZControlSpec.expandedGap, y: y,
+                                   width: size.width, height: size.height)
+            return
+        }
+
+        // Side bar: one column on each side of the strip, both vertically centred on it.
+        sideRow.isHidden = true
+        leftColumn.layoutIfNeeded()
+        rightColumn.layoutIfNeeded()
+        let leftSize = leftColumn.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        let rightSize = rightColumn.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        leftColumn.frame = CGRect(x: bar.frame.minX - ZControlSpec.expandedGap - leftSize.width,
+                                  y: min(max(safe.minY, bar.frame.midY - leftSize.height / 2),
+                                         max(safe.minY, safe.maxY - leftSize.height)),
+                                  width: leftSize.width, height: leftSize.height)
+        rightColumn.frame = CGRect(x: bar.frame.maxX + ZControlSpec.expandedGap,
+                                   y: min(max(safe.minY, bar.frame.midY - rightSize.height / 2),
+                                          max(safe.minY, safe.maxY - rightSize.height)),
+                                   width: rightSize.width, height: rightSize.height)
+    }
+
+    // MARK: - Tap, hold, drag
+
+    @objc private func onBarTap() {
+        guard !controlsHidden else { return }
+        expanded.toggle()
+        layoutExpanded()
+        UIAccessibility.post(notification: .announcement, argument: HubLanguage.text(
+            expanded ? "Controls expanded" : "Controls collapsed"))
+    }
+
+    @objc private func onBarHold(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, !controlsHidden else { return }
+        expanded = false
+        layoutExpanded()
+        openMenu()
+    }
 
     @objc private func onBarDrag(_ recognizer: UIPanGestureRecognizer) {
         guard !controlsHidden else { return }
@@ -390,81 +532,425 @@ final class ZControlOverlay: UIView {
         case .changed:
             let translation = recognizer.translation(in: self)
             let moved = CGPoint(x: dragOrigin.x + translation.x, y: dragOrigin.y + translation.y)
-            bar.frame.origin = CGPoint(x: min(max(safe.minX, moved.x), max(safe.minX, safe.maxX - bar.frame.width)),
-                                       y: min(max(safe.minY, moved.y), max(safe.minY, safe.maxY - bar.frame.height)))
+            bar.frame.origin = CGPoint(
+                x: min(max(safe.minX, moved.x), max(safe.minX, safe.maxX - bar.frame.width)),
+                y: min(max(safe.minY, moved.y), max(safe.minY, safe.maxY - bar.frame.height)))
+            if form == .floating { floatingOrigin = bar.frame.origin }
+            layoutExpanded()
         case .ended, .cancelled, .failed:
-            placement = ZPlacement.snap(centre: CGPoint(x: bar.frame.midX, y: bar.frame.midY), safe: safe)
-            defaults.set(placement.text, forKey: barKey)
-            applyPlacement()
-            UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Controls docked"))
+            if form == .floating {
+                floatingOrigin = bar.frame.origin
+            } else {
+                placement = ZPlacement.snap(centre: CGPoint(x: bar.frame.midX, y: bar.frame.midY), safe: safe)
+                layoutBar()
+            }
+            layoutExpanded()
         default:
             break
         }
     }
 
-    @objc private func onLongPress(_ recognizer: UILongPressGestureRecognizer) {
-        guard recognizer.state == .began else { return }
-        openMenu()
-    }
+    // MARK: - The two columns' buttons
 
-    // MARK: - Menu
-
-    private func buildMenu() {
-        menuStack.axis = .vertical
-        menuStack.spacing = 6
-        menuStack.translatesAutoresizingMaskIntoConstraints = false
-        menu.contentView.addSubview(menuStack)
-        NSLayoutConstraint.activate([
-            menuStack.leadingAnchor.constraint(equalTo: menu.contentView.leadingAnchor, constant: 8),
-            menuStack.trailingAnchor.constraint(equalTo: menu.contentView.trailingAnchor, constant: -8),
-            menuStack.topAnchor.constraint(equalTo: menu.contentView.topAnchor, constant: 8),
-            menuStack.bottomAnchor.constraint(equalTo: menu.contentView.bottomAnchor, constant: -8)
-        ])
-
-        // Built from ZControlSpec.menu: the old in-game menu's entries are all here, in the same order as the spec.
-        for row in ZControlSpec.menu {
-            addMenuRow(HubLanguage.text(row.title), #selector(menuRowTapped(_:)), id: row.id)
-        }
-
-        menu.isHidden = true
-        addSubview(menu)
-    }
-
-    private func addMenuRow(_ title: String, _ action: Selector, id: String) {
-        let button = UIButton(type: .system)
-        button.setTitle(title, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
-        button.setTitleColor(.white, for: .normal)
-        button.accessibilityIdentifier = id
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: ZControlSpec.menuRowHeight - 4).isActive = true
-        ZGlass.styleButton(button)
-        button.addTarget(self, action: action, for: .touchUpInside)
-        menuStack.addArrangedSubview(button)
-    }
-
-    /// One row of the spec's menu: the id decides what happens, so the order can change without touching behaviour.
-    @objc private func menuRowTapped(_ sender: UIButton) {
-        closeMenu()
+    @objc private func sideButtonTapped(_ sender: UIButton) {
         switch sender.accessibilityIdentifier {
-        case "modifier": presentModifier()
-        case "gamepad": presentGamepadSettings()
+        case "exit": askExit()
+        case "session": sessionLog()
+        case "fast-forward": runtime?.toggleSkip()
         case "right-click": rightClick()
-        case "screenshot": runtime?.screenshot()
-        case "title": ome_request_return_to_title()
-        case "skip": runtime?.toggleSkip()
-        case "hide": hideControls()
-        case "mouse": toggleMouseModeAction()
-        case "keyboard": toggleKeyboard()
-        case "speed": cycleSpeed()
-        case "quit": askQuit()
+        case "control-menu": openPanel()
+        case "game-settings": presentGamepadSettings()
+        case "modifier": presentModifier()
         default: break
         }
     }
 
-    // MARK: - The entries the old in-game menu had (they must not disappear)
+    /// "Open session log": the game's own backlog — scrolling back through the text history.
+    private func sessionLog() {
+        for _ in 0..<3 { ome_input_mouse_wheel(-120) }
+    }
 
-    /// The in-game modifier, presented live exactly as `RuntimeGameMenu` did: it writes to the running game.
+    // MARK: - Long-press menu
+
+    private func buildMenu() {
+        menu.isHidden = true
+        ZGlass.frame(menu, radius: ZControlSpec.menuRadius)
+        menuStack.axis = .vertical
+        menuStack.spacing = 2
+        menuStack.translatesAutoresizingMaskIntoConstraints = false
+        menu.contentView.addSubview(menuStack)
+        NSLayoutConstraint.activate([
+            menuStack.leadingAnchor.constraint(equalTo: menu.contentView.leadingAnchor, constant: ZControlSpec.menuPadding),
+            menuStack.trailingAnchor.constraint(equalTo: menu.contentView.trailingAnchor, constant: -ZControlSpec.menuPadding),
+            menuStack.topAnchor.constraint(equalTo: menu.contentView.topAnchor, constant: ZControlSpec.menuPadding),
+            menuStack.bottomAnchor.constraint(equalTo: menu.contentView.bottomAnchor, constant: -ZControlSpec.menuPadding)
+        ])
+        addSubview(menu)
+    }
+
+    private func rebuildMenu() {
+        for view in menuStack.arrangedSubviews {
+            menuStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        let specs = form == .sideBar ? ZControlSpec.sideMenu : ZControlSpec.floatingMenu
+        for spec in specs {
+            let button = UIButton(type: .system)
+            var config = UIButton.Configuration.plain()
+            config.image = UIImage(systemName: spec.symbol,
+                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
+            config.title = HubLanguage.text(spec.title)
+            config.imagePadding = 14
+            config.baseForegroundColor = .white
+            config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+            config.background.backgroundColor = UIColor.clear
+            button.configuration = config
+            button.contentHorizontalAlignment = .leading
+            button.accessibilityIdentifier = spec.id
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.heightAnchor.constraint(equalToConstant: ZControlSpec.menuRowHeight).isActive = true
+            button.addTarget(self, action: #selector(menuRowTapped(_:)), for: .touchUpInside)
+            menuStack.addArrangedSubview(button)
+        }
+    }
+
+    private func openMenu() {
+        if !menu.isHidden { closeMenu(); return }
+        rebuildMenu()
+        placeMenu()
+        menu.isHidden = false
+    }
+
+    private func closeMenu() { menu.isHidden = true }
+
+    private func placeMenu() {
+        let safe = safeBounds
+        let width = min(max(ZControlSpec.menuWidthMin, safe.width * ZControlSpec.menuWidthShare),
+                        ZControlSpec.menuWidthMax)
+        menuStack.layoutIfNeeded()
+        let height = menuStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
+            + ZControlSpec.menuPadding * 2
+        var x = bar.frame.minX - width - ZControlSpec.expandedGap
+        if x < safe.minX { x = bar.frame.maxX + ZControlSpec.expandedGap }
+        if x + width > safe.maxX { x = safe.maxX - width }
+        let y = min(max(safe.minY, bar.frame.midY - height / 2), max(safe.minY, safe.maxY - height))
+        menu.frame = CGRect(x: max(safe.minX, x), y: y, width: width, height: height)
+    }
+
+    @objc private func menuRowTapped(_ sender: UIButton) {
+        closeMenu()
+        switch sender.accessibilityIdentifier {
+        case "game-menu": ome_input_key(27, 1); ome_input_key(27, 0)
+        case "hide": hideControls()
+        case "move-left": placement = ZPlacement(edge: .left, offset: placement.offset); layoutBar(); layoutExpanded()
+        case "move-top": placement = ZPlacement(edge: .top, offset: placement.offset); layoutBar(); layoutExpanded()
+        case "move-bottom": placement = ZPlacement(edge: .bottom, offset: placement.offset); layoutBar(); layoutExpanded()
+        case "float": setForm(.floating)
+        case "dock": setForm(.sideBar)
+        default: break
+        }
+    }
+
+    // MARK: - Form
+
+    private func applyForm() {
+        defaults.set(form.rawValue, forKey: formKey)
+        rebuildSideButtons()
+        floatingOrigin = .zero
+        layoutBar()
+        layoutExpanded()
+    }
+
+    private func setForm(_ next: ZForm) {
+        guard form != next else { return }
+        form = next
+        expanded = false
+        applyForm()
+        UIAccessibility.post(notification: .announcement, argument: HubLanguage.text(
+            next == .floating ? "Floating bar" : "Side bar"))
+    }
+
+    // MARK: - Control panel
+
+    private func buildPanel() {
+        panel.isHidden = true
+        panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+        ZGlass.frame(panel, radius: ZControlSpec.panelRadius)
+        panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+
+        panelTitle.text = HubLanguage.text("Control")
+        panelTitle.textColor = .white
+        panelTitle.font = .systemFont(ofSize: 22, weight: .bold)
+        panelTitle.translatesAutoresizingMaskIntoConstraints = false
+        panel.contentView.addSubview(panelTitle)
+
+        let close = UIButton(type: .system)
+        close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)),
+                       for: .normal)
+        close.tintColor = .white
+        close.accessibilityLabel = HubLanguage.text("Close")
+        close.translatesAutoresizingMaskIntoConstraints = false
+        close.addTarget(self, action: #selector(closePanel), for: .touchUpInside)
+        panel.contentView.addSubview(close)
+
+        panelScroll.translatesAutoresizingMaskIntoConstraints = false
+        panelScroll.showsVerticalScrollIndicator = true
+        panel.contentView.addSubview(panelScroll)
+        panelStack.axis = .vertical
+        panelStack.spacing = 14
+        panelStack.translatesAutoresizingMaskIntoConstraints = false
+        panelScroll.addSubview(panelStack)
+
+        NSLayoutConstraint.activate([
+            panelTitle.leadingAnchor.constraint(equalTo: panel.contentView.leadingAnchor, constant: ZControlSpec.panelPadding),
+            panelTitle.topAnchor.constraint(equalTo: panel.contentView.topAnchor, constant: 20),
+            close.trailingAnchor.constraint(equalTo: panel.contentView.trailingAnchor, constant: -ZControlSpec.panelPadding),
+            close.centerYAnchor.constraint(equalTo: panelTitle.centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 40),
+            close.heightAnchor.constraint(equalToConstant: 40),
+            panelScroll.leadingAnchor.constraint(equalTo: panel.contentView.leadingAnchor),
+            panelScroll.trailingAnchor.constraint(equalTo: panel.contentView.trailingAnchor),
+            panelScroll.topAnchor.constraint(equalTo: panelTitle.bottomAnchor, constant: 12),
+            panelScroll.bottomAnchor.constraint(equalTo: panel.contentView.bottomAnchor),
+            panelStack.leadingAnchor.constraint(equalTo: panelScroll.contentLayoutGuide.leadingAnchor,
+                                                constant: ZControlSpec.panelPadding),
+            panelStack.trailingAnchor.constraint(equalTo: panelScroll.contentLayoutGuide.trailingAnchor,
+                                                 constant: -ZControlSpec.panelPadding),
+            panelStack.topAnchor.constraint(equalTo: panelScroll.contentLayoutGuide.topAnchor),
+            panelStack.bottomAnchor.constraint(equalTo: panelScroll.contentLayoutGuide.bottomAnchor, constant: -24),
+            panelStack.widthAnchor.constraint(equalTo: panelScroll.frameLayoutGuide.widthAnchor,
+                                              constant: -ZControlSpec.panelPadding * 2)
+        ])
+
+        buildPanelContent()
+        addSubview(panel)
+    }
+
+    private func buildPanelContent() {
+        for view in panelStack.arrangedSubviews {
+            panelStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+
+        // 1. Keyboard, a full-width button.
+        panelStack.addArrangedSubview(panelButton(id: "keyboard", symbol: "keyboard",
+                                                  title: HubLanguage.text("Keyboard"), fullWidth: true))
+
+        // 2. Direction pad: a cross (up above left/down/right).
+        panelStack.addArrangedSubview(sectionTitle(HubLanguage.text("Direction pad")))
+        let cross = UIStackView()
+        cross.axis = .vertical
+        cross.spacing = ZControlSpec.gridSpacing
+        cross.alignment = .center
+        cross.addArrangedSubview(padButton(id: "up", symbol: "arrow.up", title: ""))
+        let middle = UIStackView()
+        middle.axis = .horizontal
+        middle.spacing = ZControlSpec.gridSpacing
+        for (id, symbol) in [("left", "arrow.left"), ("down", "arrow.down"), ("right", "arrow.right")] {
+            middle.addArrangedSubview(padButton(id: id, symbol: symbol, title: ""))
+        }
+        cross.addArrangedSubview(middle)
+        panelStack.addArrangedSubview(cross)
+
+        // 3. Game actions.
+        panelStack.addArrangedSubview(sectionTitle(HubLanguage.text("Game actions")))
+        panelStack.addArrangedSubview(grid([
+            ("advance", "hand.tap", HubLanguage.text("Advance")),
+            ("cancel", "xmark", HubLanguage.text("Cancel")),
+            ("left-click", "computermouse", HubLanguage.text("Left click")),
+            ("game-menu", "line.3.horizontal", HubLanguage.text("Game menu"))
+        ]))
+
+        // 4. The key block.
+        panelStack.addArrangedSubview(sectionTitle(HubLanguage.text("Keys")))
+        panelStack.addArrangedSubview(grid([
+            ("esc", "xmark", "Esc"),
+            ("enter", "return", HubLanguage.text("Enter")),
+            ("space", "rectangle", HubLanguage.text("Space")),
+            ("tab", "arrow.right.to.line", "Tab"),
+            ("page-up", "arrow.up.to.line", HubLanguage.text("Page up")),
+            ("page-down", "arrow.down.to.line", HubLanguage.text("Page down"))
+        ]))
+        let fKeys = (1...12).map { index in ("f\(index)", "keyboard", "F\(index)") }
+        panelStack.addArrangedSubview(grid(fKeys))
+
+        // 5. Tools: ours (screenshot, modifier, return to title, mouse mode).
+        panelStack.addArrangedSubview(sectionTitle(HubLanguage.text("Utilities")))
+        panelStack.addArrangedSubview(grid([
+            ("screenshot", "camera", HubLanguage.text("Screenshot")),
+            ("modifier", "ladybug.fill", HubLanguage.text("Modifier")),
+            ("title", "arrow.uturn.backward", HubLanguage.text("Return to title")),
+            ("mouse", "computermouse.fill", HubLanguage.text("Mouse mode")),
+            ("speed", "gauge.with.dots.needle.50percent", HubLanguage.text("Cursor speed"))
+        ]))
+    }
+
+    private func sectionTitle(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.textColor = UIColor(white: 1, alpha: 0.6)
+        label.font = .systemFont(ofSize: 15, weight: .semibold)
+        return label
+    }
+
+    private func grid(_ rows: [(String, String, String)]) -> UIView {
+        let column = UIStackView()
+        column.axis = .vertical
+        column.spacing = ZControlSpec.gridSpacing
+        var row = UIStackView()
+        row.axis = .horizontal
+        row.spacing = ZControlSpec.gridSpacing
+        row.distribution = .fillEqually
+        var count = 0
+        for (id, symbol, title) in rows {
+            row.addArrangedSubview(panelButton(id: id, symbol: symbol, title: title, fullWidth: false))
+            count += 1
+            if count % ZControlSpec.gridColumns == 0 {
+                column.addArrangedSubview(row)
+                row = UIStackView()
+                row.axis = .horizontal
+                row.spacing = ZControlSpec.gridSpacing
+                row.distribution = .fillEqually
+            }
+        }
+        if row.arrangedSubviews.count > 0 {
+            while row.arrangedSubviews.count < ZControlSpec.gridColumns {
+                let spacer = UIView()
+                spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                row.addArrangedSubview(spacer)
+            }
+            column.addArrangedSubview(row)
+        }
+        return column
+    }
+
+    private func panelButton(id: String, symbol: String, title: String, fullWidth: Bool) -> UIButton {
+        let button = UIButton(type: .system)
+        var config = UIButton.Configuration.plain()
+        config.image = UIImage(systemName: symbol,
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
+        config.title = title
+        config.imagePadding = 8
+        config.baseForegroundColor = .white
+        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
+        button.configuration = config
+        button.contentHorizontalAlignment = fullWidth ? .center : .leading
+        config.background.backgroundColor = ZGlass.rowTint
+        config.background.cornerRadius = 16
+        button.configuration = config
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.heightAnchor.constraint(equalToConstant: ZControlSpec.gridButtonHeight).isActive = true
+        button.accessibilityIdentifier = id
+        button.layer.cornerRadius = 16
+        button.layer.cornerCurve = .continuous
+        button.layer.masksToBounds = true
+        button.layer.borderWidth = 1 / UIScreen.main.scale
+        button.layer.borderColor = ZGlass.border.cgColor
+        button.addTarget(self, action: #selector(panelButtonTapped(_:)), for: .touchUpInside)
+        return button
+    }
+
+    private func padButton(id: String, symbol: String, title: String) -> UIButton {
+        let button = UIButton(type: .system)
+        var config = UIButton.Configuration.plain()
+        config.image = UIImage(systemName: symbol,
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
+        config.title = title.isEmpty ? nil : title
+        config.baseForegroundColor = .white
+        config.background.backgroundColor = ZGlass.rowTint
+        config.background.cornerRadius = 14
+        button.configuration = config
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: 64),
+            button.heightAnchor.constraint(equalToConstant: 56)
+        ])
+        button.accessibilityIdentifier = id
+        button.layer.cornerRadius = 14
+        button.layer.cornerCurve = .continuous
+        button.layer.masksToBounds = true
+        button.layer.borderWidth = 1 / UIScreen.main.scale
+        button.layer.borderColor = ZGlass.border.cgColor
+        button.addTarget(self, action: #selector(panelButtonTapped(_:)), for: .touchUpInside)
+        return button
+    }
+
+    private func openPanel() {
+        closeMenu()
+        expanded = false
+        layoutExpanded()
+        let safe = safeBounds
+        let width = safe.width * ZControlSpec.panelWidthShare
+        panel.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
+        panel.isHidden = false
+        UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Control panel"))
+    }
+
+    @objc private func closePanel() {
+        panel.isHidden = true
+        keyboard.isHidden = true
+    }
+
+    @objc private func panelButtonTapped(_ sender: UIButton) {
+        switch sender.accessibilityIdentifier {
+        case "keyboard": toggleKeyboard()
+        case "advance": leftClick()
+        case "cancel": rightClick()
+        case "left-click": leftClick()
+        case "game-menu": ome_input_key(27, 1); ome_input_key(27, 0)
+        case "esc": ome_input_key(27, 1); ome_input_key(27, 0)
+        case "enter": tapKey(13)
+        case "space": tapKey(32)
+        case "tab": tapKey(9)
+        case "page-up": tapKey(33)
+        case "page-down": tapKey(34)
+        case "up", "down", "left", "right":
+            holdKey(sender.accessibilityIdentifier ?? "")
+        case "screenshot": runtime?.screenshot()
+        case "modifier": presentModifier()
+        case "title": ome_request_return_to_title()
+        case "mouse": toggleMouseMode()
+        case "speed": cycleSpeed()
+        default:
+            if let id = sender.accessibilityIdentifier, id.hasPrefix("f"), let number = Int(id.dropFirst()),
+               (1...12).contains(number) {
+                tapKey(Int32(111 + number))
+            }
+        }
+    }
+
+    private func holdKey(_ id: String) {
+        let codes: [String: Int32] = ["up": 38, "down": 40, "left": 37, "right": 39]
+        guard let code = codes[id] else { return }
+        ome_input_key(code, 1)
+        ome_input_key(code, 0)
+    }
+
+    private func tapKey(_ code: Int32) {
+        ome_input_key(code, 1)
+        ome_input_key(code, 0)
+    }
+
+    private func leftClick() {
+        let (x, y) = cursorPixels()
+        ome_input_pointer_move(x, y)
+        ome_input_mouse_button(0, 1, x, y)
+        ome_input_mouse_button(0, 0, x, y)
+    }
+
+    private func rightClick() {
+        if let runtime {
+            runtime.rightClick()
+            return
+        }
+        let (x, y) = cursorPixels()
+        ome_input_pointer_move(x, y)
+        ome_input_mouse_button(1, 1, x, y)
+        ome_input_mouse_button(1, 0, x, y)
+    }
+
+    // MARK: - The entries that must stay (modifier, settings, exit)
+
     private func presentModifier() {
         guard let host else { return }
         let view = NavigationView {
@@ -478,11 +964,9 @@ final class ZControlOverlay: UIView {
         }
         .navigationViewStyle(.stack)
         .tint(HubTheme.primary)
-        let sheet = UIHostingController(rootView: view)
-        host.present(sheet, animated: true)
+        host.present(UIHostingController(rootView: view), animated: true)
     }
 
-    /// Controller and touch-control settings, the old menu's second entry.
     private func presentGamepadSettings() {
         guard let host else { return }
         let view = NavigationView {
@@ -496,56 +980,33 @@ final class ZControlOverlay: UIView {
         }
         .navigationViewStyle(.stack)
         .tint(HubTheme.primary)
-        let sheet = UIHostingController(rootView: view)
-        host.present(sheet, animated: true)
+        host.present(UIHostingController(rootView: view), animated: true)
     }
 
-    /// The old menu's right click, through the pad's own path (pointer move, press, short release).
-    private func rightClick() {
-        if let runtime {
-            runtime.rightClick()
-            return
-        }
-        let (x, y) = cursorPixels()
-        ome_input_pointer_move(x, y)
-        ome_input_mouse_button(1, 1, x, y)
-        ome_input_mouse_button(1, 0, x, y)
+    private func askExit() {
+        guard let host else { return }
+        let alert = UIAlertController(title: HubLanguage.text("Exit game"),
+                                      message: HubLanguage.text("Quit the game? Saves are not touched."),
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: HubLanguage.text("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: HubLanguage.text("Exit game"), style: .destructive) { [weak self] _ in
+            self?.releaseAllInputs()
+            eushully_ios_exit_game()
+        })
+        host.present(alert, animated: true)
     }
 
-    private func placeMenu() {
-        let rows = CGFloat(ZControlSpec.menu.count)
-        let size = CGSize(width: ZControlSpec.barMenuWidth,
-                          height: rows * ZControlSpec.menuRowHeight + ZControlSpec.menuPadding * 2)
-        let safe = safeBounds
-        var x = bar.frame.minX - size.width - 8
-        if x < safe.minX { x = bar.frame.maxX + 8 }
-        if x + size.width > safe.maxX { x = safe.maxX - size.width }
-        let y = min(max(safe.minY, bar.frame.minY), max(safe.minY, safe.maxY - size.height))
-        menu.frame = CGRect(x: max(safe.minX, x), y: y, width: size.width, height: size.height)
-    }
+    // MARK: - Hiding
 
-    @objc private func openMenu() {
-        guard !controlsHidden else { return }
-        // The same button closes it: the old menu had a Done button, and a menu you cannot dismiss is worse.
-        if !menu.isHidden {
-            closeMenu()
-            return
-        }
-        releaseAllInputs()
-        placeMenu()
-        menu.isHidden = false
-    }
-
-    private func closeMenu() { menu.isHidden = true }
-
-    // MARK: - Menu actions
-
-    @objc private func hideControls() {
+    private func hideControls() {
         closeMenu()
-        keyboard.isHidden = true
+        closePanel()
         releaseAllInputs()
         controlsHidden = true
         bar.isHidden = true
+        sideRow.isHidden = true
+        leftColumn.isHidden = true
+        rightColumn.isHidden = true
         mouseLayer.isHidden = true
         cursor.isHidden = true
         let swipe = UISwipeGestureRecognizer(target: self, action: #selector(onRestoreSwipe))
@@ -564,206 +1025,13 @@ final class ZControlOverlay: UIView {
             restoreSwipe = nil
         }
         bar.isHidden = false
-        applyPlacement()
+        layoutBar()
+        layoutExpanded()
         applyMouseMode(mouseMode)
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Controls restored"))
     }
 
-    @objc private func askQuit() {
-        closeMenu()
-        guard let host else { return }
-        let alert = UIAlertController(title: HubLanguage.text("Quit game"),
-                                      message: HubLanguage.text("Quit the game? Saves are not touched."),
-                                      preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: HubLanguage.text("Cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: HubLanguage.text("Quit"), style: .destructive) { [weak self] _ in
-            self?.releaseAllInputs()
-            eushully_ios_exit_game()
-        })
-        host.present(alert, animated: true)
-    }
-
-    @objc private func toggleMouseModeAction() {
-        closeMenu()
-        applyMouseMode(!mouseMode)
-        UIAccessibility.post(notification: .announcement,
-                             argument: HubLanguage.text(mouseMode ? "Mouse mode on" : "Mouse mode off"))
-    }
-
-    private func applyMouseMode(_ on: Bool) {
-        mouseMode = on
-        defaults.set(on, forKey: mouseKey)
-        mouseLayer.isHidden = !on || controlsHidden
-        cursor.isHidden = !on || controlsHidden
-        layoutCursor()
-    }
-
-    @objc private func cycleSpeed() {
-        closeMenu()
-        speed = speed.next
-        defaults.set(speed.rawValue, forKey: speedKey)
-        UIAccessibility.post(notification: .announcement, argument: speed.title)
-    }
-
-    // MARK: - Keyboard
-
-    private func buildKeyboard() {
-        keyboardStack.axis = .vertical
-        keyboardStack.spacing = 6
-        keyboardStack.translatesAutoresizingMaskIntoConstraints = false
-        keyboard.contentView.addSubview(keyboardStack)
-        NSLayoutConstraint.activate([
-            keyboardStack.leadingAnchor.constraint(equalTo: keyboard.contentView.leadingAnchor, constant: 8),
-            keyboardStack.trailingAnchor.constraint(equalTo: keyboard.contentView.trailingAnchor, constant: -8),
-            keyboardStack.topAnchor.constraint(equalTo: keyboard.contentView.topAnchor, constant: 8),
-            keyboardStack.bottomAnchor.constraint(equalTo: keyboard.contentView.bottomAnchor, constant: -8)
-        ])
-
-        let header = UIStackView()
-        header.axis = .horizontal
-        header.spacing = 8
-        let title = UILabel()
-        title.text = HubLanguage.text("Keyboard")
-        title.textColor = .white
-        title.font = .systemFont(ofSize: 14, weight: .semibold)
-        header.addArrangedSubview(title)
-        let close = UIButton(type: .system)
-        close.setTitle("✕", for: .normal)
-        close.setTitleColor(.white, for: .normal)
-        close.translatesAutoresizingMaskIntoConstraints = false
-        close.widthAnchor.constraint(equalToConstant: 34).isActive = true
-        ZGlass.styleButton(close)
-        close.addTarget(self, action: #selector(toggleKeyboard), for: .touchUpInside)
-        header.addArrangedSubview(close)
-        keyboardStack.addArrangedSubview(header)
-
-        let characters = ZKeys.page(.text).filter { $0.id != "backspace" && $0.id != "text-enter" && $0.id != "text-space" }
-        var index = 0
-        while index < characters.count {
-            let end = min(index + 10, characters.count)
-            let row = UIStackView()
-            row.axis = .horizontal
-            row.spacing = 4
-            row.distribution = .fillEqually
-            for spec in characters[index..<end] {
-                row.addArrangedSubview(makeKeyButton(spec))
-            }
-            keyboardStack.addArrangedSubview(row)
-            index = end
-        }
-
-        let bottom = UIStackView()
-        bottom.axis = .horizontal
-        bottom.spacing = 4
-        bottom.distribution = .fillEqually
-        for id in ["backspace", "text-space", "text-enter"] {
-            if let spec = ZKeys.find(id) { bottom.addArrangedSubview(makeKeyButton(spec)) }
-        }
-        keyboardStack.addArrangedSubview(bottom)
-
-        keyboard.isHidden = true
-        addSubview(keyboard)
-    }
-
-    private func makeKeyButton(_ spec: ZKeySpec) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setTitle(spec.title, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
-        button.setTitleColor(.white, for: .normal)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        ZGlass.styleButton(button)
-        button.addAction(UIAction { [weak self] _ in self?.fire(spec) }, for: .touchUpInside)
-        return button
-    }
-
-    @objc private func toggleKeyboard() {
-        closeMenu()
-        keyboard.isHidden.toggle()
-        if !keyboard.isHidden {
-            let safe = safeBounds
-            let height = min(safe.height * 0.52, 320)
-            keyboard.frame = CGRect(x: safe.minX + 8, y: safe.maxY - height - 8,
-                                    width: safe.width - 16, height: height)
-        }
-    }
-
-    private func fire(_ spec: ZKeySpec) {
-        switch spec.input {
-        case .wheel(let delta):
-            ome_input_mouse_wheel(delta)
-        case .mouse(let button):
-            let (x, y) = cursorPixels()
-            ome_input_pointer_move(x, y)
-            ome_input_mouse_button(button, 1, x, y)
-            ome_input_mouse_button(button, 0, x, y)
-        case .key(let code), .shifted(let code):
-            let shift = isShifted(spec.input)
-            if shift { ome_input_key(16, 1) }
-            ome_input_key(code, 1)
-            ome_input_key(code, 0)
-            if shift { ome_input_key(16, 0) }
-        }
-    }
-
-    private func isShifted(_ input: ZInput) -> Bool {
-        if case .shifted = input { return true }
-        return false
-    }
-
-    // MARK: - Events to the engine
-
-    private func canvas() -> CGSize {
-        var width: Int32 = 0
-        var height: Int32 = 0
-        eushully_ios_canvas_size(&width, &height)
-        return CGSize(width: max(1, CGFloat(width)), height: max(1, CGFloat(height)))
-    }
-
-    private func cursorPixels() -> (Int32, Int32) {
-        let size = canvas()
-        return (Int32((cursorPoint.x * (size.width - 1)).rounded()),
-                Int32((cursorPoint.y * (size.height - 1)).rounded()))
-    }
-
-    /// The host's pointer callback: the engine moved the cursor (a script's mouse move), so the drawn one follows.
-    func movePointer(x: Int32, y: Int32) {
-        let size = canvas()
-        cursorPoint = CGPoint(x: CGFloat(x) / max(1, size.width - 1),
-                              y: CGFloat(y) / max(1, size.height - 1))
-        layoutCursor()
-    }
-
-    private func layoutCursor() {
-        let size = canvas()
-        let fit = min(bounds.width / size.width, bounds.height / size.height)
-        cursor.center = CGPoint(x: bounds.midX + (cursorPoint.x - 0.5) * size.width * fit,
-                                y: bounds.midY + (cursorPoint.y - 0.5) * size.height * fit)
-        cursor.isHidden = !mouseMode || controlsHidden
-        if !cursor.isHidden { bringSubviewToFront(cursor) }
-    }
-
-    private func buildCursor() {
-        cursor.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
-        cursor.layer.cornerRadius = 7
-        cursor.layer.borderWidth = 2
-        cursor.layer.borderColor = UIColor.white.withAlphaComponent(0.95).cgColor
-        cursor.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-        cursor.isUserInteractionEnabled = false
-        cursor.isHidden = true
-        addSubview(cursor)
-    }
-
-    @objc private func releaseAllInputs() {
-        if dragArmed {
-            dragArmed = false
-            let (x, y) = cursorPixels()
-            ome_input_mouse_button(0, 0, x, y)
-        }
-        ome_input_cancel_touch()
-    }
-
-    // MARK: - Mouse layer
+    // MARK: - Mouse mode (kept from the previous round)
 
     private func buildMouseLayer() {
         mouseLayer.backgroundColor = .clear
@@ -786,10 +1054,64 @@ final class ZControlOverlay: UIView {
         insertSubview(mouseLayer, at: 0)
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        mouseLayer.frame = bounds
-        applyPlacement()
+    private func buildCursor() {
+        cursor.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
+        cursor.layer.cornerRadius = 7
+        cursor.layer.borderWidth = 2
+        cursor.layer.borderColor = UIColor.white.withAlphaComponent(0.95).cgColor
+        cursor.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        cursor.isUserInteractionEnabled = false
+        cursor.isHidden = true
+        addSubview(cursor)
+    }
+
+    /// The pointer's speed step, saved; the button in the tools group walks the three steps.
+    private func cycleSpeed() {
+        speed = speed.next
+        defaults.set(speed.rawValue, forKey: "zcontrol.speed")
+        UIAccessibility.post(notification: .announcement, argument: speed.title)
+    }
+
+    private func toggleMouseMode() {
+        applyMouseMode(!mouseMode)
+        UIAccessibility.post(notification: .announcement,
+                             argument: HubLanguage.text(mouseMode ? "Mouse mode on" : "Mouse mode off"))
+    }
+
+    private func applyMouseMode(_ on: Bool) {
+        mouseMode = on
+        defaults.set(on, forKey: mouseKey)
+        mouseLayer.isHidden = !on || controlsHidden
+        cursor.isHidden = !on || controlsHidden
+        layoutCursor()
+    }
+
+    private func canvas() -> CGSize {
+        var width: Int32 = 0
+        var height: Int32 = 0
+        eushully_ios_canvas_size(&width, &height)
+        return CGSize(width: max(1, CGFloat(width)), height: max(1, CGFloat(height)))
+    }
+
+    private func cursorPixels() -> (Int32, Int32) {
+        let size = canvas()
+        return (Int32((cursorPoint.x * (size.width - 1)).rounded()),
+                Int32((cursorPoint.y * (size.height - 1)).rounded()))
+    }
+
+    private func layoutCursor() {
+        let size = canvas()
+        let fit = min(bounds.width / size.width, bounds.height / size.height)
+        cursor.center = CGPoint(x: bounds.midX + (cursorPoint.x - 0.5) * size.width * fit,
+                                y: bounds.midY + (cursorPoint.y - 0.5) * size.height * fit)
+        cursor.isHidden = !mouseMode || controlsHidden
+        if !cursor.isHidden { bringSubviewToFront(cursor) }
+    }
+
+    func movePointer(x: Int32, y: Int32) {
+        let size = canvas()
+        cursorPoint = CGPoint(x: CGFloat(x) / max(1, size.width - 1),
+                              y: CGFloat(y) / max(1, size.height - 1))
         layoutCursor()
     }
 
@@ -800,7 +1122,6 @@ final class ZControlOverlay: UIView {
         let size = canvas()
         let fit = min(bounds.width / size.width, bounds.height / size.height)
         guard fit > 0 else { return }
-        // The finger moves the pointer at the cursor speed, in canvas pixels.
         cursorPoint.x = min(1, max(0, cursorPoint.x + translation.x * speed.scale / (size.width * fit)))
         cursorPoint.y = min(1, max(0, cursorPoint.y + translation.y * speed.scale / (size.height * fit)))
         layoutCursor()
@@ -810,10 +1131,7 @@ final class ZControlOverlay: UIView {
 
     @objc private func onOneFingerTap(_ recognizer: UITapGestureRecognizer) {
         guard mouseMode, !controlsHidden, !dragArmed else { return }
-        let (x, y) = cursorPixels()
-        ome_input_pointer_move(x, y)
-        ome_input_mouse_button(0, 1, x, y)
-        ome_input_mouse_button(0, 0, x, y)
+        leftClick()
     }
 
     @objc private func onHoldDrag(_ recognizer: UILongPressGestureRecognizer) {
@@ -847,10 +1165,7 @@ final class ZControlOverlay: UIView {
 
     @objc private func onTwoFingerTap(_ recognizer: UITapGestureRecognizer) {
         guard mouseMode, !controlsHidden, !twoFingerMoved else { return }
-        let (x, y) = cursorPixels()
-        ome_input_pointer_move(x, y)
-        ome_input_mouse_button(1, 1, x, y)
-        ome_input_mouse_button(1, 0, x, y)
+        rightClick()
     }
 
     @objc private func onTwoFingerPan(_ recognizer: UIPanGestureRecognizer) {
@@ -863,7 +1178,7 @@ final class ZControlOverlay: UIView {
         case .changed:
             let point = recognizer.location(in: self)
             let delta = point.y - twoFingerAnchor.y
-            if abs(delta) >= ZControlSpec.keyRepeatNotchPixels { twoFingerMoved = true }
+            if abs(delta) >= 2 { twoFingerMoved = true }
             wheelAccumulator += delta
             twoFingerAnchor = point
             while abs(wheelAccumulator) >= ZControlSpec.scrollNotchPixels {
@@ -875,7 +1190,138 @@ final class ZControlOverlay: UIView {
         }
     }
 
+    @objc private func releaseAllInputs() {
+        if dragArmed {
+            dragArmed = false
+            let (x, y) = cursorPixels()
+            ome_input_mouse_button(0, 0, x, y)
+        }
+        ome_input_cancel_touch()
+    }
+
+    // MARK: - Character keyboard (kept; opened from the panel's Keyboard button)
+
+    private func buildKeyboard() {
+        keyboard.isHidden = true
+        ZGlass.frame(keyboard, radius: ZControlSpec.panelRadius)
+        keyboardStack.axis = .vertical
+        keyboardStack.spacing = 6
+        keyboardStack.translatesAutoresizingMaskIntoConstraints = false
+        keyboard.contentView.addSubview(keyboardStack)
+        NSLayoutConstraint.activate([
+            keyboardStack.leadingAnchor.constraint(equalTo: keyboard.contentView.leadingAnchor, constant: 8),
+            keyboardStack.trailingAnchor.constraint(equalTo: keyboard.contentView.trailingAnchor, constant: -8),
+            keyboardStack.topAnchor.constraint(equalTo: keyboard.contentView.topAnchor, constant: 8),
+            keyboardStack.bottomAnchor.constraint(equalTo: keyboard.contentView.bottomAnchor, constant: -8)
+        ])
+        addSubview(keyboard)
+    }
+
+    private func toggleKeyboard() {
+        if !keyboard.isHidden {
+            keyboard.isHidden = true
+            return
+        }
+        buildKeyboardKeys()
+        let safe = safeBounds
+        let height = min(safe.height * 0.55, 340)
+        keyboard.frame = CGRect(x: safe.minX + 8, y: safe.maxY - height - 8,
+                                width: safe.width - 16, height: height)
+        keyboard.isHidden = false
+    }
+
+    private func buildKeyboardKeys() {
+        for view in keyboardStack.arrangedSubviews {
+            keyboardStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        let header = UIStackView()
+        header.axis = .horizontal
+        let title = UILabel()
+        title.text = HubLanguage.text("Keyboard")
+        title.textColor = .white
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        header.addArrangedSubview(title)
+        let close = UIButton(type: .system)
+        close.setImage(UIImage(systemName: "xmark"), for: .normal)
+        close.tintColor = .white
+        close.addTarget(self, action: #selector(toggleKeyboard), for: .touchUpInside)
+        header.addArrangedSubview(close)
+        keyboardStack.addArrangedSubview(header)
+
+        let characters = ZKeys.page(.text).filter { $0.id != "backspace" && $0.id != "text-enter" && $0.id != "text-space" }
+        var index = 0
+        while index < characters.count {
+            let end = min(index + 10, characters.count)
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.spacing = 4
+            row.distribution = .fillEqually
+            for spec in characters[index..<end] {
+                row.addArrangedSubview(charButton(spec.title, id: spec.id))
+            }
+            keyboardStack.addArrangedSubview(row)
+            index = end
+        }
+        let bottom = UIStackView()
+        bottom.axis = .horizontal
+        bottom.spacing = 4
+        bottom.distribution = .fillEqually
+        for (id, title) in [("backspace", "⌫"), ("text-space", HubLanguage.text("Space")), ("text-enter", "⏎")] {
+            bottom.addArrangedSubview(charButton(title, id: id))
+        }
+        keyboardStack.addArrangedSubview(bottom)
+    }
+
+    private func charButton(_ title: String, id: String) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setTitle(title, for: .normal)
+        button.setTitleColor(.white, for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        button.backgroundColor = ZGlass.rowTint
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        button.layer.cornerRadius = 8
+        button.layer.masksToBounds = true
+        button.accessibilityIdentifier = id
+        button.addTarget(self, action: #selector(charTapped(_:)), for: .touchUpInside)
+        return button
+    }
+
+    @objc private func charTapped(_ sender: UIButton) {
+        guard let id = sender.accessibilityIdentifier, let spec = ZKeys.find(id) else { return }
+        switch spec.input {
+        case .key(let code), .shifted(let code):
+            let shifted: Bool
+            if case .shifted = spec.input { shifted = true } else { shifted = false }
+            if shifted { ome_input_key(16, 1) }
+            ome_input_key(code, 1)
+            ome_input_key(code, 0)
+            if shifted { ome_input_key(16, 0) }
+        case .mouse(let button):
+            let (x, y) = cursorPixels()
+            ome_input_pointer_move(x, y)
+            ome_input_mouse_button(button, 1, x, y)
+            ome_input_mouse_button(button, 0, x, y)
+        case .wheel(let delta):
+            ome_input_mouse_wheel(delta)
+        }
+    }
+
     // MARK: - Lifecycle
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        mouseLayer.frame = bounds
+        layoutBar()
+        layoutExpanded()
+        layoutCursor()
+        if !panel.isHidden {
+            let safe = safeBounds
+            let width = safe.width * ZControlSpec.panelWidthShare
+            panel.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
+        }
+    }
 
     func finish() {
         releaseAllInputs()
@@ -884,18 +1330,22 @@ final class ZControlOverlay: UIView {
         removeFromSuperview()
     }
 
-    /// Called from the host's frame callback, like the old pad's `tick()`: a playing movie hides the controls.
+    /// Called from the host's frame callback: a playing movie hides the controls.
     func tick() {
         let movie = ome_is_modal_movie_playing() != 0
         guard movie != movieVisible else { return }
         movieVisible = movie
         guard !controlsHidden else { return }
         bar.isHidden = movie
+        sideRow.isHidden = movie || !expanded
+        leftColumn.isHidden = movie || !expanded
+        rightColumn.isHidden = movie || !expanded
+        panel.isHidden = true
         keyboard.isHidden = true
         menu.isHidden = true
         mouseLayer.isHidden = movie || !mouseMode
         cursor.isHidden = movie || !mouseMode
-        if !movie { releaseAllInputs() }
+        if movie { releaseAllInputs() }
     }
 
     private var movieVisible = false
