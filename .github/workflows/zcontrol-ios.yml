@@ -27,6 +27,10 @@ jobs:
       - name: Install .NET mobile library workload
         working-directory: ios
         run: dotnet workload install mobile-librarybuilder --skip-manifest-update
+      - name: Control layer metrics test
+        run: |
+          xcrun swiftc ios/App/ZControlMetrics.swift ios/Tests/test_control_metrics.swift -o /tmp/zcontrol-metrics
+          /tmp/zcontrol-metrics
       - name: Build and verify unsigned IPA
         run: |
           bash ios/build-app.sh ipa

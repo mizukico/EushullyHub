@@ -130,6 +130,12 @@ final class ZGuideView: UIView {
 
     private var safeBounds: CGRect { bounds.inset(by: safeAreaInsets) }
 
+    /// The screen itself, in this view's coordinates: the window and the capsule dock to it, not to the safe area.
+    private var physicalBounds: CGRect {
+        guard let window else { return bounds }
+        return window.convert(window.bounds, to: self)
+    }
+
     // MARK: - Window chrome
 
     private func buildWindow() {
@@ -151,44 +157,25 @@ final class ZGuideView: UIView {
 
         titleLabel.text = HubLanguage.text("Guide")
         titleLabel.textColor = .white
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: ZControlSpec.pt(15), weight: .semibold)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(titleLabel)
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 14),
+            titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: ZControlSpec.pt(14)),
             titleLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor)
         ])
 
-        var trailing = header.trailingAnchor
-        // The side panel can go back to the floating window (#W280 item 7): same button, opposite direction.
-        let sideSymbol = form == .side ? "rectangle.portrait.and.arrow.right" : "rectangle.righthalf.inset.filled"
-        let sideAction: Selector = form == .side ? #selector(expandToFloating) : #selector(expandToSide)
-        for (id, symbol, action) in [
-            ("guide-side", sideSymbol, sideAction),
-            ("guide-collapse", "minus", #selector(collapseToCapsule)),
-            ("guide-close", "xmark", #selector(closeGuide))
-        ] as [(String, String, Selector)] {
-            let button = iconButton(symbol, action: action)
-            button.accessibilityIdentifier = id
-            header.addSubview(button)
-            NSLayoutConstraint.activate([
-                button.trailingAnchor.constraint(equalTo: trailing, constant: -8),
-                button.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-                button.widthAnchor.constraint(equalToConstant: 44),
-                button.heightAnchor.constraint(equalToConstant: 44)
-            ])
-            trailing = button.leadingAnchor
-        }
+        configureHeaderButtons()
 
         body.translatesAutoresizingMaskIntoConstraints = false
         body.clipsToBounds = true
         guideWindow.contentView.addSubview(body)
         footer.textColor = UIColor(white: 1, alpha: 0.62)
-        footer.font = .systemFont(ofSize: 11)
+        footer.font = .systemFont(ofSize: ZControlSpec.pt(11))
         footer.translatesAutoresizingMaskIntoConstraints = false
         guideWindow.contentView.addSubview(footer)
         hint.textColor = UIColor(white: 1, alpha: 0.62)
-        hint.font = .systemFont(ofSize: 11)
+        hint.font = .systemFont(ofSize: ZControlSpec.pt(11))
         hint.translatesAutoresizingMaskIntoConstraints = false
         guideWindow.contentView.addSubview(hint)
         hint.text = HubLanguage.text("Double tap to fit · pinch to zoom · outside taps still reach the game")
@@ -198,7 +185,7 @@ final class ZGuideView: UIView {
             body.trailingAnchor.constraint(equalTo: guideWindow.contentView.trailingAnchor),
             body.topAnchor.constraint(equalTo: header.bottomAnchor),
             body.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -2),
-            footer.leadingAnchor.constraint(equalTo: guideWindow.contentView.leadingAnchor, constant: 14),
+            footer.leadingAnchor.constraint(equalTo: guideWindow.contentView.leadingAnchor, constant: ZControlSpec.pt(14)),
             footer.bottomAnchor.constraint(equalTo: guideWindow.contentView.bottomAnchor, constant: -8),
             footer.heightAnchor.constraint(equalToConstant: 16),
             hint.trailingAnchor.constraint(equalTo: guideWindow.contentView.trailingAnchor, constant: -14),
@@ -231,6 +218,31 @@ final class ZGuideView: UIView {
             resizeHandle.bottomAnchor.constraint(equalTo: guideWindow.contentView.bottomAnchor, constant: -26)
         ])
         resizeHandle.addGestureRecognizer(grip)
+    }
+
+    /// Rebuilds the three header buttons for the current form: the first one toggles A <-> B, so it must be re-bound
+    /// every time the form changes (it was bound once in init before, which is why B could not return to A).
+    private func configureHeaderButtons() {
+        for view in header.subviews where view is UIButton { view.removeFromSuperview() }
+        var trailing = header.trailingAnchor
+        let sideSymbol = form == .side ? "rectangle.portrait.and.arrow.right" : "rectangle.righthalf.inset.filled"
+        let sideAction: Selector = form == .side ? #selector(expandToFloating) : #selector(expandToSide)
+        for (id, symbol, action) in [
+            ("guide-side", sideSymbol, sideAction),
+            ("guide-collapse", "minus", #selector(collapseToCapsule)),
+            ("guide-close", "xmark", #selector(closeGuide))
+        ] as [(String, String, Selector)] {
+            let button = iconButton(symbol, action: action)
+            button.accessibilityIdentifier = id
+            header.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.trailingAnchor.constraint(equalTo: trailing, constant: -ZControlSpec.pt(8)),
+                button.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+                button.widthAnchor.constraint(equalToConstant: 44),
+                button.heightAnchor.constraint(equalToConstant: 44)
+            ])
+            trailing = button.leadingAnchor
+        }
     }
 
     private func iconButton(_ symbol: String, action: Selector) -> UIButton {
@@ -266,14 +278,17 @@ final class ZGuideView: UIView {
         isUserInteractionEnabled = true
         form = Form(rawValue: defaults.string(forKey: formKey) ?? "") ?? .floating
         layoutWindow()
+        configureHeaderButtons()
         playHint()
     }
 
     private func layoutWindow() {
         let safe = safeBounds
         if form == .side {
-            let width = min(max(safe.width * 0.40, 420), safe.width * 0.50)
-            guideWindow.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
+            let physical = physicalBounds
+            let width = max(300, min(physical.width * 0.41, physical.width * 0.50))
+            guideWindow.frame = CGRect(x: physical.maxX - width, y: physical.minY,
+                                       width: width, height: physical.height)
             guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
             ZGlass.frame(guideWindow, radius: ZControlSpec.panelRadius)
             guideWindow.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
@@ -286,9 +301,12 @@ final class ZGuideView: UIView {
         if let stored = defaults.string(forKey: frameKey), let frame = parseFrame(stored, safe: safe) {
             guideWindow.frame = frame
         } else {
-            let width = min(ZControlSpec.guideWindowWidth, safe.width - ZControlSpec.pt(40))
-            let height = min(ZControlSpec.guideWindowHeight, safe.height - ZControlSpec.pt(40))
-            guideWindow.frame = CGRect(x: safe.minX + 40, y: safe.minY + 40, width: width, height: height)
+            let physical = physicalBounds
+            let width = min(ZControlSpec.guideWindowWidth, physical.width - ZControlSpec.pt(40))
+            let height = min(ZControlSpec.guideWindowHeight, physical.height - ZControlSpec.pt(40))
+            guideWindow.frame = CGRect(x: physical.minX + ZControlSpec.pt(120),
+                                       y: physical.minY + ZControlSpec.pt(120),
+                                       width: width, height: height)
         }
     }
 
@@ -303,6 +321,7 @@ final class ZGuideView: UIView {
 
     @objc private func expandToFloating() {
         form = .floating
+        configureHeaderButtons()
         defaults.set(form.rawValue, forKey: formKey)
         layoutWindow()
         saveFrame()
@@ -311,6 +330,7 @@ final class ZGuideView: UIView {
 
     @objc private func expandToSide() {
         form = .side
+        configureHeaderButtons()
         defaults.set(form.rawValue, forKey: formKey)
         layoutWindow()
         saveFrame()
@@ -337,10 +357,12 @@ final class ZGuideView: UIView {
         let button = ZGlassButton(symbol: "book.closed.fill", label: HubLanguage.text("Guide"))
         button.hitBand = 44
         button.accessibilityIdentifier = "guide-capsule"
-        // Default on the side the control bar is not on (the overlay hands its docked edge in through `barEdge`).
-        let capsuleX = barEdge == .left ? safeBounds.maxX - ZControlSpec.guideCapsuleWidth - ZControlSpec.pt(16)
-                                        : safeBounds.minX + ZControlSpec.pt(16)
-        button.frame = CGRect(x: capsuleX, y: safeBounds.maxY - ZControlSpec.guideCapsuleHeight - ZControlSpec.pt(238),
+        // Default on the side the control bar is not on (the overlay hands its docked edge in through `barEdge`), at the
+        // prototype's place: (11.2, 215) pt on a 874 x 402 screen.
+        let physical = physicalBounds
+        let capsuleX = barEdge == .left ? physical.maxX - ZControlSpec.guideCapsuleWidth - ZControlSpec.pt(20)
+                                        : physical.minX + ZControlSpec.pt(20)
+        button.frame = CGRect(x: capsuleX, y: physical.minY + ZControlSpec.pt(385),
                               width: ZControlSpec.guideCapsuleWidth, height: ZControlSpec.guideCapsuleHeight)
         button.layer.cornerRadius = ZControlSpec.guideCapsuleRadius
         button.addTarget(self, action: #selector(capsuleTapped), for: .touchUpInside)
@@ -349,7 +371,7 @@ final class ZGuideView: UIView {
         button.addGestureRecognizer(hold)
         let drag = UIPanGestureRecognizer(target: self, action: #selector(capsuleDragged(_:)))
         button.addGestureRecognizer(drag)
-        if let stored = defaults.string(forKey: capsuleKey), let origin = parsePoint(stored, safe: safeBounds) {
+        if let stored = defaults.string(forKey: capsuleKey), let origin = parsePoint(stored, safe: physicalBounds) {
             button.frame.origin = origin
         }
         capsuleOrigin = button.frame.origin
@@ -392,7 +414,7 @@ final class ZGuideView: UIView {
         hideCapsuleMenu()
         guard show, let capsule, let source else { return }
         let menu = ZGlass.make(style: .systemMaterialLight, tint: ZGlass.barTint)
-        menu.layer.cornerRadius = 18
+        menu.layer.cornerRadius = ZControlSpec.pt(18)
         addSubview(menu)
         capsuleMenu = menu
         let stack = UIStackView()
@@ -418,11 +440,16 @@ final class ZGuideView: UIView {
                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))
             config.imagePadding = 10
             config.baseForegroundColor = title == "关闭攻略" ? UIColor(red: 0.65, green: 0.13, blue: 0.13, alpha: 1) : UIColor(white: 0.07, alpha: 1)
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var outgoing = incoming
+                outgoing.font = .systemFont(ofSize: ZControlSpec.pt(15), weight: .medium)
+                return outgoing
+            }
             let button = UIButton(type: .system)
             button.configuration = config
             button.contentHorizontalAlignment = .leading
             button.translatesAutoresizingMaskIntoConstraints = false
-            button.heightAnchor.constraint(equalToConstant: 42).isActive = true
+            button.heightAnchor.constraint(equalToConstant: ZControlSpec.pt(42)).isActive = true
             button.addTarget(self, action: action, for: .touchUpInside)
             stack.addArrangedSubview(button)
         }
@@ -836,10 +863,14 @@ final class ZGuideView: UIView {
             guideWindow.frame.origin = CGPoint(x: dragOrigin.x + translation.x, y: dragOrigin.y + translation.y)
         }
         if recognizer.state == .ended || recognizer.state == .cancelled {
-            let safe = safeBounds
+            // Keep at least 120 pt of the window (its whole header) reachable.
+            let physical = physicalBounds
+            let keep: CGFloat = 120
             guideWindow.frame.origin = CGPoint(
-                x: min(max(safe.minX - guideWindow.frame.width + 80, guideWindow.frame.minX), safe.maxX - 80),
-                y: min(max(safe.minY, guideWindow.frame.minY), max(safe.minY, safe.maxY - 60)))
+                x: min(max(physical.minX - guideWindow.frame.width + keep, guideWindow.frame.minX),
+                       physical.maxX - keep),
+                y: min(max(physical.minY, guideWindow.frame.minY),
+                       max(physical.minY, physical.maxY - ZControlSpec.pt(40))))
             saveFrame()
         }
     }
@@ -871,7 +902,8 @@ final class ZGuideView: UIView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let inWindow = !guideWindow.isHidden && guideWindow.frame.contains(point)
-        let inCapsule = capsule.map { !$0.isHidden && $0.frame.contains(point) } ?? false
+        // The capsule is 32 pt wide but has a 44 pt band: test the band, not the bare frame.
+        let inCapsule = capsule.map { !$0.isHidden && $0.point(inside: convert(point, to: $0), with: event) } ?? false
         let inMenu = capsuleMenu.map { $0.frame.contains(point) } ?? false
         guard inWindow || inCapsule || inMenu else { return nil }
         return super.hitTest(point, with: event)
@@ -960,7 +992,7 @@ final class ZGlassButton: UIButton {
         var config = UIButton.Configuration.plain()
         config.image = UIImage(systemName: symbol,
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = UIColor(white: 0.08, alpha: 1)
         configuration = config
         backgroundColor = ZGlass.barTint
         accessibilityLabel = label
