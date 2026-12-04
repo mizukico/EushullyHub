@@ -117,8 +117,8 @@ struct ZPlacement: Equatable {
         for part in text.split(separator: ";") {
             let halves = part.split(separator: "=", maxSplits: 1)
             guard halves.count == 2 else { continue }
-            let name = halves[0].trimmingCharacters(in: .whitespaces)
-            let value = halves[1].trimmingCharacters(in: .whitespaces)
+            let name = String(halves[0]).trimmingCharacters(in: .whitespaces)
+            let value = String(halves[1]).trimmingCharacters(in: .whitespaces)
             if name == "edge", let parsed = ZEdge(rawValue: value) { edge = parsed }
             if name == "offset", let number = Double(value) { offset = CGFloat(min(1, max(0, number))) }
         }
@@ -234,7 +234,7 @@ final class ZControlOverlay: UIView {
     private var twoFingerAnchor: CGPoint = .zero
     private var wheelAccumulator: CGFloat = 0
 
-    private var hidden = false
+    private var controlsHidden = false
     private var mouseMode = false
     private var restoreSwipe: UISwipeGestureRecognizer?
 
@@ -346,7 +346,7 @@ final class ZControlOverlay: UIView {
     // MARK: - Dragging the bar
 
     @objc private func onBarDrag(_ recognizer: UIPanGestureRecognizer) {
-        guard !hidden else { return }
+        guard !controlsHidden else { return }
         let safe = safeBounds
         switch recognizer.state {
         case .began:
@@ -419,7 +419,7 @@ final class ZControlOverlay: UIView {
     }
 
     @objc private func openMenu() {
-        guard !hidden else { return }
+        guard !controlsHidden else { return }
         releaseAllInputs()
         placeMenu()
         menu.isHidden = false
@@ -433,7 +433,7 @@ final class ZControlOverlay: UIView {
         closeMenu()
         keyboard.isHidden = true
         releaseAllInputs()
-        hidden = true
+        controlsHidden = true
         bar.isHidden = true
         mouseLayer.isHidden = true
         cursor.isHidden = true
@@ -446,8 +446,8 @@ final class ZControlOverlay: UIView {
     }
 
     @objc private func onRestoreSwipe(_ recognizer: UISwipeGestureRecognizer) {
-        guard hidden else { return }
-        hidden = false
+        guard controlsHidden else { return }
+        controlsHidden = false
         if let swipe = restoreSwipe {
             host?.view.removeGestureRecognizer(swipe)
             restoreSwipe = nil
@@ -482,8 +482,8 @@ final class ZControlOverlay: UIView {
     private func applyMouseMode(_ on: Bool) {
         mouseMode = on
         defaults.set(on, forKey: mouseKey)
-        mouseLayer.isHidden = !on || hidden
-        cursor.isHidden = !on || hidden
+        mouseLayer.isHidden = !on || controlsHidden
+        cursor.isHidden = !on || controlsHidden
         layoutCursor()
     }
 
@@ -628,7 +628,7 @@ final class ZControlOverlay: UIView {
         let fit = min(bounds.width / size.width, bounds.height / size.height)
         cursor.center = CGPoint(x: bounds.midX + (cursorPoint.x - 0.5) * size.width * fit,
                                 y: bounds.midY + (cursorPoint.y - 0.5) * size.height * fit)
-        cursor.isHidden = !mouseMode || hidden
+        cursor.isHidden = !mouseMode || controlsHidden
         if !cursor.isHidden { bringSubviewToFront(cursor) }
     }
 
@@ -683,7 +683,7 @@ final class ZControlOverlay: UIView {
     }
 
     @objc private func onOneFingerPan(_ recognizer: UIPanGestureRecognizer) {
-        guard mouseMode, !hidden else { return }
+        guard mouseMode, !controlsHidden else { return }
         let translation = recognizer.translation(in: self)
         recognizer.setTranslation(.zero, in: self)
         let size = canvas()
@@ -698,7 +698,7 @@ final class ZControlOverlay: UIView {
     }
 
     @objc private func onOneFingerTap(_ recognizer: UITapGestureRecognizer) {
-        guard mouseMode, !hidden, !dragArmed else { return }
+        guard mouseMode, !controlsHidden, !dragArmed else { return }
         let (x, y) = cursorPixels()
         ome_input_pointer_move(x, y)
         ome_input_mouse_button(0, 1, x, y)
@@ -706,7 +706,7 @@ final class ZControlOverlay: UIView {
     }
 
     @objc private func onHoldDrag(_ recognizer: UILongPressGestureRecognizer) {
-        guard mouseMode, !hidden else { return }
+        guard mouseMode, !controlsHidden else { return }
         switch recognizer.state {
         case .began:
             dragArmed = true
@@ -735,7 +735,7 @@ final class ZControlOverlay: UIView {
     }
 
     @objc private func onTwoFingerTap(_ recognizer: UITapGestureRecognizer) {
-        guard mouseMode, !hidden, !twoFingerMoved else { return }
+        guard mouseMode, !controlsHidden, !twoFingerMoved else { return }
         let (x, y) = cursorPixels()
         ome_input_pointer_move(x, y)
         ome_input_mouse_button(1, 1, x, y)
@@ -743,7 +743,7 @@ final class ZControlOverlay: UIView {
     }
 
     @objc private func onTwoFingerPan(_ recognizer: UIPanGestureRecognizer) {
-        guard mouseMode, !hidden else { return }
+        guard mouseMode, !controlsHidden else { return }
         switch recognizer.state {
         case .began:
             twoFingerMoved = false
@@ -778,7 +778,7 @@ final class ZControlOverlay: UIView {
         let movie = ome_is_modal_movie_playing() != 0
         guard movie != movieVisible else { return }
         movieVisible = movie
-        guard !hidden else { return }
+        guard !controlsHidden else { return }
         bar.isHidden = movie
         keyboard.isHidden = true
         menu.isHidden = true
