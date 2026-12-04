@@ -204,3 +204,17 @@
 "Floating bar" = "悬浮栏";
 "Side bar" = "侧边栏";
 "Control panel" = "控制面板";
+"Guide" = "攻略";
+"Choose file" = "选择文件";
+"Enter URL" = "输入网址";
+"Only https links are allowed" = "只允许 https 链接";
+"Only https is allowed" = "只允许 https";
+"Open" = "打开";
+"Image could not be opened" = "图片打不开";
+"PDF could not be opened" = "PDF 打不开";
+"Text could not be opened" = "文本打不开";
+"Text encoding was not recognised" = "识别不出文本编码";
+"The page could not be loaded" = "网页加载失败";
+"Scroll to read" = "上下滚动阅读";
+"Double tap for a bigger font" = "双击切换字号";
+"Double tap to fit · pinch to zoom · outside taps still reach the game" = "双击适宽 · 双指缩放 · 点外部照常操作游戏";

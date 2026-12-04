@@ -204,3 +204,17 @@
 "Floating bar" = "Floating bar";
 "Side bar" = "Side bar";
 "Control panel" = "Control panel";
+"Guide" = "Guide";
+"Choose file" = "Choose file";
+"Enter URL" = "Enter URL";
+"Only https links are allowed" = "Only https links are allowed";
+"Only https is allowed" = "Only https is allowed";
+"Open" = "Open";
+"Image could not be opened" = "Image could not be opened";
+"PDF could not be opened" = "PDF could not be opened";
+"Text could not be opened" = "Text could not be opened";
+"Text encoding was not recognised" = "Text encoding was not recognised";
+"The page could not be loaded" = "The page could not be loaded";
+"Scroll to read" = "Scroll to read";
+"Double tap for a bigger font" = "Double tap for a bigger font";
+"Double tap to fit · pinch to zoom · outside taps still reach the game" = "Double tap to fit · pinch to zoom · outside taps still reach the game";

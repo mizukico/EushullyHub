@@ -4,13 +4,16 @@ import UIKit
 // MARK: - The spec (one file: numbers, shapes and labels; the GDScript port mirrors this table)
 
 enum ZControlSpec {
-    // Side bar
-    static let barWidth: CGFloat = 44
-    static let barLengthMin: CGFloat = 180
-    static let barLengthShare: CGFloat = 0.5
-    static let barLengthMax: CGFloat = 320
-    static let roundButton: CGFloat = 64
-    static let roundSpacing: CGFloat = 14
+    // Side bar: a hairline when collapsed (9 x 113, radius 4.5), only wider when open (22 x 113, radius 11).
+    static let barWidth: CGFloat = 9
+    static let barWidthExpanded: CGFloat = 22
+    static let barLength: CGFloat = 113
+    static let barRadius: CGFloat = 4.5
+    static let barRadiusExpanded: CGFloat = 11
+    static let barMargin: CGFloat = 16
+    static let roundButton: CGFloat = 72
+    static let roundRadius: CGFloat = 21
+    static let roundSpacing: CGFloat = 12
     static let expandedGap: CGFloat = 12
 
     // Long-press menu
@@ -23,10 +26,13 @@ enum ZControlSpec {
 
     // Control panel
     static let panelWidthShare: CGFloat = 0.45
+    static let panelWidthMin: CGFloat = 600
+    static let panelWidthMax: CGFloat = 760
     static let panelRadius: CGFloat = 28
     static let panelPadding: CGFloat = 18
     static let gridColumns = 3
-    static let gridButtonHeight: CGFloat = 64
+    static let gridButtonHeight: CGFloat = 70
+    static let gridButtonWidth: CGFloat = 210
     static let gridSpacing: CGFloat = 10
 
     // Behaviour
@@ -300,6 +306,7 @@ final class ZControlOverlay: UIView {
     private let cursor = UIView()
     private var cursorPoint = CGPoint(x: 0.5, y: 0.5)
     private var mouseMode = false
+    private var guide: ZGuideView?
     private var speed = ZCursorSpeed(
         rawValue: UserDefaults.standard.string(forKey: "zcontrol.speed") ?? "") ?? .normal
 
@@ -356,7 +363,6 @@ final class ZControlOverlay: UIView {
             chevron.centerXAnchor.constraint(equalTo: bar.contentView.centerXAnchor),
             chevron.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor)
         ])
-        ZGlass.frame(bar, radius: ZControlSpec.barWidth / 2)
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(onBarTap))
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(onBarHold))
@@ -426,7 +432,7 @@ final class ZControlOverlay: UIView {
             button.widthAnchor.constraint(equalToConstant: ZControlSpec.roundButton),
             button.heightAnchor.constraint(equalToConstant: ZControlSpec.roundButton)
         ])
-        button.layer.cornerRadius = ZControlSpec.roundButton / 2
+        button.layer.cornerRadius = ZControlSpec.roundRadius
         button.layer.cornerCurve = .continuous
         button.layer.masksToBounds = true
         button.layer.borderWidth = 1 / UIScreen.main.scale
@@ -434,47 +440,47 @@ final class ZControlOverlay: UIView {
         return button
     }
 
-    /// Places the bar (side bar: an edge; floating: wherever it was dragged, default bottom-left).
+    /// Places the bar: a hairline on an edge when collapsed, a slightly wider line when the columns are open, and a
+    /// 72 square when floating.
     private func layoutBar() {
         let safe = safeBounds
         if form == .floating {
             let size = ZControlSpec.roundButton
             if floatingOrigin == .zero {
-                floatingOrigin = CGPoint(x: safe.minX + 12, y: safe.maxY - size - 12)
+                floatingOrigin = CGPoint(x: safe.minX + 16, y: safe.maxY - size - 24)
             }
             bar.frame = CGRect(x: floatingOrigin.x, y: floatingOrigin.y, width: size, height: size)
-            ZGlass.frame(bar, radius: size / 2)
+            ZGlass.frame(bar, radius: ZControlSpec.roundRadius)
             chevron.text = "‹"
-            chevron.font = .systemFont(ofSize: 20, weight: .semibold)
             return
         }
 
-        let thickness = ZControlSpec.barWidth
+        let thickness = expanded ? ZControlSpec.barWidthExpanded : ZControlSpec.barWidth
+        let length = ZControlSpec.barLength
         let horizontal = placement.edge == .top || placement.edge == .bottom
-        let length = min(max(ZControlSpec.barLengthMin, safe.height * ZControlSpec.barLengthShare),
-                         min(ZControlSpec.barLengthMax, horizontal ? safe.width : safe.height))
         let width = horizontal ? length : thickness
         let height = horizontal ? thickness : length
-        let along = horizontal ? max(0, safe.width - width) : max(0, safe.height - height)
+        let margin = ZControlSpec.barMargin
+        let along = horizontal ? max(0, safe.width - width - margin * 2) : max(0, safe.height - height)
         var origin: CGPoint
         switch placement.edge {
-        case .left: origin = CGPoint(x: safe.minX, y: safe.minY + along * placement.offset)
-        case .right: origin = CGPoint(x: safe.maxX - width, y: safe.minY + along * placement.offset)
-        case .top: origin = CGPoint(x: safe.minX + along * placement.offset, y: safe.minY)
-        case .bottom: origin = CGPoint(x: safe.minX + along * placement.offset, y: safe.maxY - height)
+        case .left: origin = CGPoint(x: safe.minX + margin, y: safe.minY + along * placement.offset)
+        case .right: origin = CGPoint(x: safe.maxX - margin - width, y: safe.minY + along * placement.offset)
+        case .top: origin = CGPoint(x: safe.minX + margin + along * placement.offset, y: safe.minY + margin)
+        case .bottom: origin = CGPoint(x: safe.minX + margin + along * placement.offset, y: safe.maxY - margin - height)
         }
         // The dialogue box sits along the bottom; the bar never covers the last fifth of the screen.
         let band = safe.maxY - min(ZControlSpec.dialogueBandMax, safe.height * ZControlSpec.dialogueBandShare)
         if origin.y + height > band { origin.y = band - height }
         bar.frame = CGRect(x: origin.x, y: origin.y, width: width, height: height)
-        ZGlass.frame(bar, radius: thickness / 2)
-        chevron.text = horizontal ? "⌄" : "›"
-        chevron.font = .systemFont(ofSize: 22, weight: .semibold)
+        ZGlass.frame(bar, radius: expanded ? ZControlSpec.barRadiusExpanded : ZControlSpec.barRadius)
+        chevron.text = ""
     }
 
     private func layoutExpanded() {
         guard expanded else {
             for stack in [sideRow, leftColumn, rightColumn] { stack.isHidden = true }
+            layoutBar()
             return
         }
         let safe = safeBounds
@@ -490,7 +496,7 @@ final class ZControlOverlay: UIView {
             return
         }
 
-        // Side bar: one column on each side of the strip, both vertically centred on it.
+        // Side bar: one column on each side of the hairline, both vertically centred on it.
         sideRow.isHidden = true
         leftColumn.layoutIfNeeded()
         rightColumn.layoutIfNeeded()
@@ -511,6 +517,7 @@ final class ZControlOverlay: UIView {
     @objc private func onBarTap() {
         guard !controlsHidden else { return }
         expanded.toggle()
+        layoutBar()
         layoutExpanded()
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text(
             expanded ? "Controls expanded" : "Controls collapsed"))
@@ -781,7 +788,8 @@ final class ZControlOverlay: UIView {
             ("modifier", "ladybug.fill", HubLanguage.text("Modifier")),
             ("title", "arrow.uturn.backward", HubLanguage.text("Return to title")),
             ("mouse", "computermouse.fill", HubLanguage.text("Mouse mode")),
-            ("speed", "gauge.with.dots.needle.50percent", HubLanguage.text("Cursor speed"))
+            ("speed", "gauge.with.dots.needle.50percent", HubLanguage.text("Cursor speed")),
+            ("guide", "book.closed", HubLanguage.text("Guide"))
         ]))
     }
 
@@ -880,7 +888,8 @@ final class ZControlOverlay: UIView {
         expanded = false
         layoutExpanded()
         let safe = safeBounds
-        let width = safe.width * ZControlSpec.panelWidthShare
+        let width = min(max(safe.width * ZControlSpec.panelWidthShare, ZControlSpec.panelWidthMin),
+                        min(ZControlSpec.panelWidthMax, safe.width - 20))
         panel.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
         panel.isHidden = false
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Control panel"))
@@ -911,6 +920,7 @@ final class ZControlOverlay: UIView {
         case "title": ome_request_return_to_title()
         case "mouse": toggleMouseMode()
         case "speed": cycleSpeed()
+        case "guide": openGuide()
         default:
             if let id = sender.accessibilityIdentifier, id.hasPrefix("f"), let number = Int(id.dropFirst()),
                (1...12).contains(number) {
@@ -994,6 +1004,20 @@ final class ZControlOverlay: UIView {
             eushully_ios_exit_game()
         })
         host.present(alert, animated: true)
+    }
+
+
+    // MARK: - The guide (#W270)
+
+    /// Opens the guide's source chooser; the window, its capsule and the reading positions are `ZGuideView`'s.
+    private func openGuide() {
+        closeMenu()
+        guard let host else { return }
+        if guide == nil { guide = ZGuideView(host: host, gameID: game.id) }
+        guard let guide else { return }
+        if guide.superview == nil { addSubview(guide) }
+        guide.frame = bounds
+        guide.presentSourcePicker()
     }
 
     // MARK: - Hiding
@@ -1310,6 +1334,22 @@ final class ZControlOverlay: UIView {
 
     // MARK: - Lifecycle
 
+
+    /// Only the chrome takes touches: outside the bar, the columns, the menu, the panel, the keyboard, the guide and (in
+    /// mouse mode) the mouse layer, the touch goes to the game, exactly like the guide window's own rect rule.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !controlsHidden else { return nil }
+        let chrome: [UIView] = [panel, menu, keyboard, bar, sideRow, leftColumn, rightColumn]
+        if mouseMode, mouseLayer.frame.contains(point) { return super.hitTest(point, with: event) }
+        for view in chrome where !view.isHidden && view.frame.contains(point) {
+            return super.hitTest(point, with: event)
+        }
+        // The guide answers for itself: it returns nil outside its own window (or capsule), and that is what lets the
+        // touch fall through to the game instead of stopping on this transparent layer.
+        if let guide, let hit = guide.hitTest(point, with: event) { return hit }
+        return nil
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         mouseLayer.frame = bounds
@@ -1318,7 +1358,8 @@ final class ZControlOverlay: UIView {
         layoutCursor()
         if !panel.isHidden {
             let safe = safeBounds
-            let width = safe.width * ZControlSpec.panelWidthShare
+            let width = min(max(safe.width * ZControlSpec.panelWidthShare, ZControlSpec.panelWidthMin),
+                            min(ZControlSpec.panelWidthMax, safe.width - 20))
             panel.frame = CGRect(x: safe.maxX - width, y: safe.minY, width: width, height: safe.height)
         }
     }

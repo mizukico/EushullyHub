@@ -204,3 +204,17 @@
 "Floating bar" = "フローティングバー";
 "Side bar" = "サイドバー";
 "Control panel" = "コントロールパネル";
+"Guide" = "攻略";
+"Choose file" = "ファイルを選ぶ";
+"Enter URL" = "URL を入力";
+"Only https links are allowed" = "https のリンクのみ対応";
+"Only https is allowed" = "https のみ対応";
+"Open" = "開く";
+"Image could not be opened" = "画像を開けません";
+"PDF could not be opened" = "PDF を開けません";
+"Text could not be opened" = "テキストを開けません";
+"Text encoding was not recognised" = "文字コードを判別できません";
+"The page could not be loaded" = "ページを読み込めません";
+"Scroll to read" = "スクロールで閲覧";
+"Double tap for a bigger font" = "ダブルタップで文字サイズ";
+"Double tap to fit · pinch to zoom · outside taps still reach the game" = "ダブルタップで幅に合わせる · ピンチで拡大 · 外側のタップはゲームへ";
