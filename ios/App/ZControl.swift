@@ -96,7 +96,7 @@ enum ZControlSpec {
         ("exit", "power", "Exit game"),
         ("fast-forward", "backward.end.fill", "Keep fast-forward"),
         ("right-click", "computermouse", "Right click"),
-        ("keyboard", "keyboard", "Keyboard"),
+        ("session", "square.grid.2x2", "Open session log"),
         ("settings", "gearshape", "Game settings"),
         ("modifier", "pencil", "Modifier")
     ]
@@ -686,11 +686,8 @@ final class ZControlOverlay: UIView {
             guard let first = frames.first, let last = frames.last else { return }
             let row = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
                              width: last.maxX - first.minX, height: first.height)
+            // By frame: the stack places the seven buttons itself (one formula, one place).
             sideRow.frame = row
-            for (index, button) in sideRow.arrangedSubviews.enumerated() where frames.indices.contains(index) {
-                button.frame = CGRect(x: CGFloat(index) * (first.width + ZControlSpec.metrics.floatingSpacing),
-                                      y: 0, width: first.width, height: first.height)
-            }
             return
         }
 
@@ -784,7 +781,6 @@ final class ZControlOverlay: UIView {
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()
         case "modifier": presentModifier()
-        case "keyboard": toggleKeyboard()
         case "settings": presentGamepadSettings()
         default: break
         }
@@ -1157,7 +1153,6 @@ final class ZControlOverlay: UIView {
             holdKey(sender.accessibilityIdentifier ?? "")
         case "screenshot": runtime?.screenshot()
         case "modifier": presentModifier()
-        case "keyboard": toggleKeyboard()
         case "settings": presentGamepadSettings()
         case "title": ome_request_return_to_title()
         case "mouse": toggleMouseMode()
