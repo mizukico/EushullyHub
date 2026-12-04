@@ -152,6 +152,19 @@ struct ZControlMetrics {
     var floatingLeading: CGFloat { pt(20) }           // 11.2
     var floatingBottomInset: CGFloat { pt(23) }       // 12.8
 
+    // Collapsed: a thin capsule with no glyph at all. 6.0 x 64.0 docked, 7.0 x 74.0 floating (#W358). The 74 is the
+    // floating value and possibly just the pressed (grown) state — to be checked against the next recording.
+    var collapsedSideWidth: CGFloat { measured(6.0) }
+    var collapsedSideLength: CGFloat { measured(64.0) }
+    var collapsedFloatingWidth: CGFloat { measured(7.0) }
+    var collapsedFloatingLength: CGFloat { measured(74.0) }
+
+    // Long press: the capsule grows to 1.16x over 1.06 s, then slides 56 pt aside in ~250 ms to clear the menu.
+    static let longPressDuration: TimeInterval = 1.06
+    static let longPressScale: CGFloat = 1.16
+    var longPressSlide: CGFloat { measured(56.0) }
+    static let longPressSlideDuration: TimeInterval = 0.25
+
     // The expanded form, measured from ZScripter: 52 pt squircles (radius 22.7 = 0.44 of the side), 60.3 pt pitch
     // (52 + 8.3 gap), the whole cluster 78 pt in from the right edge, and a 22.0 x 111.3 handle beside it.
     var expandButton: CGFloat { measured(52.0) }
@@ -164,23 +177,32 @@ struct ZControlMetrics {
     var handleRadius: CGFloat { handleWidth / 2 }
 
     /// The seven frames, top to bottom, in one vertical column inset from the right edge: the function the layout uses.
-    func floatingColumnFrames(screenWidth: CGFloat, screenHeight: CGFloat) -> [CGRect] {
+    /// The expanded cluster as measured: the button column, and the 22 x 111.3 handle 11.7 pt to its right with its own
+    /// right edge 76.7 pt in from the screen edge. Both are vertically centred on each other.
+    func expandedCluster(screenWidth: CGFloat, screenHeight: CGFloat) -> (buttons: [CGRect], handle: CGRect) {
         let size = expandButton
         let pitch = expandPitch
         let total = pitch * 6 + size
         let top = max(0, (screenHeight - total) / 2)
-        let x = screenWidth - expandClusterRightInset - size
-        return (0..<7).map { index in
-            CGRect(x: x, y: top + CGFloat(index) * pitch, width: size, height: size)
+        let handleX = screenWidth - measured(76.7) - handleWidth
+        let buttonsX = handleX - measured(11.7) - size
+        let buttons = (0..<7).map { index in
+            CGRect(x: buttonsX, y: top + CGFloat(index) * pitch, width: size, height: size)
         }
+        let handle = CGRect(x: handleX, y: max(0, (screenHeight - handleHeight) / 2),
+                            width: handleWidth, height: handleHeight)
+        return (buttons, handle)
     }
 
-    /// The handle that stands in for the floating icon once the column is open: a thin vertical capsule with a chevron.
-    func floatingHandleFrame(screenWidth: CGFloat, screenHeight: CGFloat, clusterRight: CGFloat) -> CGRect {
-        CGRect(x: clusterRight + expandGap,
-               y: max(0, (screenHeight - handleHeight) / 2),
-               width: handleWidth,
-               height: handleHeight)
+    /// The same cluster mirrored for a bar docked on the left edge.
+    func expandedCluster(screenWidth: CGFloat, screenHeight: CGFloat, mirrored: Bool)
+        -> (buttons: [CGRect], handle: CGRect) {
+        let cluster = expandedCluster(screenWidth: screenWidth, screenHeight: screenHeight)
+        guard mirrored else { return cluster }
+        func mirror(_ rect: CGRect) -> CGRect {
+            CGRect(x: screenWidth - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
+        }
+        return (cluster.buttons.map(mirror), mirror(cluster.handle))
     }
 
     /// The guide's side panel: 41% of the screen, flush to the physical right edge.

@@ -20,8 +20,6 @@ enum ZControlSpec {
     /// Measured from ZScripter: 52.0 pt squares with a 22.7 pt radius (a 0.44 squircle), not circles.
     static var roundButton: CGFloat { metrics.expandButton }
     static var roundRadius: CGFloat { metrics.expandRadius }
-    /// The collapsed floating icon keeps its own size (the handle replaces it once the column opens).
-    static var floatingIconSize: CGFloat { metrics.pt(72) }
     static var roundSpacing: CGFloat { metrics.roundSpacing }
     static var expandedGap: CGFloat { metrics.expandedGap }
 
@@ -75,7 +73,8 @@ enum ZControlSpec {
     static var sectionTitleSize: CGFloat { metrics.sectionTitleSize }
 
     // Behaviour
-    static let longPressDelay: TimeInterval = 0.5
+    /// 1.06 s, measured from the recording (#W358 6).
+    static let longPressDelay: TimeInterval = ZControlMetrics.longPressDuration
     static let holdDragDelay: TimeInterval = 0.35
     static let scrollNotchPixels: CGFloat = 26
     static let dialogueBandShare: CGFloat = 0.22
@@ -89,19 +88,6 @@ enum ZControlSpec {
     static var guideCapsuleHeight: CGFloat { metrics.capsuleHeight }
     static var guideCapsuleRadius: CGFloat { metrics.capsuleRadius }
     static var guideHeaderHeight: CGFloat { metrics.guideHeader }
-
-    /// SF Symbols for the two columns beside the bar, top to bottom. "BUG report" is our modifier.
-    static let sideRight: [(id: String, symbol: String, title: String)] = [
-        ("exit", "power", "Exit game"),
-        ("session", "square.grid.2x2", "Open session log"),
-        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
-        ("right-click", "computermouse", "Right click")
-    ]
-    static let sideLeft: [(id: String, symbol: String, title: String)] = [
-        ("control-menu", "slider.horizontal.3", "Control menu"),
-        ("game-settings", "gearshape", "Game settings"),
-        ("modifier", "ladybug.fill", "Modifier")
-    ]
 
     /// The long-press menu of the side bar, and its floating-bar variant.
     static let sideMenu: [(id: String, symbol: String, title: String)] = [
@@ -693,7 +679,7 @@ final class ZControlOverlay: UIView {
     /// A blank button is a bug, not a theme: assert every symbol of every row resolves on this OS.
     private func assertRowSymbols() {
         #if DEBUG
-        for spec in ZControlSpec.sideRight + ZControlSpec.sideLeft + ZControlSpec.floatingRow + ZControlSpec.sideMenu
+        for spec in ZControlSpec.floatingRow + ZControlSpec.sideMenu
             + ZControlSpec.floatingMenu {
             assert(ZControlSpec.symbolImage(spec.symbol) != nil, "missing SF Symbol: \(spec.symbol)")
         }
@@ -709,15 +695,9 @@ final class ZControlOverlay: UIView {
             }
         }
         sideButtons = []
-        if form == .sideBar {
-            // Two columns beside the strip: right = exit/session/fast-forward/right click, left = control/settings/modifier.
-            addColumn(ZControlSpec.sideRight, to: rightColumn)
-            addColumn(ZControlSpec.sideLeft, to: leftColumn)
-        } else {
-            // The floating icon opens one row of seven: collapse, exit, fast-forward, right click, keyboard,
-            // settings, modifier (#W316).
-            addColumn(ZControlSpec.floatingRow, to: sideRow)
-        }
+        // Both forms open the same vertical column of seven (#W358): collapse, exit, fast-forward, right click,
+        // session log, settings, modifier.
+        addColumn(ZControlSpec.floatingRow, to: sideRow)
     }
 
     private func addColumn(_ specs: [(id: String, symbol: String, title: String)], to stack: UIStackView) {
@@ -777,28 +757,39 @@ final class ZControlOverlay: UIView {
         if form == .floating {
             let metrics = ZControlSpec.metrics
             if expanded {
-                // Expanded, the icon becomes the thin vertical capsule handle the column hangs off (#W355 3).
-                let cluster = metrics.floatingColumnFrames(screenWidth: physical.width,
-                                                           screenHeight: physical.height)
-                let handle = metrics.floatingHandleFrame(screenWidth: physical.width,
-                                                         screenHeight: physical.height,
-                                                         clusterRight: cluster.last?.maxX ?? physical.midX)
-                bar.frame = handle
+                // Expanded: the thick handle at the far right of the column (#W358 4).
+                let cluster = metrics.expandedCluster(screenWidth: physical.width,
+                                                      screenHeight: physical.height)
+                bar.frame = cluster.handle
                 ZGlass.frame(bar, radius: metrics.handleRadius)
-                barHit.frame = handle
+                barHit.frame = cluster.handle
                 chevron.text = "›"
                 return
             }
-            let size = ZControlSpec.floatingIconSize
+            // Collapsed: a thin capsule, no glyph at all (7.0 x 74.0 while floating).
+            let size = CGSize(width: metrics.collapsedFloatingWidth,
+                              height: metrics.collapsedFloatingLength)
             if floatingOrigin == .zero {
                 floatingOrigin = CGPoint(x: physical.minX + metrics.floatingLeading,
-                                         y: physical.maxY - metrics.floatingBottomInset - size)
+                                         y: physical.maxY - metrics.floatingBottomInset - size.height)
             }
-            bar.frame = CGRect(x: floatingOrigin.x, y: floatingOrigin.y, width: size, height: size)
-            ZGlass.frame(bar, radius: ZControlSpec.roundRadius)
-            let grow = max(0, (ZControlMetrics.minimumHit - size) / 2)
-            barHit.frame = bar.frame.insetBy(dx: -grow, dy: -grow)
-            chevron.text = "‹"
+            bar.frame = CGRect(origin: floatingOrigin, size: size)
+            ZGlass.frame(bar, radius: size.width / 2)
+            let grow = max(0, (ZControlMetrics.minimumHit - size.width) / 2)
+            barHit.frame = bar.frame.insetBy(dx: -grow, dy: 0)
+            chevron.text = ""
+            return
+        }
+
+        if expanded {
+            // Docked expanded: the same thick handle, mirrored when the bar sits on the left edge.
+            let cluster = ZControlSpec.metrics.expandedCluster(screenWidth: physical.width,
+                                                               screenHeight: physical.height,
+                                                               mirrored: placement.edge == .left)
+            bar.frame = cluster.handle
+            ZGlass.frame(bar, radius: ZControlSpec.metrics.handleRadius)
+            barHit.frame = cluster.handle
+            chevron.text = "›"
             return
         }
 
@@ -824,10 +815,10 @@ final class ZControlOverlay: UIView {
         let physical = physicalBounds
         let metrics = ZControlSpec.metrics
         let horizontal = placement.edge == .top || placement.edge == .bottom
-        let thickness = horizontal
-            ? metrics.barHorizontalThickness
-            : (expanded ? ZControlSpec.barWidthExpanded : metrics.barThicknessMeasured)
-        let length = horizontal ? metrics.barHorizontalLength : metrics.barLengthMeasured
+        // Collapsed is a thin capsule with no glyph: 6.0 x 64.0 (#W358). The expanded form is the handle, placed
+        // separately in layoutBar.
+        let thickness = metrics.collapsedSideWidth
+        let length = metrics.collapsedSideLength
         let width = horizontal ? length : thickness
         let height = horizontal ? thickness : length
         let margin = metrics.barEdgeInset
@@ -843,9 +834,7 @@ final class ZControlOverlay: UIView {
         let dialogueTop = physical.maxY - min(ZControlSpec.dialogueBandMax,
                                               physical.height * ZControlSpec.dialogueBandShare)
         if origin.y + height > dialogueTop { origin.y = dialogueTop - height }
-        let radius = horizontal
-            ? ZControlSpec.barRadius
-            : (expanded ? ZControlSpec.barRadiusExpanded : metrics.barRadiusMeasured)
+        let radius = thickness / 2
         return BarGeometry(frame: CGRect(x: origin.x, y: origin.y, width: width, height: height),
                            radius: radius,
                            horizontal: horizontal)
@@ -888,61 +877,22 @@ final class ZControlOverlay: UIView {
             layoutBar()
             return
         }
+        // One vertical column of seven for both forms; the handle beside it is placed by layoutBar (#W358 4).
         let physical = physicalBounds
-        for stack in [sideRow, leftColumn, rightColumn] { stack.isHidden = false }
-        sideRow.isHidden = true
-        leftColumn.layoutIfNeeded()
-        rightColumn.layoutIfNeeded()
-        let leftSize = leftColumn.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        let rightSize = rightColumn.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        let gap = ZControlSpec.expandedGap
-
-        if form == .floating {
-            // One vertical column of seven, inset from the right edge, from the formula the metrics test asserts.
-            leftColumn.isHidden = true
-            rightColumn.isHidden = true
-            sideRow.isHidden = false
-            sideRow.axis = .vertical
-            sideRow.spacing = ZControlSpec.metrics.expandGap
-            sideRow.layoutIfNeeded()
-            let frames = ZControlSpec.metrics.floatingColumnFrames(screenWidth: physical.width,
-                                                                   screenHeight: physical.height)
-            guard let first = frames.first, let last = frames.last else { return }
-            let column = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                                width: first.width, height: last.maxY - first.minY)
-            sideRow.frame = column
-            return
+        leftColumn.isHidden = true
+        rightColumn.isHidden = true
+        sideRow.isHidden = false
+        sideRow.axis = .vertical
+        sideRow.spacing = ZControlSpec.metrics.expandGap
+        sideRow.layoutIfNeeded()
+        let mirrored = form == .sideBar && placement.edge == .left
+        let cluster = ZControlSpec.metrics.expandedCluster(screenWidth: physical.width,
+                                                           screenHeight: physical.height,
+                                                           mirrored: mirrored)
+        if let first = cluster.buttons.first, let last = cluster.buttons.last {
+            sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                                   width: first.width, height: last.maxY - first.minY)
         }
-
-        // Docked: both columns on the inside of the screen, side by side, centred on the bar.
-        let blockWidth = leftSize.width + gap + rightSize.width
-        let blockHeight = max(leftSize.height, rightSize.height)
-        var origin: CGPoint
-        switch sideForDockedEdge() {
-        case .left: origin = CGPoint(x: bar.frame.minX - gap - blockWidth, y: bar.frame.midY - blockHeight / 2)
-        case .right: origin = CGPoint(x: bar.frame.maxX + gap, y: bar.frame.midY - blockHeight / 2)
-        case .down: origin = CGPoint(x: bar.frame.midX - blockWidth / 2, y: bar.frame.maxY + gap)
-        case .up: origin = CGPoint(x: bar.frame.midX - blockWidth / 2, y: bar.frame.minY - gap - blockHeight)
-        }
-        origin.x = min(max(physical.minX + 2, origin.x), max(physical.minX + 2, physical.maxX - blockWidth - 2))
-        origin.y = min(max(physical.minY + 2, origin.y), max(physical.minY + 2, physical.maxY - blockHeight - 2))
-        // Right column (exit/session/fast-forward/right click) sits nearest the bar, the control column beyond it.
-        // Exit/session/fast-forward/right-click sits next to the bar; control/settings/modifier beyond it. The column
-        // positions come from the same helper the unit test asserts.
-        let dockedSide: String
-        switch sideForDockedEdge() {
-        case .left: dockedSide = "left"
-        case .right: dockedSide = "right"
-        case .down: dockedSide = "down"
-        case .up: dockedSide = "up"
-        }
-        let columns = ZControlSpec.metrics.columnX(side: dockedSide, blockX: origin.x,
-                                                   blockWidth: leftSize.width + gap + rightSize.width,
-                                                   columnWidth: leftSize.width, gap: gap)
-        leftColumn.frame = CGRect(x: columns.control, y: origin.y,
-                                  width: leftSize.width, height: leftSize.height)
-        rightColumn.frame = CGRect(x: columns.exit, y: origin.y,
-                                   width: rightSize.width, height: rightSize.height)
     }
 
     // MARK: - Tap, hold, drag
@@ -951,17 +901,43 @@ final class ZControlOverlay: UIView {
         controlsHidden = false
         barHit.isHidden = false
         expanded.toggle()
+        // One frame, no animation: the recording shows the swap finishing between two frames (#W358 5).
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         layoutBar()
         layoutExpanded()
+        CATransaction.commit()
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text(
             expanded ? "Controls expanded" : "Controls collapsed"))
     }
 
     @objc private func onBarHold(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began, !controlsHidden else { return }
+        // The capsule finished growing; now it steps aside so the menu has room.
+        let slide = ZControlSpec.metrics.longPressSlide
+        let direction: CGFloat = placement.edge == .left ? slide : -slide
+        UIView.animate(withDuration: ZControlMetrics.longPressSlideDuration, delay: 0,
+                       options: [.curveEaseOut, .beginFromCurrentState]) {
+            self.bar.transform = CGAffineTransform(translationX: direction, y: 0)
+        }
         expanded = false
         layoutExpanded()
         openMenu()
+    }
+
+    /// The capsule grows to 1.16x while it is held, reaching full size exactly at the long-press threshold.
+    private func beginCapsuleGrowth() {
+        UIView.animate(withDuration: ZControlMetrics.longPressDuration - 0.02, delay: 0,
+                       options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            self.bar.transform = CGAffineTransform(scaleX: ZControlMetrics.longPressScale,
+                                                   y: ZControlMetrics.longPressScale)
+        }
+    }
+
+    private func endCapsuleGrowth() {
+        UIView.animate(withDuration: 0.1, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+            self.bar.transform = .identity
+        }
     }
 
     @objc private func onBarDrag(_ recognizer: UIPanGestureRecognizer) {
@@ -970,6 +946,7 @@ final class ZControlOverlay: UIView {
         case .began:
             dragOrigin = bar.frame.origin
             dragMoved = false
+            beginCapsuleGrowth()
         case .changed:
             // No dead zone: the bar follows the finger from the first pixel.
             dragMoved = true
@@ -988,6 +965,7 @@ final class ZControlOverlay: UIView {
             if form == .floating { floatingOrigin = target.origin }
             layoutExpanded()
         case .ended, .cancelled, .failed:
+            endCapsuleGrowth()
             // A press that never travelled is a tap, and the tap recogniser handles it.
             guard dragMoved else { break }
             if form == .floating {

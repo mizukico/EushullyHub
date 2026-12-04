@@ -86,27 +86,38 @@ check("capsule y", capsuleRight.y, 215.0, tolerance: 0.3)
 let capsuleLeft = phone.capsuleOrigin(barOnLeft: true, screenWidth: 874, screenHeight: 402)
 check("capsule x (bar on the left)", capsuleLeft.x, 874 - 32.4 - 11.2, tolerance: 0.3)
 
-// The expanded form is one vertical column of seven (#W355): 52 pt squircles, 60.3 pitch, the cluster 78 pt in from
-// the right edge, with the 22.0 x 111.3 handle beside it.
-let column = phone.floatingColumnFrames(screenWidth: 874, screenHeight: 402)
-check("column count", column.count == 7)
-if let first = column.first, let last = column.last {
+// Collapsed is a thin capsule with no glyph (#W358): 6.0 x 64.0 docked, 7.0 x 74.0 floating.
+check("collapsed docked width", phone.collapsedSideWidth, 6.0, tolerance: 0.1)
+check("collapsed docked length", phone.collapsedSideLength, 64.0, tolerance: 0.2)
+check("collapsed floating width", phone.collapsedFloatingWidth, 7.0, tolerance: 0.1)
+check("collapsed floating length", phone.collapsedFloatingLength, 74.0, tolerance: 0.2)
+check("collapsed capsule is a pill", phone.collapsedSideWidth < phone.collapsedSideLength)
+
+// Expanded: seven 52 pt squircles, 60.3 pitch, with the 22 x 111.3 handle 11.7 pt to their right and its own right
+// edge 76.7 pt in from the screen edge. Both are vertically centred on each other.
+let cluster = phone.expandedCluster(screenWidth: 874, screenHeight: 402)
+check("cluster has seven buttons", cluster.buttons.count == 7)
+if let first = cluster.buttons.first, let last = cluster.buttons.last {
     check("button is 52 pt wide", first.width, 52.0, tolerance: 0.2)
     check("button is 52 pt tall", first.height, 52.0, tolerance: 0.2)
     check("squircle radius", phone.expandRadius, 22.7, tolerance: 0.2)
-    check("pitch", column[1].minY - column[0].minY, 60.3, tolerance: 0.2)
-    check("cluster right edge is 78 pt in", 874 - last.maxX, 78.0, tolerance: 0.3)
-    check("column is one x", column.allSatisfy { abs($0.minX - first.minX) < 0.01 })
-    check("buttons do not overlap", zip(column, column.dropFirst()).allSatisfy { $0.maxY <= $1.minY + 0.01 })
-    check("touch target still at least 44", first.width >= 44)
-
-    let handle = phone.floatingHandleFrame(screenWidth: 874, screenHeight: 402, clusterRight: last.maxX)
-    check("handle width", handle.width, 22.0, tolerance: 0.2)
-    check("handle height", handle.height, 111.3, tolerance: 0.3)
-    check("handle sits beside the column", handle.minX >= last.maxX)
-    check("handle is inside the screen", handle.maxX <= 874)
-    check("handle touch band is 44 wide", max(handle.width, 44), 44)
+    check("pitch", cluster.buttons[1].minY - first.minY, 60.3, tolerance: 0.2)
+    check("buttons share one x", cluster.buttons.allSatisfy { abs($0.minX - first.minX) < 0.01 })
+    check("buttons do not overlap", zip(cluster.buttons, cluster.buttons.dropFirst()).allSatisfy { $0.maxY <= $1.minY + 0.01 })
+    check("touch target at least 44", first.width >= 44)
+    check("handle is to the right of the buttons", cluster.handle.minX > last.maxX)
+    check("gap between button and handle", cluster.handle.minX - last.maxX, 11.7, tolerance: 0.3)
+    check("handle width", cluster.handle.width, 22.0, tolerance: 0.2)
+    check("handle height", cluster.handle.height, 111.3, tolerance: 0.3)
+    check("handle right inset", 874 - cluster.handle.maxX, 76.7, tolerance: 0.3)
+    check("handle and column share a centre", abs(cluster.handle.midY - (first.midY + last.midY) / 2), 0.2,
+          tolerance: 0.6)
 }
+
+// Long press: 1.06 s, 1.16x growth, 56 pt slide.
+check("long press threshold", ZControlMetrics.longPressDuration, 1.06, tolerance: 0.001)
+check("long press growth", ZControlMetrics.longPressScale, 1.16, tolerance: 0.001)
+check("long press slide", phone.longPressSlide, 56.0, tolerance: 0.3)
 
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
