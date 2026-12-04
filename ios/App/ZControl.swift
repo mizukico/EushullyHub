@@ -431,8 +431,10 @@ enum ZGlass {
                let instance = (glassClass as AnyObject).perform(NSSelectorFromString("alloc"))?
                    .takeUnretainedValue() as AnyObject?,
                let effect = instance.perform(initialiser, with: 0)?.takeUnretainedValue() as? UIVisualEffect {
+                NSLog("[ZControl] glass=UIGlassEffect")
                 return effect
             }
+            NSLog("[ZControl] glass=UIBlurEffect (UIGlassEffect unavailable)")
         }
         return UIBlurEffect(style: style)
     }
@@ -452,7 +454,7 @@ enum ZGlass {
     /// Design values: the bar is white glass at 55%, every dark surface is #0C0F16 at 72% (CONTROL-LAYER-SPEC.md).
     static let barTint = UIColor(white: 1, alpha: ZControlMetrics.barIdleOpacity)
     /// The guide capsule and its menu are small and dark-on-dark: they keep the denser glass.
-    static let capsuleTint = UIColor(white: 1, alpha: 0.55)
+    static let capsuleTint = UIColor(white: 1, alpha: ZControlMetrics.capsuleOpacity)
     static let panelTint = UIColor(red: 12.0 / 255, green: 15.0 / 255, blue: 22.0 / 255, alpha: 0.72)
     static let rowTint = UIColor(white: 0.55, alpha: 0.22)
     static let border = UIColor(white: 1.0, alpha: 0.28)
@@ -958,6 +960,8 @@ final class ZControlOverlay: UIView {
                                options: [.beginFromCurrentState, .allowUserInteraction]) {
                     self.bar.frame = target
                     self.barHit.frame = target
+                } completion: { _ in
+                    self.assertBarMatchesGeometry()
                 }
             }
             layoutExpanded()
@@ -1151,6 +1155,11 @@ final class ZControlOverlay: UIView {
 
         buildPanelContent()
         addSubview(panel)
+        let metrics = ZControlSpec.metrics
+        NSLog("[ZControl] panel keyboard %.1fx%.1f dpad %.1fx%.1f gap %.1f action %.1fx%.1f",
+              metrics.keyboardRowWidth, metrics.keyboardRowHeight,
+              metrics.dpadButtonWidth, metrics.dpadButtonHeight, metrics.dpadGap,
+              metrics.actionButtonWidth, metrics.actionButtonHeight)
     }
 
     private func buildPanelContent() {

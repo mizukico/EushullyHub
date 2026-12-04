@@ -55,6 +55,8 @@ struct ZControlMetrics {
 
     /// Idle opacity of the bar, measured at 0.17-0.20 (adjustable 20%-100%).
     static let barIdleOpacity: CGFloat = 0.20
+    /// The guide capsule and its menu keep the denser glass: they must never inherit the bar's 0.20.
+    static let capsuleOpacity: CGFloat = 0.55
     /// Pressed scale, measured at 0.923 and reached within one frame; no brightness change.
     static let pressedScale: CGFloat = 0.923
     static let pressDuration: TimeInterval = 0.03

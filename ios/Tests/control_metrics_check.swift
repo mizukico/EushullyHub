@@ -110,5 +110,21 @@ check("bar top after two rotations", rotated.barTop(offset: 0.5, screenHeight: 4
 // The default offset puts the bar at the prototype's 169 pt top edge on 874 x 402 (same formula as layoutBar).
 check("default bar top", phone.barTop(offset: 0.5, screenHeight: 402), 169.4, tolerance: 0.2)
 
+// The review's four points, as far as they are arithmetic: the bar geometry is one value, the two opacities stay
+// apart, and the measured press/fade timings are what the code applies.
+check("bar idle opacity", ZControlMetrics.barIdleOpacity, 0.20, tolerance: 0.001)
+check("capsule opacity is denser", ZControlMetrics.capsuleOpacity, 0.55, tolerance: 0.001)
+check("opacities are separate", ZControlMetrics.capsuleOpacity > ZControlMetrics.barIdleOpacity)
+check("pressed scale", ZControlMetrics.pressedScale, 0.923, tolerance: 0.001)
+check("press duration is one frame", ZControlMetrics.pressDuration <= 0.05)
+check("panel fade", ZControlMetrics.panelFadeDuration, 0.06, tolerance: 0.001)
+check("bar is 6.0 pt wide", phone.barThicknessMeasured, 6.0, tolerance: 0.1)
+check("bar is 63.3 pt long", phone.barLengthMeasured, 63.3, tolerance: 0.2)
+check("bar sits 2 pt from the edge", phone.barEdgeInset, 2.0, tolerance: 0.1)
+check("horizontal bar", phone.barHorizontalLength, 73.3, tolerance: 0.3)
+check("keyboard row height", phone.keyboardRowHeight, 44.0, tolerance: 0.2)
+check("keyboard row width", phone.keyboardRowWidth, 303.3, tolerance: 0.4)
+check("dpad gap", phone.dpadGap, 5.0, tolerance: 0.2)
+
 print(failures == 0 ? "ALL PASS" : "FAILURES: \(failures)")
 exit(failures == 0 ? 0 : 1)
