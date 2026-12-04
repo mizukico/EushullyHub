@@ -570,6 +570,8 @@ final class ZControlOverlay: UIView {
     // Gesture state
     private var dragArmed = false
     private var dragMoved = false
+    private var dragStartPoint: CGPoint = .zero
+    private var menuOpenedByLongPress = false
     private var twoFingerMoved = false
     private var twoFingerAnchor: CGPoint = .zero
     private var wheelAccumulator: CGFloat = 0
@@ -640,14 +642,15 @@ final class ZControlOverlay: UIView {
             chevron.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor)
         ])
 
-        // Three recognisers, the pan as the arbitration root (#W338 1): tap waits for the pan (tap.require(toFail: pan)),
-        // the long press loses to the pan as well, and the pan itself starts without delay so the bar follows the finger.
-        let drag = UIPanGestureRecognizer(target: self, action: #selector(onBarDrag))
-        drag.maximumNumberOfTouches = 1
-        drag.delaysTouchesBegan = false
+        // One drag recogniser that begins at touch-down (a zero-duration long press, because UIPan waits ~10 pt before
+        // it starts) plus the 1.06 s long press for the menu; a release without movement is the tap.
+        // A UIPanGestureRecognizer does not begin until the finger has travelled ~10 pt, which is exactly the "it sticks
+        // and then jumps" the user keeps reporting. A zero-duration long press begins on touch-down, so the bar can
+        // follow the finger from the first pixel; a release without movement is treated as the tap.
+        let drag = UILongPressGestureRecognizer(target: self, action: #selector(onBarDrag(_:)))
+        drag.minimumPressDuration = 0
+        drag.allowableMovement = .greatestFiniteMagnitude
         drag.cancelsTouchesInView = false
-        let tap = UITapGestureRecognizer(target: self, action: #selector(onBarTap))
-        tap.require(toFail: drag)
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(onBarHold))
         hold.minimumPressDuration = ZControlSpec.longPressDelay
         hold.allowableMovement = 8
@@ -656,7 +659,6 @@ final class ZControlOverlay: UIView {
         // Exactly three: hold, drag, tap (a duplicate hold made the long-press menu open and close in one gesture).
         barHit.addGestureRecognizer(hold)
         barHit.addGestureRecognizer(drag)
-        barHit.addGestureRecognizer(tap)
         addSubview(barHit)
         addSubview(bar)
     }
@@ -713,10 +715,12 @@ final class ZControlOverlay: UIView {
     private func roundButton(_ symbol: String, label: String) -> UIButton {
         let button = ZHitButton(type: .system)
         button.hitInset = max(0, (ZControlMetrics.minimumHit - ZControlSpec.roundButton) / 2)
-        let image = ZControlSpec.symbolImage(symbol)
+        let image = ZControlSpec.symbolImage(symbol, pointSize: 30)
+        NSLog("[ZControl] symbol %@ %@", symbol, image == nil ? "nill" : "ok")
         assert(image != nil, "SF Symbol \(symbol) is missing: the button would be blank")
         if let image {
             button.setImage(image, for: .normal)
+            button.imageView?.contentMode = .scaleAspectFit
         } else {
             // Never leave an empty circle: fall back to the label's first character.
             button.setTitle(String(label.prefix(1)), for: .normal)
@@ -782,10 +786,8 @@ final class ZControlOverlay: UIView {
         }
 
         if expanded {
-            // Docked expanded: the same thick handle, mirrored when the bar sits on the left edge.
-            let cluster = ZControlSpec.metrics.expandedCluster(screenWidth: physical.width,
-                                                               screenHeight: physical.height,
-                                                               mirrored: placement.edge == .left)
+            // Docked expanded: the same thick handle, laid out for this edge.
+            let cluster = clusterForExpandedBar()
             bar.frame = cluster.handle
             ZGlass.frame(bar, radius: ZControlSpec.metrics.handleRadius)
             barHit.frame = cluster.handle
@@ -870,6 +872,23 @@ final class ZControlOverlay: UIView {
                "bar geometry drifted from barGeometry()")
     }
 
+    /// The expanded cluster for the current shape: a vertical column on the left/right edges, a horizontal row on the
+    /// top/bottom edges, a vertical column in the floating form (#W360 B7).
+    private func clusterForExpandedBar() -> (buttons: [CGRect], handle: CGRect) {
+        let physical = physicalBounds
+        let metrics = ZControlSpec.metrics
+        switch placement.edge {
+        case .top where form == .sideBar:
+            return metrics.horizontalCluster(screenWidth: physical.width, screenHeight: physical.height, fromTop: true)
+        case .bottom where form == .sideBar:
+            return metrics.horizontalCluster(screenWidth: physical.width, screenHeight: physical.height, fromTop: false)
+        case .left where form == .sideBar:
+            return metrics.expandedCluster(screenWidth: physical.width, screenHeight: physical.height, mirrored: true)
+        default:
+            return metrics.expandedCluster(screenWidth: physical.width, screenHeight: physical.height)
+        }
+    }
+
     private func layoutExpanded() {
         ZControlSpec.scale = designScale
         guard expanded else {
@@ -885,13 +904,22 @@ final class ZControlOverlay: UIView {
         sideRow.axis = .vertical
         sideRow.spacing = ZControlSpec.metrics.expandGap
         sideRow.layoutIfNeeded()
-        let mirrored = form == .sideBar && placement.edge == .left
-        let cluster = ZControlSpec.metrics.expandedCluster(screenWidth: physical.width,
-                                                           screenHeight: physical.height,
-                                                           mirrored: mirrored)
+        let cluster = clusterForExpandedBar()
+        let horizontalRow = form == .sideBar
+            && (placement.edge == .top || placement.edge == .bottom)
+        sideRow.axis = horizontalRow ? .horizontal : .vertical
+        if horizontalRow {
+            sideRow.spacing = ZControlSpec.metrics.expandGap
+        }
+        sideRow.layoutIfNeeded()
         if let first = cluster.buttons.first, let last = cluster.buttons.last {
-            sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                                   width: first.width, height: last.maxY - first.minY)
+            if horizontalRow {
+                sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                                       width: last.maxX - first.minX, height: first.height)
+            } else {
+                sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                                       width: first.width, height: last.maxY - first.minY)
+            }
         }
     }
 
@@ -913,6 +941,7 @@ final class ZControlOverlay: UIView {
 
     @objc private func onBarHold(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began, !controlsHidden else { return }
+        menuOpenedByLongPress = true
         // The capsule finished growing; now it steps aside so the menu has room.
         let slide = ZControlSpec.metrics.longPressSlide
         let direction: CGFloat = placement.edge == .left ? slide : -slide
@@ -940,18 +969,22 @@ final class ZControlOverlay: UIView {
         }
     }
 
-    @objc private func onBarDrag(_ recognizer: UIPanGestureRecognizer) {
+    @objc private func onBarDrag(_ recognizer: UILongPressGestureRecognizer) {
         let physical = physicalBounds
         switch recognizer.state {
         case .began:
             dragOrigin = bar.frame.origin
+            dragStartPoint = recognizer.location(in: self)
             dragMoved = false
+            menuOpenedByLongPress = false
             beginCapsuleGrowth()
         case .changed:
-            // No dead zone: the bar follows the finger from the first pixel.
-            dragMoved = true
-            let translation = recognizer.translation(in: self)
-            let moved = CGPoint(x: dragOrigin.x + translation.x, y: dragOrigin.y + translation.y)
+            let point = recognizer.location(in: self)
+            let dx = point.x - dragStartPoint.x
+            let dy = point.y - dragStartPoint.y
+            if abs(dx) > 1 || abs(dy) > 1 { dragMoved = true }
+            guard dragMoved else { break }
+            let moved = CGPoint(x: dragOrigin.x + dx, y: dragOrigin.y + dy)
             let target = CGRect(x: min(max(physical.minX, moved.x), max(physical.minX, physical.maxX - bar.frame.width)),
                                 y: min(max(physical.minY, moved.y), max(physical.minY, physical.maxY - bar.frame.height)),
                                 width: bar.frame.width, height: bar.frame.height)
@@ -966,8 +999,11 @@ final class ZControlOverlay: UIView {
             layoutExpanded()
         case .ended, .cancelled, .failed:
             endCapsuleGrowth()
-            // A press that never travelled is a tap, and the tap recogniser handles it.
-            guard dragMoved else { break }
+            guard dragMoved else {
+                // A press that never travelled is the tap — unless the 1.06 s long press already took it.
+                if !menuOpenedByLongPress { onBarTap() }
+                break
+            }
             if form == .floating {
                 floatingOrigin = bar.frame.origin
             } else {
@@ -1281,6 +1317,28 @@ final class ZControlOverlay: UIView {
         return column
     }
 
+    /// Press feedback for buttons that are not ZHitButton: an immediate scale and dim, restored on release. The user
+    /// could not feel 0.923 alone on a dark panel, so the dimming is added here.
+    private func attachPressFeedback(_ button: UIButton) {
+        button.addTarget(self, action: #selector(pressDown(_:)), for: [.touchDown, .touchDragEnter])
+        button.addTarget(self, action: #selector(pressUp(_:)),
+                         for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+    }
+
+    @objc private func pressDown(_ button: UIButton) {
+        UIView.animate(withDuration: 0.05, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            button.transform = CGAffineTransform(scaleX: 0.923, y: 0.923)
+            button.alpha = 0.72
+        }
+    }
+
+    @objc private func pressUp(_ button: UIButton) {
+        UIView.animate(withDuration: 0.06, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            button.transform = .identity
+            button.alpha = 1
+        }
+    }
+
     private func panelButton(id: String, symbol: String, title: String, fullWidth: Bool) -> UIButton {
         let button = UIButton(type: .system)
         var config = UIButton.Configuration.plain()
@@ -1316,6 +1374,7 @@ final class ZControlOverlay: UIView {
         button.layer.masksToBounds = true
         button.layer.borderWidth = 1 / UIScreen.main.scale
         button.layer.borderColor = ZGlass.border.cgColor
+        attachPressFeedback(button)
         button.addTarget(self, action: #selector(panelButtonTapped(_:)), for: .touchUpInside)
         return button
     }
@@ -1346,6 +1405,7 @@ final class ZControlOverlay: UIView {
         button.layer.masksToBounds = true
         button.layer.borderWidth = 1 / UIScreen.main.scale
         button.layer.borderColor = ZGlass.border.cgColor
+        attachPressFeedback(button)
         button.addTarget(self, action: #selector(panelButtonTapped(_:)), for: .touchUpInside)
         return button
     }
@@ -1355,6 +1415,9 @@ final class ZControlOverlay: UIView {
         expanded = false
         layoutExpanded()
         let safe = safeBounds
+        // The palette is built once, so opening it is layout + a fade only. The duration is logged so a device log can
+        // confirm there is no heavy synchronous work on this path (#W360 A4).
+        let started = CFAbsoluteTimeGetCurrent()
         layoutPanelCard()
         if panel.isHidden {
             panel.alpha = 0
@@ -1366,6 +1429,7 @@ final class ZControlOverlay: UIView {
         } else {
             panel.alpha = 1
         }
+        NSLog("[ZControl] panel open in %.1f ms", (CFAbsoluteTimeGetCurrent() - started) * 1000)
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Control panel"))
     }
 
@@ -1866,6 +1930,11 @@ final class ZControlOverlay: UIView {
     /// mouse mode) the mouse layer, the touch goes to the game, exactly like the guide window's own rect rule.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard !controlsHidden else { return nil }
+        // A tap outside the open palette closes it and is handed to the game, not swallowed (#W360 A5).
+        if !panel.isHidden, !panel.frame.contains(point), !barHit.frame.contains(point) {
+            DispatchQueue.main.async { [weak self] in self?.closePanel() }
+            return nil
+        }
         let chrome: [UIView] = [panel, menu, keyboard, barHit, bar, sideRow, leftColumn, rightColumn]
         if mouseMode, mouseLayer.frame.contains(point) { return super.hitTest(point, with: event) }
         for view in chrome where !view.isHidden && view.frame.contains(point) {

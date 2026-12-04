@@ -197,6 +197,25 @@ struct ZControlMetrics {
         return (buttons, handle)
     }
 
+    /// The cluster for a bar docked on the top or bottom edge: the same seven buttons, laid out as a horizontal
+    /// row at the same 60.3 pitch, inset so the row keeps 78 pt from that edge (#W360 B7).
+    func horizontalCluster(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool)
+        -> (buttons: [CGRect], handle: CGRect) {
+        let size = expandButton
+        let pitch = expandPitch
+        let total = pitch * 6 + size
+        let left = max(0, (screenWidth - total) / 2)
+        let y = fromTop ? measured(78.0) : max(0, screenHeight - measured(78.0) - size)
+        let buttons = (0..<7).map { index in
+            CGRect(x: left + CGFloat(index) * pitch, y: y, width: size, height: size)
+        }
+        // The handle lies on its side to the right of the row, vertically centred on it.
+        let handleX = min(screenWidth - handleHeight - measured(11.7), left + total + measured(11.7))
+        let handleY = y + (size - handleWidth) / 2
+        let handle = CGRect(x: handleX, y: handleY, width: handleHeight, height: handleWidth)
+        return (buttons, handle)
+    }
+
     /// The same cluster mirrored for a bar docked on the left edge.
     func expandedCluster(screenWidth: CGFloat, screenHeight: CGFloat, mirrored: Bool)
         -> (buttons: [CGRect], handle: CGRect) {

@@ -147,6 +147,13 @@ final class ZGuideView: UIView {
         ZGlass.frame(guideWindow, radius: ZControlSpec.guideWindowRadius)
         addSubview(guideWindow)
 
+        // The app can be torn down and rebuilt while it is in the background, so the session is not trusted across it:
+        // on return the document is loaded again from the URL that was remembered (#W360 B9).
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidEnterBackground),
+                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
+
         header = UIView()
         header.isUserInteractionEnabled = true
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -787,6 +794,16 @@ final class ZGuideView: UIView {
             label.leadingAnchor.constraint(greaterThanOrEqualTo: body.leadingAnchor, constant: 20),
             label.trailingAnchor.constraint(lessThanOrEqualTo: body.trailingAnchor, constant: -20)
         ])
+    }
+
+    @objc private func appDidEnterBackground() {
+        savePosition()
+    }
+
+    @objc private func appDidBecomeActive() {
+        // Only the visible window has to come back; a capsule keeps its session for the next tap.
+        guard !guideWindow.isHidden, let session else { return }
+        renderWhenSized(session)
     }
 
     // MARK: - Position and frame memory
