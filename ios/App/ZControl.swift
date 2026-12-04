@@ -526,6 +526,11 @@ final class ZControlOverlay: UIView {
 
     @objc private func openMenu() {
         guard !controlsHidden else { return }
+        // The same button closes it: the old menu had a Done button, and a menu you cannot dismiss is worse.
+        if !menu.isHidden {
+            closeMenu()
+            return
+        }
         releaseAllInputs()
         placeMenu()
         menu.isHidden = false
