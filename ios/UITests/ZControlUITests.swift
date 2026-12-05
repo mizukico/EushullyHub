@@ -565,7 +565,8 @@ final class ZControlUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.2)
             save(shot)
             XCTAssertEqual(app.navigationBars.count, 0, "「\(label)」出现了原生导航栏")
-            for title in ["Done", "完成", "关闭", "Close", "Back", "返回"] {
+            // 只禁止"Done/完成/保存"这类原生完成按钮；✕/Close 就是我们自己的关闭按钮
+            for title in ["Done", "完成", "Save", "保存", "Edit", "编辑"] {
                 XCTAssertFalse(app.buttons[title].exists, "「\(label)」出现了不该有的按钮：\(title)")
             }
             XCTAssertTrue(app.buttons["×"].exists || app.buttons["xmark"].exists || app.buttons["Close"].exists,
@@ -576,7 +577,7 @@ final class ZControlUITests: XCTestCase {
             print("SHEET-TEXTS \(label): \(texts.prefix(8))")
             XCTAssertFalse(texts.isEmpty, "「\(label)」卡片里是空白")
             // 关掉这张卡
-            if app.buttons["×"].exists { app.buttons["×"].tap() } else { app.swipeDown() }
+            if app.buttons["×"].exists { app.buttons["×"].tap() } else if app.buttons["Close"].exists { app.buttons["Close"].tap() } else { app.swipeDown() }
             Thread.sleep(forTimeInterval: 0.8)
         }
     }
