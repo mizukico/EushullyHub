@@ -213,6 +213,127 @@ final class ZControlUITests: XCTestCase {
         captureState("panel")
     }
 
+    /// P0-1：按钮要有反应。双列版的左列是 设置 / 手柄设置 / 修改器，右列是 退出 / 会话记录 / 快进 / 右键。
+    /// 这里点 ⚙（Control menu）验证面板、点 ✏（Modifier）验证二级页出现，退出按钮会弹确认框所以不点。
+    func test_each_button_changes_state() {
+        _ = expand()
+        XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true, "展开后 probe.expanded 不是 true")
+
+        let gear = button(named: "Control menu")
+        XCTAssertTrue(gear.waitForExistence(timeout: 5), "找不到 ⚙（Control menu）")
+        gear.tap()
+        var panelOpened = false
+        for _ in 0..<20 {
+            if let probe = probeJSON(), !(probe["panel"] is NSNull) { panelOpened = true; break }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        save("after-gear-button")
+        XCTAssertTrue(panelOpened, "点 ⚙ 之后 probe.panel 还是 null：面板入口没生效")
+
+        // 关掉面板，再点修改器
+        let screen = app.frame.size
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: screen.width * 0.15, dy: screen.height * 0.5)).tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        _ = expand()
+        let pencil = button(named: "Modifier")
+        XCTAssertTrue(pencil.waitForExistence(timeout: 5), "找不到 ✏（Modifier）")
+        pencil.tap()
+        Thread.sleep(forTimeInterval: 1.2)
+        save("after-modifier-button")
+        XCTAssertTrue(app.staticTexts["Modifier"].waitForExistence(timeout: 5),
+                      "点 ✏ 之后没有出现修改器页面")
+    }
+    // MARK: - screenshot capture for the three-way comparison
+
+    private func probeJSON() -> [String: Any]? {
+        guard let raw = element("zcontrol.probe").value as? String,
+              let data = raw.data(using: .utf8) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private func frameArray(_ element: XCUIElement) -> [CGFloat] {
+        let frame = element.frame
+        return [frame.minX, frame.minY, frame.width, frame.height]
+    }
+
+    /// 存一份「像素 + 坐标」：`ours-<state>.png` 与 `ours-<state>.json`（元素 frame 用屏幕 pt）。
+    /// 用来和原型图 / ZS 参考帧做三方对比，跑完由 `collect_states.py` 收集进 `artifacts/ours/`。
+    private func captureState(_ name: String) {
+        Thread.sleep(forTimeInterval: 0.3)
+        var elements: [String: Any] = [:]
+        for (key, identifier) in [("bar", "zcontrol.bar"), ("barVisual", "zcontrol.bar.visual"),
+                                  ("overlay", "zcontrol.overlay"), ("mockGame", "zcontrol.mockgame")] {
+            let target = element(identifier)
+            if target.exists { elements[key] = frameArray(target) }
+        }
+        var buttonList: [[String: Any]] = []
+        for button in buttons() where button.exists {
+            buttonList.append(["id": button.identifier, "label": button.label, "frame": frameArray(button)])
+        }
+        elements["buttons"] = buttonList
+        let panelElement = element("zcontrol.panel")
+        elements["panel"] = (panelElement.exists && panelElement.isHittable) ? frameArray(panelElement) : NSNull()
+
+        var payload: [String: Any] = [
+            "state": name,
+            "screen": [app.frame.width, app.frame.height],
+            "elements": elements,
+        ]
+        if let probe = probeJSON() { payload["probe"] = probe }
+        let options: JSONSerialization.WritingOptions = [.sortedKeys, .prettyPrinted]
+        let text = (try? JSONSerialization.data(withJSONObject: payload, options: options))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        print("CAPTURE-\(name): \(text)")
+        let json = XCTAttachment(string: text)
+        json.name = "ours-\(name).json"
+        json.lifetime = .keepAlways
+        add(json)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "ours-\(name).png"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// 抓 6 个状态里的前 3 个：收起态 / 展开态 / 面板打开。每个状态都用 probe 的 JSON 确认真的到位。
+    func test_capture_states() {
+        _ = requireBar()
+        guard let collapsed = probeJSON(), collapsed["expanded"] as? Bool == false else {
+            XCTFail("收起态没确认：probe = \(probeJSON() ?? [:])")
+            return
+        }
+        captureState("collapsed")
+
+        let list = expand()
+        XCTAssertEqual(list.count, 7, "展开应有 7 个按钮，实际 \(list.count)")
+        guard let expanded = probeJSON(), expanded["expanded"] as? Bool == true else {
+            XCTFail("展开态没确认：probe = \(probeJSON() ?? [:])")
+            return
+        }
+        captureState("expanded")
+
+        // 双列后序号会变（左列 0-2、右列 3-6），齿轮按 label 找，别按序号。
+        let gear = button(named: "Control menu")
+        guard gear.waitForExistence(timeout: 5) else {
+            saveHierarchy("no-gear")
+            XCTFail("找不到「Control menu」按钮（齿轮 = 面板入口）")
+            return
+        }
+        gear.tap()
+        var opened = false
+        for _ in 0..<20 {
+            if let probe = probeJSON(), !(probe["panel"] is NSNull) { opened = true; break }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        if !opened { saveHierarchy("panel-not-opened") }
+        XCTAssertTrue(opened, "点齿轮之后 probe.panel 还是 null：面板没打开")
+        if let probe = probeJSON() {
+            XCTAssertEqual(probe["expanded"] as? Bool, true,
+                           "打开面板之后 expanded 变成了 false：面板把按钮列收起了（应该并存）")
+        }
+        captureState("panel")
+    }
+
     /// P0-1：按钮要有反应。逐个点（跳过 exit——它会弹二次确认），用 probe 的状态变化判定：
     /// button.0（‹ 收起）→ expanded 变 false；button.5（⚙ 面板）→ panel 不再是 null；button.4（会话记录）→ 不崩、列还在。
     func test_each_button_changes_state() {
@@ -351,17 +472,19 @@ final class ZControlUITests: XCTestCase {
         }
     }
 
-    /// 收起按钮必须真的收起（顺手抓「按钮 id 被改名后 sideButtonTapped 全部走 default」这种回归）。
-    func test_collapse_button_closes_column() {
-        let list = expand()
-        guard list.count == 7 else { return }
-        button(named: "Collapse").tap()
+    /// 再点一次白条必须收起（双列版没有 collapse 按钮了，收起靠白条本身）。
+    func test_bar_tap_toggles_expanded() {
+        let frame = requireBar()
+        _ = expand()
+        XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true, "第一次点白条之后 expanded 不是 true")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         Thread.sleep(forTimeInterval: 0.8)
-        save("after-collapse")
-        let visible = buttons().filter { $0.isHittable }.count
-        XCTAssertEqual(visible, 0, "点了 collapse（zcontrol.button.0）之后还有 \(visible) 个按钮可点：按钮回调没生效")
+        save("after-second-tap")
+        XCTAssertEqual(probeJSON()?["expanded"] as? Bool, false,
+                       "第二次点白条之后 expanded 还是 true：收起没生效")
+        XCTAssertEqual(buttons().filter { $0.isHittable }.count, 0, "收起后还有按钮可点")
     }
-
     /// 按住按钮时必须有可见反馈：按住期间的截图和常态截图要有像素差异。
     func test_press_feedback_changes() {
         let list = expand()

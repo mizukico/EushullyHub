@@ -26,14 +26,14 @@ EXPECTATIONS = {
 
     "test_bar_tap_expands_buttons": "点白条 → 展开出现 7 个 zcontrol.button.N",
     "test_buttons_have_icons": "7 个按钮都有 label、都可点；逐个存图",
-    "test_collapse_button_closes_column": "点 zcontrol.button.0（collapse）→ 按钮列收起（没有可点的按钮）",
+    "test_bar_tap_toggles_expanded": "再点一次白条 → expanded=false 且没有按钮可点",
     "test_press_feedback_changes": "按住 zcontrol.button.3 1.2s 的截图与常态截图有像素差异",
     "test_panel_size_and_no_fullscreen": "面板能打开，宽 ≤340pt、高 ≤370pt，且不接近全屏（宽 <90%、高 <95%）",
     "test_tap_outside_closes_panel_and_passes_through": "面板开 → 点面板外 → 面板消失，且游戏收到这次点击（passthrough +1）",
     "test_tap_outside_passes_through_game": "面板关时点空白处 → 游戏收到点击（passthrough +1）",
     "test_button_tap_does_not_pass_through": "点 zcontrol.button.3 → passthrough 不变（按钮上的点击不漏给游戏）",
     "test_long_press_opens_menu": "按住白条 1.6s（阈值 1.06s）→ 长按菜单出现（菜单行按钮可点）",
-    "test_each_button_changes_state": "逐个点按钮：‹ 收起 → expanded=false；⚙ → panel 不再为 null；会话记录 → 不崩且列还在",
+    "test_each_button_changes_state": "点 ⚙ → panel 出现；点 ✏ → 修改器页面出现",
     "test_capture_states": "抓 3 个状态（收起/展开/面板）的截图与坐标，且每个状态都用 probe 确认到位",
     "test_probe_presence": "`zcontrol.probe` 在无障碍树里，且 accessibilityValue 是 JSON",
 }
