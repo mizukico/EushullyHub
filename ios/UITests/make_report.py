@@ -18,6 +18,8 @@ EXPECTATIONS = {
     "test_bar_drag_from_left_edge": "移到左边缘后从屏幕内起拖回中央 → 白条吸附到右边，位移 ≥150pt",
     "test_right_edge_two_columns": "贴右：竖排两列 4+3、x 两值（中心距 60±1.5）、第二列 y 偏 30±1",
     "test_left_edge_mirror": "贴左：与贴右镜像，把手在左",
+    "test_keyboard_keeps_panel_open_and_types": "面板开着点 Keyboard：面板不关，输入框存在并能收到 ab",
+    "test_floating_row_has_eight_cells": "悬浮行 8 格（把手+7 钮）、7 个 label 不重复、间距 56.5±1.5、排成一行",
     "test_collapsed_bar_geometry": "收起态白条 6×64.3、距右 2、顶 90.3",
     "test_top_edge_two_rows": "贴顶：两行 4+3（y=75/133.2）、第二行 x 偏 30、pitch 60.3、把手 112×22.3 居中上距 15.3",
     "test_bottom_edge_two_rows": "贴底：贴顶的镜像，4 个贴近底边、把手下距 15.3",
