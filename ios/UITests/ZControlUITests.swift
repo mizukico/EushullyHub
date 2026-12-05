@@ -118,6 +118,30 @@ final class ZControlUITests: XCTestCase {
 
     // MARK: - tests
 
+    /// 最小检查（run 指定的「只查探针」用）：`zcontrol.probe` 在不在运行时的无障碍树里，
+    /// 以及在场的所有 `zcontrol.*` id 和探针的 JSON 值。不跑别的断言。
+    func test_probe_presence() {
+        let probeElement = element("zcontrol.probe")
+        let found = probeElement.waitForExistence(timeout: 60)
+        save("probe-check-screen")
+        var ids: [String] = []
+        for child in app.descendants(matching: .any).allElementsBoundByIndex {
+            let identifier = child.identifier
+            if identifier.hasPrefix("zcontrol.") || identifier.hasPrefix("zguide.") {
+                ids.append(identifier)
+            }
+        }
+        print("ZC-IDS: \(ids)")
+        print("ZC-PROBE-FOUND: \(found)")
+        saveHierarchy("probe-check")
+        XCTAssertTrue(found, "找不到 zcontrol.probe；当前无障碍树里的 zcontrol.* id：\(ids)")
+        let value = (probeElement.value as? String) ?? ""
+        print("ZC-PROBE-VALUE: \(value)")
+        let data = value.data(using: .utf8) ?? Data()
+        let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        XCTAssertNotNil(parsed, "找到了 zcontrol.probe，但它的 accessibilityValue 不是 JSON：\(value)")
+    }
+
     /// 自检入口 + 控制层真的挂上来了；顺手把无障碍层级存进 artifact，红的时候直接看。
     func test_self_test_mode_exposes_control_layer() {
         let mock = mockGame.waitForExistence(timeout: 30)
