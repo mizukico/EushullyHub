@@ -574,7 +574,8 @@ private struct ZModifierSheet: View {
             GameModifierView(game: game, live: true)
                 .modifier(GlassReadable())
         }
-        .background(GlassBackground())
+        // No glass here: the host card already draws it, and a second UIVisualEffectView as a SwiftUI background
+        // covered the text - accessibility still listed the words but no text pixels were drawn (#W1016).
     }
 }
 
@@ -591,22 +592,11 @@ private struct ZGamepadSheet: View {
                 .navigationBarHidden(true)
         }
         .navigationViewStyle(.stack)
-        .background(GlassBackground())
+        // Same as the modifier sheet: the host card is the only glass behind the content (#W1016).
     }
 }
 
-private struct GlassBackground: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIVisualEffectView {
-        let effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
-        let fill = UIView()
-        fill.backgroundColor = ZGlass.panelTint
-        fill.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        effectView.contentView.addSubview(fill)
-        return effectView
-    }
-
-    func updateUIView(_ uiView: UIVisualEffectView, context: Context) {}
-}
+// GlassBackground was removed: the sheet host card supplies the only glass behind SwiftUI content (#W1016).
 
 // MARK: - The overlay
 
@@ -2100,6 +2090,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             presentation.preferredCornerRadius = ZControlSpec.pt(18)
         }
         host.present(card, animated: true)
+    }
+
+    /// `-ZSheetSelfTest modifier|gamepad` opens a secondary page straight away, so the acceptance can scan its pixels
+    /// without driving the whole control layer first (#W1016).
+    func openSheetForSelfTest(_ kind: String) {
+        switch kind {
+        case "modifier": presentModifier()
+        case "gamepad", "settings": presentGamepadSettings()
+        default: break
+        }
     }
 
     private func presentGamepadSettings() {
