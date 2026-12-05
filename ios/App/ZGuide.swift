@@ -13,6 +13,16 @@ enum ZGuideSource: Equatable {
     case text(URL)
     case web(URL)
 
+    /// The same source with every file URL copied into the app's Documents (see `ZGuideView.persistDocument`).
+    static func persisted(_ source: ZGuideSource, by view: ZGuideView) -> ZGuideSource {
+        switch source {
+        case .images(let urls): return .images(urls.map { view.persistDocument($0) })
+        case .pdf(let url): return .pdf(view.persistDocument(url))
+        case .text(let url): return .text(view.persistDocument(url))
+        case .web: return source
+        }
+    }
+
     /// The key a reading position is remembered under.
     var documentKey: String {
         switch self {
@@ -271,11 +281,12 @@ final class ZGuideView: UIView {
     func setBarEdge(_ edge: ZEdge) { barEdge = edge }
 
     func open(_ source: ZGuideSource) {
-        self.source = source
-        self.session = source
+        let persisted = ZGuideSource.persisted(source, by: self)
+        self.source = persisted
+        self.session = persisted
         remember(source)
         showWindow()
-        renderWhenSized(source)
+        renderWhenSized(persisted)
     }
 
     /// Renders once the body actually has a size. The window is laid out right after being unhidden, so a single
@@ -385,7 +396,12 @@ final class ZGuideView: UIView {
 
     @objc private func capsuleTapped() {
         showWindow()
-        if let session { renderWhenSized(session) }
+        if let session {
+            if case .images(let urls) = session, let first = urls.first {
+                verifyDocument(first)
+            }
+            renderWhenSized(session)
+        }
         showCapsuleMenu(false)
     }
 
@@ -574,6 +590,36 @@ final class ZGuideView: UIView {
         titleLabel.text = source.title
     }
 
+    /// Copies a picked file into Documents/ZGuide and returns the copy. `UIDocumentPicker` with `asCopy: true` hands
+    /// over a file in the app's temporary directory, which iOS is free to purge — the reason an image stopped opening
+    /// after the guide had been collapsed for a while (#W482 3).
+    fileprivate func persistDocument(_ url: URL) -> URL {
+        let fileManager = FileManager.default
+        guard let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else { return url }
+        let folder = documents.appendingPathComponent("ZGuide", isDirectory: true)
+        try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let destination = folder.appendingPathComponent(url.lastPathComponent)
+        if fileManager.fileExists(atPath: destination.path) { return destination }
+        do {
+            try fileManager.copyItem(at: url, to: destination)
+            return destination
+        } catch {
+            NSLog("[ZGuide] could not persist %@: %@", url.lastPathComponent, String(describing: error))
+            return url
+        }
+    }
+
+    /// Called when a document is about to be shown: makes sure the file is still there and says so when it is not.
+    @discardableResult
+    private func verifyDocument(_ url: URL) -> Bool {
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        if !exists {
+            NSLog("[ZGuide] document missing: %@", url.path)
+            showMessage(HubLanguage.text("The file is no longer available. Choose it again."))
+        }
+        return exists
+    }
+
     // MARK: - Rendering
 
     private func render(_ source: ZGuideSource) {
@@ -642,7 +688,7 @@ final class ZGuideView: UIView {
         }
         for view in scroll.subviews { view.removeFromSuperview() }
         let url = imageUrls[imageIndex]
-        guard let image = UIImage(contentsOfFile: url.path) else {
+        guard verifyDocument(url), let image = UIImage(contentsOfFile: url.path) else {
             showMessage(HubLanguage.text("Image could not be opened"))
             return
         }

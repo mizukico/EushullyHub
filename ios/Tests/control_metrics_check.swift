@@ -155,6 +155,19 @@ for height in [CGFloat(390), 402, 430] {
     check("pitch fits at \(Int(height))", pitch <= 60.3 && pitch >= 52)
 }
 
+// The docked expanded form is two columns (#W482 1): seven buttons whose x values cluster into exactly two groups,
+// with the group centres at least one button apart. A single column has one cluster and must fail this.
+let dock = phone.twoColumnFrames(screenWidth: 874, screenHeight: 402)
+check("docked button total", dock.left.count + dock.right.count == 7)
+check("docked left column", dock.left.count == 3)
+check("docked right column", dock.right.count == 4)
+let clusters = Set((dock.left + dock.right).map { Int($0.minX.rounded()) })
+check("docked buttons form two x clusters", clusters.count == 2)
+if let left = dock.left.first, let right = dock.right.first {
+    check("column centres are a button apart", abs(left.midX - right.midX), 52 + 47.7, tolerance: 1.5)
+    check("right column is nearer the edge", right.minX > left.minX)
+}
+
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)

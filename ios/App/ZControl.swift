@@ -110,6 +110,19 @@ enum ZControlSpec {
         ("modifier", "pencil", "Modifier")
     ]
 
+    /// The docked expanded form, two columns (prototype 874-02 / ZScripter).
+    static let dockedLeft: [(id: String, symbol: String, title: String)] = [
+        ("collapse", "chevron.left", "Collapse"),
+        ("settings", "gearshape", "Control menu"),
+        ("modifier", "pencil", "Modifier")
+    ]
+    static let dockedRight: [(id: String, symbol: String, title: String)] = [
+        ("exit", "power", "Exit game"),
+        ("session", "square.grid.2x2", "Open session log"),
+        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
+        ("right-click", "computermouse", "Right click")
+    ]
+
     static let floatingMenu: [(id: String, symbol: String, title: String)] = [
         ("game-menu", "line.3.horizontal", "Game menu"),
         ("hide", "eye.slash", "Hide controls"),
@@ -467,6 +480,17 @@ enum ZGlass {
 
 /// The modifier, presented as a glass sheet (#W277): the same dark glass as the panel, a grabber, and the live view
 /// inside it — no full-screen NavigationView of its own.
+/// Hides a Form/List's own background so it sits on the dark glass card instead of a white sheet.
+private struct GlassReadable: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.scrollContentBackground(.hidden).listRowBackground(Color.clear)
+        } else {
+            content
+        }
+    }
+}
+
 private struct ZModifierSheet: View {
     @Environment(\.dismiss) private var dismiss
     let game: InstalledGame
@@ -474,6 +498,7 @@ private struct ZModifierSheet: View {
     var body: some View {
         NavigationView {
             GameModifierView(game: game, live: true)
+                .modifier(GlassReadable())
                 .navigationTitle(HubLanguage.text("Modifier"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -496,6 +521,7 @@ private struct ZGamepadSheet: View {
     var body: some View {
         NavigationView {
             GamepadSettingsView(gameID: gameID, onSave: onSave)
+                .modifier(GlassReadable())
                 .navigationTitle(HubLanguage.text("Gamepad and touch controls"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -734,9 +760,15 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             }
         }
         sideButtons = []
-        // Both forms open the same vertical column of seven (#W358): collapse, exit, fast-forward, right click,
-        // session log, settings, modifier.
-        addColumn(ZControlSpec.floatingRow, to: sideRow)
+        if form == .sideBar {
+            // Two columns, as in the approved prototype: left = collapse / settings (the control palette) / modifier,
+            // right = exit / session log / fast-forward / right click, with the right column nearest the handle.
+            addColumn(ZControlSpec.dockedLeft, to: leftColumn)
+            addColumn(ZControlSpec.dockedRight, to: rightColumn)
+        } else {
+            // The floating form keeps ZScripter's single column of seven.
+            addColumn(ZControlSpec.floatingRow, to: sideRow)
+        }
     }
 
     private func addColumn(_ specs: [(id: String, symbol: String, title: String)], to stack: UIStackView) {
@@ -818,13 +850,17 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             return ["x": view.frame.minX, "y": view.frame.minY, "w": view.frame.width, "h": view.frame.height]
         }
         var buttons: [[String: Any]] = []
-        if !sideRow.isHidden {
-            for (index, button) in sideRow.arrangedSubviews.enumerated() where index < ZControlSpec.floatingRow.count {
-                buttons.append(["id": ZControlSpec.floatingRow[index].id,
+        func record(_ stack: UIStackView, _ specs: [(id: String, symbol: String, title: String)]) {
+            guard !stack.isHidden else { return }
+            for (index, button) in stack.arrangedSubviews.enumerated() where index < specs.count {
+                buttons.append(["id": specs[index].id,
                                 "x": button.frame.minX, "y": button.frame.minY,
                                 "w": button.frame.width, "h": button.frame.height])
             }
         }
+        record(sideRow, ZControlSpec.floatingRow)
+        record(leftColumn, ZControlSpec.dockedLeft)
+        record(rightColumn, ZControlSpec.dockedRight)
         let payload: [String: Any] = [
             "screen": ["w": bounds.width, "h": bounds.height],
             "expanded": expanded,
@@ -1051,23 +1087,54 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             layoutBar()
             return
         }
-        // One vertical column of seven for both forms; the handle beside it is placed by layoutBar (#W358 4).
         let physical = physicalBounds
+        let horizontalRow = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
+        let gap = max(0, ZControlSpec.metrics.effectivePitch(screenHeight: physical.height)
+                      - ZControlSpec.metrics.expandButton)
+        if form == .sideBar {
+            // Two columns (two rows when docked on the top/bottom edge), never a single stack.
+            sideRow.isHidden = true
+            leftColumn.isHidden = false
+            rightColumn.isHidden = false
+            for stack in [leftColumn, rightColumn] {
+                stack.axis = horizontalRow ? .horizontal : .vertical
+                stack.spacing = gap
+                stack.distribution = .fill
+                stack.layoutIfNeeded()
+            }
+            let frames = horizontalRow
+                ? ZControlSpec.metrics.twoRowFrames(screenWidth: physical.width, screenHeight: physical.height,
+                                                    fromTop: placement.edge == .top)
+                : ZControlSpec.metrics.twoColumnFrames(screenWidth: physical.width, screenHeight: physical.height)
+            func place(_ stack: UIStackView, _ rects: [CGRect]) {
+                guard let first = rects.first, let last = rects.last else { return }
+                stack.frame = horizontalRow
+                    ? CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                             width: last.maxX - first.minX, height: first.height)
+                    : CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                             width: first.width, height: last.maxY - first.minY)
+            }
+            place(leftColumn, frames.left)
+            place(rightColumn, frames.right)
+            NSLog("[ZControl] expanded ready buttons=%d columns=2", sideRow.arrangedSubviews.count
+                  + leftColumn.arrangedSubviews.count + rightColumn.arrangedSubviews.count)
+            updateProbe()
+            return
+        }
+
+        // The floating form: one vertical column of seven, the handle beside it (placed by layoutBar).
         leftColumn.isHidden = true
         rightColumn.isHidden = true
         sideRow.isHidden = false
         sideRow.axis = .vertical
         // 7 x 52 + 6 x 8.3 = 413.8 does not fit 402, and a stack that cannot fit squashes the first arranged view. Use the
         // gap that the measured pitch allows on this screen (55.67 - 52 = 3.67 on an 874 x 402 screen).
-        sideRow.spacing = max(0, ZControlSpec.metrics.effectivePitch(screenHeight: physical.height)
-                              - ZControlSpec.metrics.expandButton)
+        sideRow.spacing = gap
         sideRow.distribution = .fill
         sideRow.layoutIfNeeded()
         let cluster = clusterForExpandedBar()
-        let horizontalRow = ZControlSpec.metrics.columnIsHorizontal(
-            form: form == .sideBar ? "sidebar" : "floating",
-            edge: String(describing: placement.edge))
-        sideRow.axis = horizontalRow ? .horizontal : .vertical
+        // The floating form is never horizontal.
+        sideRow.axis = .vertical
         if horizontalRow {
             sideRow.spacing = max(0, ZControlSpec.metrics.effectivePitch(screenHeight: physical.height)
                                   - ZControlSpec.metrics.expandButton)
@@ -1773,6 +1840,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
     private func presentModifier() {
         guard let host else { return }
+        // Say what the page will be built from: an empty modifier is a data question, not a layout one (#W482 2).
+        let catalog = game.catalog
+        NSLog("[ZControl] modifier catalog=%@ presets=%d characters=%d live=1",
+              catalog?.id ?? "nil", catalog?.modifierPresets.count ?? 0,
+              catalog?.characterModifier?.characters.count ?? 0)
         presentGlassSheet(title: HubLanguage.text("Modifier"),
                           content: UIHostingController(rootView: ZModifierSheet(game: game)), from: host)
     }

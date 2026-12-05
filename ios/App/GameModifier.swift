@@ -238,7 +238,16 @@ struct GameModifierView: View {
                 }
             }
             if live {
-                Section("Custom global variable") {
+                if presets.isEmpty && charSpec == nil {
+                // An empty page is a bug report waiting to happen: say so instead of rendering nothing (#W482 2).
+                Section {
+                    Text("No modifier entries are defined for this game yet.")
+                        .foregroundColor(.secondary)
+                    Text("Game speed above is always available.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            Section("Custom global variable") {
                     TextField("Address (hex or decimal)", text: $address).autocapitalization(.none)
                     TextField("Value (integer)", text: $input).keyboardType(.numbersAndPunctuation)
                     HStack {

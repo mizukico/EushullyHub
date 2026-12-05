@@ -213,6 +213,44 @@ struct ZControlMetrics {
         return (buttons, handle)
     }
 
+    /// The docked expanded form is two columns, as in the approved prototype: the right column (exit, session log,
+    /// fast-forward, right click) nearest the handle, the left column (collapse, settings, modifier) beside it. Rows are
+    /// the pitch that fits, columns 47.7 pt apart (measured), both columns vertically centred on the cluster.
+    func twoColumnFrames(screenWidth: CGFloat, screenHeight: CGFloat) -> (left: [CGRect], right: [CGRect]) {
+        let size = expandButton
+        let pitch = effectivePitch(screenHeight: screenHeight)
+        let columnGap = measured(47.7)
+        let handleX = screenWidth - measured(76.7) - handleWidth
+        let rightX = handleX - measured(11.7) - size
+        let leftX = rightX - columnGap - size
+        func column(_ count: Int, x: CGFloat) -> [CGRect] {
+            let total = pitch * CGFloat(count - 1) + size
+            let top = max(measured(8.0), (screenHeight - total) / 2)
+            return (0..<count).map { index in
+                CGRect(x: x, y: top + CGFloat(index) * pitch, width: size, height: size)
+            }
+        }
+        return (column(3, x: leftX), column(4, x: rightX))
+    }
+
+    /// The two rows a top/bottom docked bar opens into: the right row (4) nearest the edge, the left row (3) inside it.
+    func twoRowFrames(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool) -> (left: [CGRect], right: [CGRect]) {
+        let size = expandButton
+        let pitch = effectivePitch(screenHeight: screenHeight)
+        let rowGap = measured(47.7)
+        let edge = measured(78.0)
+        let rightY = fromTop ? edge : max(0, screenHeight - edge - size)
+        let leftY = fromTop ? rightY + rowGap + size : max(0, rightY - rowGap - size)
+        let total = pitch * 3 + size
+        let startX = max(0, (screenWidth - total) / 2)
+        func row(_ count: Int, y: CGFloat) -> [CGRect] {
+            (0..<count).map { index in
+                CGRect(x: startX + CGFloat(index) * pitch, y: y, width: size, height: size)
+            }
+        }
+        return (row(3, y: leftY), row(4, y: rightY))
+    }
+
     /// The cluster for a bar docked on the top or bottom edge: the same seven buttons, laid out as a horizontal
     /// row at the same 60.3 pitch, inset so the row keeps 78 pt from that edge (#W360 B7).
     func horizontalCluster(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool)
