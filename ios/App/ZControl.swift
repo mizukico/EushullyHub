@@ -345,6 +345,8 @@ final class ZGlassSheetHost: UIViewController {
 /// pressed look the review asked for: a brighter glass and a slight scale, 0.1 s, for both a tap and a hold.
 final class ZHitButton: UIButton {
     var hitInset: CGFloat = 0
+    /// The semantic action ("collapse", "exit", …). Kept apart from accessibilityIdentifier, which the tests own.
+    var actionID: String = ""
     private let highlight = UIView()
 
     override init(frame: CGRect) {
@@ -584,6 +586,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     private var dragArmed = false
     private var dragMoved = false
     private var dragStartPoint: CGPoint = .zero
+    private var holdTimer: Timer?
     private var menuOpenedByLongPress = false
     private var twoFingerMoved = false
     private var twoFingerAnchor: CGPoint = .zero
@@ -664,9 +667,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         drag.minimumPressDuration = 0
         drag.allowableMovement = .greatestFiniteMagnitude
         drag.cancelsTouchesInView = false
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(onBarHold))
-        hold.minimumPressDuration = ZControlSpec.longPressDelay
-        hold.allowableMovement = 8
+        // No second recogniser: two long presses on the same view could cancel each other, which is why "hold then
+        // drag" did nothing while a plain tap worked. One recogniser times the hold itself.
+        holdTimer = nil
         // A 5 pt hairline cannot be hit. The gestures live on the overlay itself (not on a subview that could be covered
         // or missed by a stale frame) and a delegate narrows them to the 44 pt band. This is the fix for "the bar never
         // reacts at all".
@@ -679,9 +682,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         }
         bar.isUserInteractionEnabled = false
         drag.delegate = self
-        hold.delegate = self
         addGestureRecognizer(drag)
-        addGestureRecognizer(hold)
         addSubview(barHit)
         addSubview(bar)
     }
@@ -730,7 +731,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             let button = roundButton(spec.symbol, label: HubLanguage.text(spec.title))
             button.accessibilityIdentifier = spec.id
             button.addTarget(self, action: #selector(sideButtonTapped(_:)), for: .touchUpInside)
-            button.accessibilityIdentifier = "zcontrol.button.\(sideButtons.count)"
+            // The identifier is for the acceptance tests only; the action id lives on the button itself, otherwise
+        // sideButtonTapped's switch (which matched the identifier) fell through to default and every button was dead.
+        button.actionID = spec.id
+        button.accessibilityIdentifier = "zcontrol.button.\(sideButtons.count)"
             stack.addArrangedSubview(button)
             sideButtons.append(button)
         }
@@ -1058,12 +1062,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             expanded ? "Controls expanded" : "Controls collapsed"))
     }
 
-    @objc private func onBarHold(_ recognizer: UILongPressGestureRecognizer) {
-        guard recognizer.state == .began, !controlsHidden else { return }
-        // A finger that has moved is dragging, not holding.
-        guard !dragMoved else { return }
+    /// Scheduled by the drag recogniser: a still finger for 1.06 s opens the menu after stepping the capsule aside.
+    @objc private func holdTimerFired() {
+        holdTimer = nil
+        guard !dragMoved, !controlsHidden, !menuOpenedByLongPress else { return }
         menuOpenedByLongPress = true
-        // The capsule finished growing; now it steps aside so the menu has room.
         let slide = ZControlSpec.metrics.longPressSlide
         let direction: CGFloat = placement.edge == .left ? slide : -slide
         UIView.animate(withDuration: ZControlMetrics.longPressSlideDuration, delay: 0,
@@ -1074,6 +1077,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         layoutExpanded()
         openMenu()
     }
+
 
     /// The capsule grows to 1.16x while it is held, reaching full size exactly at the long-press threshold.
     private func beginCapsuleGrowth() {
@@ -1099,11 +1103,19 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             dragMoved = false
             menuOpenedByLongPress = false
             beginCapsuleGrowth()
+            holdTimer?.invalidate()
+            holdTimer = Timer.scheduledTimer(timeInterval: ZControlMetrics.longPressDuration,
+                                             target: self, selector: #selector(holdTimerFired),
+                                             userInfo: nil, repeats: false)
         case .changed:
             let point = recognizer.location(in: self)
             let dx = point.x - dragStartPoint.x
             let dy = point.y - dragStartPoint.y
-            if abs(dx) > 1 || abs(dy) > 1 { dragMoved = true }
+            if abs(dx) > 1 || abs(dy) > 1 {
+                dragMoved = true
+                holdTimer?.invalidate()
+                holdTimer = nil
+            }
             guard dragMoved else { break }
             let moved = CGPoint(x: dragOrigin.x + dx, y: dragOrigin.y + dy)
             let target = CGRect(x: min(max(physical.minX, moved.x), max(physical.minX, physical.maxX - bar.frame.width)),
@@ -1119,6 +1131,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             if form == .floating { floatingOrigin = target.origin }
             layoutExpanded()
         case .ended, .cancelled, .failed:
+            holdTimer?.invalidate()
+            holdTimer = nil
             endCapsuleGrowth()
             guard dragMoved else {
                 // A press that never travelled is the tap — unless the 1.06 s long press already took it.
@@ -1150,7 +1164,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     // MARK: - The two columns' buttons
 
     @objc private func sideButtonTapped(_ sender: UIButton) {
-        switch sender.accessibilityIdentifier {
+        let action = (sender as? ZHitButton)?.actionID ?? sender.accessibilityIdentifier
+        switch action {
         case "collapse":
             expanded = false
             layoutExpanded()
@@ -2127,7 +2142,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         applyMouseMode(mouseMode)
         chromeBuilt = true
         // The bar carries tap + hold + drag, the mouse layer carries five: a duplicate build would double the effects.
-        assert(barHit.gestureRecognizers?.count == 3, "bar gestures must be built once")
+        // The bar's gestures live on the overlay itself now, so the band has none.
+        assert(gestureRecognizers?.count == 1, "the bar's single gesture must be installed once")
         assert(mouseLayer.gestureRecognizers?.count == 5, "mouse layer gestures must be built once")
         NSLog("[ZControl] chrome built gesturesBar=%d gesturesMouse=%d",
               barHit.gestureRecognizers?.count ?? 0, mouseLayer.gestureRecognizers?.count ?? 0)
