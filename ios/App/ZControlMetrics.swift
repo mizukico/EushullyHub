@@ -188,6 +188,23 @@ struct ZControlMetrics {
     var expandHandleGap: CGFloat { measured(11.0) }
     var expandHandleRightInset: CGFloat { measured(77.0) }
     var expandTop: CGFloat { measured(12.0) }
+    // Top/bottom docked form, measured from the new recording (#W522): the handle lies horizontally, the buttons open as
+    // two rows of 4 + 3 with the second row offset half a button, 58.2 pt apart.
+    var handleHorizontalWidth: CGFloat { measured(112.0) }
+    var handleHorizontalHeight: CGFloat { measured(22.3) }
+    var handleEdgeInset: CGFloat { measured(15.3) }
+    var handleRowGap: CGFloat { measured(11.4) }
+    var rowOneY: CGFloat { measured(75.0) }
+    var rowTwoY: CGFloat { measured(133.2) }
+    var rowPitchX: CGFloat { measured(60.3) }
+    var rowOffsetX: CGFloat { measured(30.0) }
+
+    // Motion, measured: the column grows from 0.77 to 1.0 with a fade over 166.6 ms, ease-out, all seven together.
+    static let expandAnimationDuration: TimeInterval = 0.1666
+    static let expandScaleFrom: CGFloat = 0.77
+    // The side bar's default opacity is 70% (20% is the idle lower bound of the adjustable range).
+    static let barDefaultOpacity: CGFloat = 0.70
+
     /// ZS measures the first right-column button at y=12 with the bar top at 90.3; centring the 232 pt column on the
     /// bar would give 6.45, so the measured 12 is used (screenshot wins, #W513).
     var panelRightEdge: CGFloat { measured(800.0) }
@@ -283,10 +300,35 @@ struct ZControlMetrics {
     }
 
     /// The two rows a top/bottom docked bar opens into: the right row (4) nearest the edge, the left row (3) inside it.
-    /// ZS has no screenshot of a bar docked on the top or bottom edge, so this keeps the vertical two-column form:
-    /// the horizontal row is the floating form only (#W511).
-    func twoRowFrames(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool) -> (left: [CGRect], right: [CGRect]) {
-        twoColumnFrames(screenWidth: screenWidth, screenHeight: screenHeight)
+    /// A bar docked on the top or bottom edge opens as two horizontal rows: four buttons nearer the handle, three behind
+    /// them, the second row offset half a button (measured, #W522). The bottom edge is the mirror of the top.
+    func twoRowFrames(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool)
+        -> (left: [CGRect], right: [CGRect]) {
+        let size = expandButton
+        let pitch = rowPitchX
+        let rowOne = rowOneY
+        let rowTwo = rowTwoY
+        let topRow = (0..<4).map { index in
+            CGRect(x: measured(413.5) + CGFloat(index) * pitch, y: rowOne, width: size, height: size)
+        }
+        let bottomRow = (0..<3).map { index in
+            CGRect(x: measured(443.1) + CGFloat(index) * pitch, y: rowTwo, width: size, height: size)
+        }
+        guard fromTop else {
+            // Mirror vertically for a bar on the bottom edge: the four buttons stay nearest the handle.
+            func flip(_ rect: CGRect) -> CGRect {
+                CGRect(x: rect.minX, y: screenHeight - rect.maxY, width: rect.width, height: rect.height)
+            }
+            return (bottomRow.map(flip), topRow.map(flip))
+        }
+        return (bottomRow, topRow)
+    }
+
+    /// The handle for a bar docked on the top or bottom edge: 112 x 22.3, horizontally centred, 15.3 pt from that edge.
+    func horizontalHandleFrame(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool) -> CGRect {
+        let y = fromTop ? handleEdgeInset : screenHeight - handleEdgeInset - handleHorizontalHeight
+        return CGRect(x: (screenWidth - handleHorizontalWidth) / 2, y: y,
+                      width: handleHorizontalWidth, height: handleHorizontalHeight)
     }
 
     /// The cluster for a bar docked on the top or bottom edge: the same seven buttons, laid out as a horizontal

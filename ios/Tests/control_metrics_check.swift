@@ -226,6 +226,35 @@ check("review palette right edge", phone.panelRightEdge, 800.0, tolerance: 0.5)
 check("review menu row height", phone.menuRowHeight, 41.7, tolerance: 0.5)
 check("review floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)
 
+// Top/bottom docked form (#W522): two rows of 4 + 3, the second row offset half a button, the handle centred with its
+// arrow at the edge. A single row must fail.
+let topRows = phone.twoRowFrames(screenWidth: 874, screenHeight: 402, fromTop: true)
+check("top row one count", topRows.right.count == 4)
+check("top row two count", topRows.left.count == 3)
+let allTop = topRows.right + topRows.left
+let topYs = Set(allTop.map { Int($0.minY.rounded()) })
+check("top rows have two y values", topYs.count == 2)
+if let first = topRows.right.first, let second = topRows.left.first {
+    check("top row one y", first.minY, 75.0, tolerance: 1.0)
+    check("top row two y", second.minY, 133.2, tolerance: 1.0)
+    check("top row two is offset half a button", second.minX - first.minX, 30.0, tolerance: 1.0)
+    check("top row pitch", topRows.right[1].minX - first.minX, 60.3, tolerance: 1.0)
+    // Negative: a single row would put every button at one y.
+    check("top is not a single row", topYs.count > 1)
+}
+let topHandle = phone.horizontalHandleFrame(screenWidth: 874, screenHeight: 402, fromTop: true)
+check("top handle is centred", topHandle.midX, 437.0, tolerance: 1.0)
+check("top handle top", topHandle.minY, 15.3, tolerance: 0.5)
+check("top handle size", topHandle.width, 112.0, tolerance: 0.5)
+check("top handle height", topHandle.height, 22.3, tolerance: 0.5)
+let bottomRows = phone.twoRowFrames(screenWidth: 874, screenHeight: 402, fromTop: false)
+if let topFirst = topRows.right.first, let bottomFirst = bottomRows.right.first {
+    check("bottom mirrors the top", bottomFirst.minY, 402.0 - topFirst.maxY, tolerance: 1.0)
+}
+check("expand animation duration", ZControlMetrics.expandAnimationDuration, 0.1666, tolerance: 0.001)
+check("expand scale start", ZControlMetrics.expandScaleFrom, 0.77, tolerance: 0.01)
+check("side bar default opacity", ZControlMetrics.barDefaultOpacity, 0.70, tolerance: 0.01)
+
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)

@@ -461,7 +461,7 @@ enum ZGlass {
     }
 
     /// Design values: the bar is white glass at 55%, every dark surface is #0C0F16 at 72% (CONTROL-LAYER-SPEC.md).
-    static let barTint = UIColor(white: 1, alpha: ZControlMetrics.barIdleOpacity)
+    static let barTint = UIColor(white: 1, alpha: ZControlMetrics.barDefaultOpacity)
     /// The guide capsule and its menu are small and dark-on-dark: they keep the denser glass.
     static let capsuleTint = UIColor(white: 1, alpha: ZControlMetrics.capsuleOpacity)
     static let panelTint = UIColor(red: 12.0 / 255, green: 15.0 / 255, blue: 22.0 / 255, alpha: 0.72)
@@ -921,6 +921,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
         if expanded {
             // Docked expanded: the ZS handle (22 x 110.7, right edge 77 pt in); the columns are placed by layoutExpanded.
+            if placement.edge == .top || placement.edge == .bottom {
+                // Top/bottom: a 112 x 22.3 horizontal handle centred on the screen, arrow pointing at the edge (#W522).
+                let handle = ZControlSpec.metrics.horizontalHandleFrame(
+                    screenWidth: physical.width, screenHeight: physical.height, fromTop: placement.edge == .top)
+                bar.frame = handle
+                ZGlass.frame(bar, radius: ZControlSpec.metrics.handleRadius)
+                barHit.frame = handle
+                chevron.text = placement.edge == .top ? "⌃" : "⌄"
+                return
+            }
             let handle = ZControlSpec.metrics.handleFrame(screenWidth: physical.width,
                                                           screenHeight: physical.height,
                                                           mirrored: placement.edge == .left)
@@ -1078,6 +1088,22 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    /// ZS grows the whole column from 0.77 to 1.0 with a fade in 166.6 ms, ease-out, every button at once (#W522).
+    private func animateExpansion(_ views: [UIView]) {
+        for view in views {
+            view.alpha = 0
+            view.transform = CGAffineTransform(scaleX: ZControlMetrics.expandScaleFrom,
+                                               y: ZControlMetrics.expandScaleFrom)
+        }
+        UIView.animate(withDuration: ZControlMetrics.expandAnimationDuration, delay: 0,
+                       options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
+            for view in views {
+                view.alpha = 1
+                view.transform = .identity
+            }
+        }
+    }
+
     private func layoutExpanded() {
         ZControlSpec.scale = designScale
         guard expanded else {
@@ -1115,6 +1141,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             }
             place(leftColumn, frames.left)
             place(rightColumn, frames.right)
+            animateExpansion(leftColumn.arrangedSubviews + rightColumn.arrangedSubviews)
             NSLog("[ZControl] expanded ready buttons=%d columns=2", sideRow.arrangedSubviews.count
                   + leftColumn.arrangedSubviews.count + rightColumn.arrangedSubviews.count)
             updateProbe()
@@ -1146,6 +1173,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
                   NSCoder.string(for: sideRow.arrangedSubviews[0].frame),
                   NSCoder.string(for: sideRow.arrangedSubviews[1].frame))
         }
+        animateExpansion(sideRow.arrangedSubviews)
         NSLog("[ZControl] expanded ready buttons=%d", sideRow.arrangedSubviews.count)
         updateProbe()
     }
