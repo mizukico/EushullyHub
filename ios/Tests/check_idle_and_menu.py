@@ -27,6 +27,19 @@ def function_body(text: str, signature: str) -> str:
     raise SystemExit(f"unbalanced braces after {signature}")
 
 
+def struct_body(text: str, signature: str) -> str:
+    start = text.index(signature)
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:index + 1]
+    raise SystemExit(f"unbalanced braces after {signature}")
+
+
 def main() -> int:
     text = SOURCE.read_text(encoding="utf-8")
     problems: list[str] = []
@@ -61,6 +74,22 @@ def main() -> int:
         problems.append("expanded forces alpha 1: markBarActive does not stop when the column is open")
     if "idleTimer?.invalidate()" not in idle:
         problems.append("expanded forces alpha 1: markBarActive does not cancel the running timer")
+
+
+    # 4. the sheet host: white title on the dark card, dark appearance, and no nested navigation view in the sheets
+    host = function_body(text, "final class ZGlassSheetHost")
+    if "titleLabel.textColor = .white" not in host:
+        problems.append("sheet title is white: the glass host title is not white")
+    if "overrideUserInterfaceStyle = .dark" not in host:
+        problems.append("sheet uses dark appearance: the glass host does not force the dark style")
+    for signature, name in (("private struct ZModifierSheet: View", "modifier"),
+                            ("private struct ZGamepadSheet: View", "gamepad")):
+        body = struct_body(text, signature)
+        code = "\n".join(line for line in body.splitlines() if not line.strip().startswith("//"))
+        if "NavigationView" in code:
+            problems.append(f"no nested navigation view: the {name} sheet still wraps a NavigationView")
+        if "GlassReadable()" not in code:
+            problems.append(f"no nested navigation view: the {name} sheet lost GlassReadable()")
 
     for problem in problems:
         print("VIOLATION", problem)

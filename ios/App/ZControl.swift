@@ -311,7 +311,10 @@ final class ZGlassSheetHost: UIViewController {
             card.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -ZControlSpec.pt(16))
         ])
 
-        titleLabel.textColor = ZGlass.ink
+        // The card is dark glass: force the dark appearance so SwiftUI's Form and Text draw light text on it (#W715 3).
+        overrideUserInterfaceStyle = .dark
+        card.overrideUserInterfaceStyle = .dark
+        titleLabel.textColor = .white   // dark card (#W715 1)
         titleLabel.font = .systemFont(ofSize: ZControlSpec.panelTitleSize, weight: .bold)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         card.contentView.addSubview(titleLabel)
@@ -540,63 +543,40 @@ private struct GlassReadable: ViewModifier {
 }
 
 private struct ZModifierSheet: View {
-    @Environment(\.dismiss) private var dismiss
     let game: InstalledGame
 
     /// The catalogue decides whether there is anything to modify; without one the page must say so in visible text
     /// instead of rendering an empty Form (#W515 2).
     private var hasData: Bool { game.catalog != nil }
 
+    /// No NavigationView and no Done toolbar: the glass host draws the single title and the close button (#W715 2).
     var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                if !hasData {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(HubLanguage.text("No modifier entries are defined for this game yet."))
-                            .font(.headline)
-                        Text(HubLanguage.text("Game speed above is always available."))
-                            .font(.caption)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
+        VStack(spacing: 0) {
+            if !hasData {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(HubLanguage.text("No modifier entries are defined for this game yet."))
+                        .font(.headline)
+                    Text(HubLanguage.text("Game speed above is always available."))
+                        .font(.caption)
                 }
-                GameModifierView(game: game, live: true)
-                    .modifier(GlassReadable())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
             }
-                .navigationTitle(HubLanguage.text("Modifier"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(HubLanguage.text("Done")) { dismiss() }
-                    }
-                }
+            GameModifierView(game: game, live: true)
+                .modifier(GlassReadable())
         }
-        .navigationViewStyle(.stack)
-        .tint(HubTheme.primary)
         .background(GlassBackground())
     }
 }
 
 private struct ZGamepadSheet: View {
-    @Environment(\.dismiss) private var dismiss
     let gameID: String
     let onSave: () -> Void
 
     var body: some View {
-        NavigationView {
-            GamepadSettingsView(gameID: gameID, onSave: onSave)
-                .modifier(GlassReadable())
-                .navigationTitle(HubLanguage.text("Gamepad and touch controls"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(HubLanguage.text("Done")) { dismiss() }
-                    }
-                }
-        }
-        .navigationViewStyle(.stack)
-        .tint(HubTheme.primary)
-        .background(GlassBackground())
+        GamepadSettingsView(gameID: gameID, onSave: onSave)
+            .modifier(GlassReadable())
+            .background(GlassBackground())
     }
 }
 
