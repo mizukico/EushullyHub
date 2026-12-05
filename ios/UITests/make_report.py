@@ -133,6 +133,7 @@ def main():
     parser.add_argument("--xcresult", required=True)
     parser.add_argument("--attachments", default="")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--baseline", default="")
     parser.add_argument("--device", default="")
     parser.add_argument("--commit", default="")
     parser.add_argument("--ref", default="")
@@ -177,6 +178,7 @@ def main():
         "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "run": {
             "githubRunId": args.run,
+            "baseline": args.baseline,
             "commit": args.commit,
             "ref": args.ref,
             "simulator": args.device,
@@ -201,6 +203,7 @@ def main():
         "# UI 验收报告（iOS 模拟器 / XCUITest）",
         "",
         f"- 运行：GitHub Actions run `{args.run}`，提交 `{args.commit}`，分支 `{args.ref}`",
+        f"- 产品基线（最后改动 ios/App 的提交）：`{args.baseline}`",
         f"- 模拟器：`{args.device}`",
         f"- 结果：**{passed} 通过 / {failed} 失败 / {skipped} 跳过**（共 {len(tests)} 条）",
     ]
