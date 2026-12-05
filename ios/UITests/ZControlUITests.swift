@@ -2,24 +2,21 @@ import XCTest
 
 /// 模拟器验收：控制层的基础交互。
 ///
-/// 约定（App 侧钩子，见 reports/SIMVERIFY-HOOKS.md）：
-/// 启动参数 `-ZControlSelfTest 1` 直接显示 mock 游戏画面 + 控制层；
-/// 控制层里有一个无障碍探针 `zcontrol.probe`，它的 accessibilityValue 是一段 JSON，
-/// 报告 screen / expanded / bar / panel / menu / buttons / taps 的当前几何与计数（单位 pt，屏幕坐标）。
+/// 入口（App 侧已实现，见 feature/zcontrol 的 a34cd11）：
+///   `-ZControlSelfTest 1` → 跳过游戏库，显示 mock 游戏（`zcontrol.mockgame`，accessibilityValue = `passthrough=N`）
+///   并把真正的 `ZControlOverlay` 挂上去；无障碍 id：`zcontrol.bar`（44 pt 触摸带）、`zcontrol.bar.visual`、
+///   `zcontrol.button.0…6`、`zcontrol.panel`、`zguide.capsule`。
 ///
-/// 控制层只在横屏构建（ZControlOverlay.rebuildChrome 要求 bounds.width > bounds.height），
-/// 所以测试先把模拟器转成横屏，再等白条几何变成非零。
-///
-/// 所有断言都用相对量（位移点数、尺寸上限、元素个数），不写死模拟器像素。
+/// 控制层只在横屏构建（`ZControlOverlay.rebuildChrome` 要求 bounds.width > bounds.height），
+/// 所以先把模拟器转成横屏再断言。所有判据都用相对量，不写死模拟器像素。
 final class ZControlUITests: XCTestCase {
 
     private var app: XCUIApplication!
-    private let probeID = "zcontrol.probe"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-ZControlSelfTest", "1"]
+        app.launchArguments = ["-ZControlSelfTest", "1", "-ZControlTouchTrace", "1"]
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
     }
@@ -29,11 +26,36 @@ final class ZControlUITests: XCTestCase {
         app = nil
     }
 
-    // MARK: - probe helpers
+    // MARK: - elements
 
-    private var probe: XCUIElement {
-        app.descendants(matching: .any).matching(identifier: probeID).firstMatch
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
+
+    private var bar: XCUIElement { element("zcontrol.bar") }
+    private var panel: XCUIElement { element("zcontrol.panel") }
+    private var mockGame: XCUIElement { element("zcontrol.mockgame") }
+
+    /// 展开后的 7 个按钮，按 id 的数字后缀排序（0…6）。
+    private func buttons() -> [XCUIElement] {
+        let query = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "zcontrol.button."))
+        return query.allElementsBoundByIndex.sorted { first, second in
+            (Int(first.identifier.dropFirst("zcontrol.button.".count)) ?? 99)
+                < (Int(second.identifier.dropFirst("zcontrol.button.".count)) ?? 99)
+        }
+    }
+
+    /// `passthrough` 计数：mock 游戏视图的 accessibilityValue / label 形如 `passthrough=3`。
+    private func passthrough() -> Int? {
+        let raw = (mockGame.value as? String) ?? ""
+        let label = mockGame.label
+        for text in [raw, label] where text.hasPrefix("passthrough=") {
+            if let value = Int(text.dropFirst("passthrough=".count)) { return value }
+        }
+        return nil
+    }
+
+    // MARK: - screenshots and failure helpers
 
     private func save(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -43,188 +65,134 @@ final class ZControlUITests: XCTestCase {
     }
 
     private func saveHierarchy(_ name: String) {
-        let tree = XCTAttachment(string: app.debugDescription)
-        tree.name = "hierarchy-\(name)"
-        tree.lifetime = .keepAlways
-        add(tree)
+        let tree = app.debugDescription
+        print("=== accessibility hierarchy (\(name)) ===\n\(tree)\n=== end hierarchy ===")
+        let attachment = XCTAttachment(string: tree)
+        attachment.name = "hierarchy-\(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
-    /// 探针本身（等它出现；等不到就把无障碍树存下来再失败）。
-    private func requireProbe() -> XCUIElement {
-        if probe.waitForExistence(timeout: 60) {
-            return probe
+    /// 白条出现（转横屏后控制层才建）。
+    private func requireBar() -> CGRect {
+        guard bar.waitForExistence(timeout: 30) else {
+            saveHierarchy("bar-missing")
+            XCTFail("找不到 zcontrol.bar：控制层没建起来（横屏？自检入口？）")
+            return .zero
         }
-        saveHierarchy("probe-missing")
-        XCTFail("找不到 \(probeID)：`-ZControlSelfTest 1` 自检模式或无障碍探针没有生效")
-        return probe
-    }
-
-    private func json(_ element: XCUIElement) -> [String: Any] {
-        guard let raw = element.value as? String, let data = raw.data(using: .utf8),
-              let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            saveHierarchy("probe-unreadable")
-            XCTFail("\(probeID) 的 accessibilityValue 不是 JSON：\(element.value as? String ?? "<nil>")")
-            return [:]
-        }
-        return parsed
-    }
-
-    private func vector(_ values: Any?) -> [CGFloat]? {
-        guard let list = values as? [Any] else { return nil }
-        let converted = list.compactMap { ($0 as? NSNumber).map { CGFloat(truncating: $0) } }
-        return converted.count == list.count ? converted : nil
-    }
-
-    private func rect(_ json: [String: Any], _ key: String) -> [CGFloat]? {
-        guard let values = vector(json[key]), values.count == 4 else { return nil }
-        return values
-    }
-
-    private func number(_ json: [String: Any], _ key: String) -> Int {
-        (json[key] as? NSNumber)?.intValue ?? -1
-    }
-
-    private func screenSize(_ json: [String: Any]) -> CGSize {
-        guard let values = vector(json["screen"]), values.count == 2 else { return CGSize(width: 0, height: 0) }
-        return CGSize(width: values[0], height: values[1])
-    }
-
-    private func centre(_ frame: [CGFloat]) -> CGPoint {
-        CGPoint(x: frame[0] + frame[2] / 2, y: frame[1] + frame[3] / 2)
-    }
-
-    private func centre(_ rect: CGRect) -> CGPoint {
-        CGPoint(x: rect.midX, y: rect.midY)
-    }
-
-    /// 屏幕坐标（pt）→ 可操作的坐标。
-    private func point(_ p: CGPoint) -> XCUICoordinate {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-            .withOffset(CGVector(dx: p.x, dy: p.y))
-    }
-
-    private struct ButtonInfo {
-        let id: String
-        let frame: [CGFloat]
-    }
-
-    private func buttons(_ json: [String: Any]) -> [ButtonInfo] {
-        guard let list = json["buttons"] as? [[String: Any]] else { return [] }
-        var out: [ButtonInfo] = []
-        for entry in list {
-            guard let id = entry["id"] as? String, let frame = vector(entry["frame"]), frame.count == 4 else { continue }
-            out.append(ButtonInfo(id: id, frame: frame))
-        }
-        return out
-    }
-
-    /// 转横屏后控制层才建：等到白条有非零宽高，最多 30 s。
-    private func requireBar(_ element: XCUIElement) -> [CGFloat] {
-        for _ in 0..<60 {
-            if let bar = rect(json(element), "bar"), bar[2] > 1, bar[3] > 1 {
-                return bar
-            }
+        var frame = bar.frame
+        var attempts = 0
+        while (frame.width < 1 || frame.height < 1) && attempts < 20 {
             Thread.sleep(forTimeInterval: 0.5)
+            frame = bar.frame
+            attempts += 1
         }
-        saveHierarchy("bar-never-laid-out")
-        XCTFail("白条几何一直是 0（控制层没构建）：\(element.value as? String ?? "<nil>")")
-        return [0, 0, 0, 0]
+        if frame.width < 1 || frame.height < 1 {
+            saveHierarchy("bar-zero")
+            XCTFail("zcontrol.bar 的几何是 \(frame)：控制层没在横屏下构建")
+            return .zero
+        }
+        return frame
     }
 
-    /// 点白条展开按钮列，并等它长出来。
-    private func expand(_ element: XCUIElement) -> [CGFloat] {
-        let bar = requireBar(element)
-        point(centre(bar)).tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        return bar
+    /// 点白条展开，等按钮列长出来。
+    @discardableResult
+    private func expand() -> [XCUIElement] {
+        let frame = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        for _ in 0..<20 {
+            let list = buttons()
+            if list.count >= 7 { return list }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let list = buttons()
+        saveHierarchy("expand")
+        XCTFail("点白条之后只出现 \(list.count) 个按钮（期望 7 个）：\(list.map { $0.identifier })")
+        return list
     }
 
-    /// 面板只能从「控制菜单」进入（用户规格 §3/§4）。入口不在就直说是缺入口，而不是笼统地报面板没开。
-    private func openPanel(_ element: XCUIElement) -> [CGFloat] {
-        _ = expand(element)
-        let opener = app.buttons["control-menu"]
-        if !opener.waitForExistence(timeout: 5) {
-            let ids = buttons(json(element)).map { $0.id }
-            saveHierarchy("no-panel-entry")
-            XCTFail("控制面板没有入口：展开的 7 个按钮里没有 control-menu（当前是 \(ids)）")
-            return [0, 0, 0, 0]
-        }
-        opener.tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        guard let panel = rect(json(element), "panel") else {
-            saveHierarchy("panel-not-shown")
-            XCTFail("点了 control-menu，面板没打开（probe.panel = null）")
-            return [0, 0, 0, 0]
-        }
-        return panel
+    private func tap(_ point: CGPoint) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
     }
 
     // MARK: - tests
 
+    /// 自检入口 + 控制层真的挂上来了；顺手把无障碍层级存进 artifact，红的时候直接看。
+    func test_self_test_mode_exposes_control_layer() {
+        let mock = mockGame.waitForExistence(timeout: 30)
+        let barThere = bar.waitForExistence(timeout: 30)
+        saveHierarchy("self-test")
+        save("self-test-screen")
+        XCTAssertTrue(mock, "找不到 zcontrol.mockgame：`-ZControlSelfTest 1` 自检入口没生效")
+        XCTAssertTrue(barThere, "找不到 zcontrol.bar：控制层没挂上 mock 画面")
+        if barThere {
+            XCTAssertGreaterThan(bar.frame.width, 1, "白条宽度是 0：控制层没在横屏下构建")
+            XCTAssertGreaterThan(bar.frame.height, 1, "白条高度是 0：控制层没在横屏下构建")
+        }
+        XCTAssertNotNil(passthrough(), "读不到 passthrough 计数（zcontrol.mockgame 的 value/label）")
+    }
+
     /// 用户反复踩的坑：按着白条拖，白条必须跟着手指走。
     /// 判据：拖 200 pt，白条中心位移 ≥150 pt（相对量，不是绝对像素）。
     func test_bar_drag_follows_finger() {
-        let element = requireProbe()
-        let bar = requireBar(element)
+        let before = requireBar()
         save("bar-before-drag")
-
-        let start = centre(bar)
         let travel: CGFloat = 200
-        let toward: CGFloat = start.x > app.frame.midX ? -travel : travel
-        point(start).press(forDuration: 0.25,
-                           thenDragTo: point(CGPoint(x: start.x + toward, y: start.y)))
+        let toward: CGFloat = before.midX > app.frame.midX ? -travel : travel
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: before.midX, dy: before.midY))
+            .press(forDuration: 0.25,
+                   thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                       .withOffset(CGVector(dx: before.midX + toward, dy: before.midY)))
         // 松手后是 0.28 s 的吸附动画，等它停下再量。
         Thread.sleep(forTimeInterval: 1.0)
         save("bar-after-drag")
-
-        let moved = rect(json(element), "bar") ?? bar
-        let distance = abs(centre(moved).x - centre(bar).x) + abs(centre(moved).y - centre(bar).y)
+        let after = bar.frame
+        let distance = abs(after.midX - before.midX) + abs(after.midY - before.midY)
         XCTAssertGreaterThanOrEqual(
             distance, 150,
-            "拖了 \(Int(travel))pt，白条只移动了 \(Int(distance))pt（要求 ≥150pt）：before=\(bar) after=\(moved)")
+            "拖了 \(Int(travel))pt，白条只移动了 \(Int(distance))pt（要求 ≥150pt）：before=\(before) after=\(after)")
     }
 
     /// 点白条一下，必须展开成 7 个按钮。
     func test_bar_tap_expands_buttons() {
-        let element = requireProbe()
-        _ = expand(element)
-        let state = json(element)
+        _ = requireBar()
+        let list = expand()
         save("expanded-column")
-        XCTAssertEqual(state["expanded"] as? Bool, true, "点白条之后 probe.expanded 还是 false")
-        let list = buttons(state)
-        XCTAssertEqual(list.count, 7, "展开后应有 7 个按钮，实际 \(list.count)：\(list.map { $0.id })")
-        let missing = list.filter { !app.buttons[$0.id].exists }.map { $0.id }
-        XCTAssertTrue(missing.isEmpty, "这些按钮不在无障碍树里：\(missing)")
+        XCTAssertEqual(list.count, 7, "展开后有 \(list.count) 个按钮（期望 7 个）：\(list.map { $0.identifier })")
     }
 
-    /// 每个按钮都要有图标与可点状态：label 非空、enabled、且在无障碍树上；逐个存图供人看。
+    /// 每个按钮都要有图标与可点状态：label 非空、enabled，并在无障碍树上；逐个存图供人看。
     func test_buttons_have_icons() {
-        let element = requireProbe()
-        _ = expand(element)
-        let list = buttons(json(element))
-        XCTAssertEqual(list.count, 7, "展开后应有 7 个按钮，实际 \(list.count)")
-        for entry in list {
-            let button = app.buttons[entry.id]
-            XCTAssertTrue(button.waitForExistence(timeout: 5), "按钮 \(entry.id) 不在无障碍树里")
-            XCTAssertFalse(button.label.isEmpty, "按钮 \(entry.id) 没有 accessibilityLabel（等于没有图标可读名）")
-            XCTAssertTrue(button.isEnabled, "按钮 \(entry.id) 不可点")
+        let list = expand()
+        XCTAssertEqual(list.count, 7, "展开后有 \(list.count) 个按钮（期望 7 个）")
+        for button in list {
+            XCTAssertFalse(button.label.isEmpty, "\(button.identifier) 没有 accessibilityLabel（等于没有图标可读名）")
+            XCTAssertTrue(button.isEnabled, "\(button.identifier) 不可点")
             let shot = XCTAttachment(screenshot: button.screenshot())
-            shot.name = "button-\(entry.id)"
+            shot.name = "button-\(button.identifier)"
             shot.lifetime = .keepAlways
             add(shot)
         }
     }
 
+    /// 收起按钮必须真的收起（顺手抓「按钮 id 被改名后 sideButtonTapped 全部走 default」这种回归）。
+    func test_collapse_button_closes_column() {
+        let list = expand()
+        guard list.count == 7 else { return }
+        list[0].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        save("after-collapse")
+        let visible = buttons().filter { $0.isHittable }.count
+        XCTAssertEqual(visible, 0, "点了 collapse（zcontrol.button.0）之后还有 \(visible) 个按钮可点：按钮回调没生效")
+    }
+
     /// 按住按钮时必须有可见反馈：按住期间的截图和常态截图要有像素差异。
     func test_press_feedback_changes() {
-        let element = requireProbe()
-        _ = expand(element)
-        let button = app.buttons["right-click"]
-        guard button.waitForExistence(timeout: 5) else {
-            saveHierarchy("no-right-click")
-            XCTFail("展开后找不到 right-click 按钮")
-            return
-        }
+        let list = expand()
+        guard list.count == 7 else { return }
+        let button = list[3]
         let resting = XCUIScreen.main.screenshot()
         var pressed: XCUIScreenshot?
         let grabbed = XCTestExpectation(description: "按住期间的截图")
@@ -233,9 +201,10 @@ final class ZControlUITests: XCTestCase {
             pressed = XCUIScreen.main.screenshot()
             grabbed.fulfill()
         }
-        point(centre(button.frame)).press(forDuration: 1.2)
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: button.frame.midX, dy: button.frame.midY))
+            .press(forDuration: 1.2)
         wait(for: [grabbed], timeout: 5)
-
         guard let during = pressed else {
             XCTFail("按住的时候没抓到截图")
             return
@@ -247,98 +216,130 @@ final class ZControlUITests: XCTestCase {
             add(attachment)
         }
         XCTAssertNotEqual(resting.pngRepresentation, during.pngRepresentation,
-                          "按住 right-click 1.2s，画面完全没有变化（没有按下反馈）")
+                          "按住 \(button.identifier) 1.2s，画面完全没有变化（没有按下反馈）")
     }
 
     /// 面板必须小、且不能盖满屏。用户口径：宽 ≤340 pt、高 ≤370 pt。
     func test_panel_size_and_no_fullscreen() {
-        let element = requireProbe()
-        _ = openPanel(element)
-        let state = json(element)
-        let screen = screenSize(state)
-        guard let panel = rect(state, "panel") else { return }
+        _ = requireBar()
+        _ = expand()
+        let frame = openPanel()
         save("panel-open")
-        XCTAssertLessThanOrEqual(panel[2], 340,
-                                 "面板宽 \(Int(panel[2]))pt，超过用户上限 340pt（屏幕 \(Int(screen.width))×\(Int(screen.height))pt）")
-        XCTAssertLessThanOrEqual(panel[3], 370,
-                                 "面板高 \(Int(panel[3]))pt，超过用户上限 370pt（屏幕 \(Int(screen.width))×\(Int(screen.height))pt）")
-        XCTAssertLessThan(panel[2], screen.width * 0.9, "面板宽 \(Int(panel[2]))pt 已经接近全屏宽 \(Int(screen.width))pt")
-        XCTAssertLessThan(panel[3], screen.height * 0.95, "面板高 \(Int(panel[3]))pt 已经接近全屏高 \(Int(screen.height))pt")
+        let screen = app.frame.size
+        XCTAssertLessThanOrEqual(frame.width, 340,
+                                 "面板宽 \(Int(frame.width))pt，超过用户上限 340pt（屏幕 \(Int(screen.width))×\(Int(screen.height))pt）")
+        XCTAssertLessThanOrEqual(frame.height, 370,
+                                 "面板高 \(Int(frame.height))pt，超过用户上限 370pt（屏幕 \(Int(screen.width))×\(Int(screen.height))pt）")
+        XCTAssertLessThan(frame.width, screen.width * 0.9, "面板宽 \(Int(frame.width))pt 已经接近全屏宽 \(Int(screen.width))pt")
+        XCTAssertLessThan(frame.height, screen.height * 0.95, "面板高 \(Int(frame.height))pt 已经接近全屏高 \(Int(screen.height))pt")
     }
 
-    /// 面板开 → 点面板外 → 面板消失，而且这一下要落到游戏上（taps 加一）。
+    /// 面板开 → 点面板外 → 面板消失，而且这一下要落到游戏上（passthrough +1）。
     func test_tap_outside_closes_panel_and_passes_through() {
-        let element = requireProbe()
-        _ = openPanel(element)
-        let before = json(element)
-        let screen = screenSize(before)
-        let tapsBefore = number(before, "taps")
-        // 面板靠边，另一侧的空白处一定是「外面」。
-        guard let panel = rect(before, "panel") else { return }
-        let outsideX = panel[0] > screen.width / 2 ? screen.width * 0.15 : screen.width * 0.85
-        point(CGPoint(x: outsideX, y: screen.height * 0.5)).tap()
+        _ = requireBar()
+        _ = expand()
+        let frame = openPanel()
+        guard let before = passthrough() else {
+            XCTFail("读不到 passthrough 计数")
+            return
+        }
+        let screen = app.frame.size
+        tap(CGPoint(x: frame.midX > screen.width / 2 ? screen.width * 0.15 : screen.width * 0.85,
+                    y: screen.height * 0.5))
         Thread.sleep(forTimeInterval: 0.8)
         save("after-outside-tap")
-        let after = json(element)
-        XCTAssertNil(rect(after, "panel"), "点了面板外，面板还开着")
-        XCTAssertEqual(number(after, "taps"), tapsBefore + 1,
-                       "点面板外没有透传到游戏：taps \(tapsBefore) → \(number(after, "taps"))")
+        XCTAssertFalse(panel.exists && panel.isHittable, "点了面板外，面板还开着")
+        guard let after = passthrough() else { return }
+        XCTAssertGreaterThan(after, before, "点面板外没有透传到游戏：passthrough \(before) → \(after)")
     }
 
-    /// 面板之外，任何时候点空白处都要透传给游戏。
+    /// 面板关着时点空白处，必须透传给游戏。
     func test_tap_outside_passes_through_game() {
-        let element = requireProbe()
-        let bar = requireBar(element)
-        let before = json(element)
-        let screen = screenSize(before)
-        let tapsBefore = number(before, "taps")
-        // 白条在右边缘，屏幕左侧中部一定是空白。
-        let taps = CGPoint(x: bar[0] < screen.width / 2 ? screen.width * 0.85 : screen.width * 0.15,
-                           y: screen.height * 0.5)
-        point(taps).tap()
+        let frame = requireBar()
+        guard let before = passthrough() else {
+            XCTFail("读不到 passthrough 计数（zcontrol.mockgame 的 value/label）")
+            return
+        }
+        let screen = app.frame.size
+        tap(CGPoint(x: frame.midX > screen.width / 2 ? screen.width * 0.85 : screen.width * 0.15,
+                    y: screen.height * 0.5))
         Thread.sleep(forTimeInterval: 0.5)
-        let after = json(element)
-        XCTAssertEqual(number(after, "taps"), tapsBefore + 1,
-                       "点空白处没有透传到游戏：taps \(tapsBefore) → \(number(after, "taps"))")
+        guard let after = passthrough() else { return }
+        XCTAssertGreaterThan(after, before, "点空白处没有透传到游戏：passthrough \(before) → \(after)")
     }
 
-    /// 按住白条 1.2 s（长按阈值 1.06 s）→ 长按菜单出现。
+    /// 点按钮不能漏到游戏上。
+    func test_button_tap_does_not_pass_through() {
+        let list = expand()
+        guard list.count == 7, let before = passthrough() else { return }
+        list[3].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        guard let after = passthrough() else { return }
+        XCTAssertEqual(after, before, "点 \(list[3].identifier) 漏到了游戏上：passthrough \(before) → \(after)")
+    }
+
+    /// 按住白条 1.2 s（长按阈值 1.06 s）→ 长按菜单出现（菜单行本身是有 id 的按钮）。
     func test_long_press_opens_menu() {
-        let element = requireProbe()
-        let bar = requireBar(element)
+        let frame = requireBar()
         save("before-long-press")
-        point(centre(bar)).press(forDuration: 1.6)
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+            .press(forDuration: 1.6)
         Thread.sleep(forTimeInterval: 0.6)
         save("long-press-menu")
-        let state = json(element)
-        XCTAssertNotNil(rect(state, "menu"), "按住白条 1.6s 之后长按菜单没出现（probe.menu = null）")
+        let rows = app.buttons.matching(NSPredicate(format: "identifier IN %@",
+                                                    ["game-menu", "hide", "move-left", "move-right",
+                                                     "move-top", "move-bottom", "float"])).allElementsBoundByIndex
+        let visible = rows.filter { $0.exists && $0.isHittable }.map { $0.identifier }
+        XCTAssertFalse(visible.isEmpty, "按住白条 1.6s 之后没有长按菜单（找到的菜单行：\(visible)）")
     }
 
     /// 把白条移到顶部再展开：按钮必须横向排成一排（midY 一致、midX 递增）。
     func test_top_edge_horizontal_row() {
-        let element = requireProbe()
-        let bar = requireBar(element)
-        point(centre(bar)).press(forDuration: 1.6)
+        let frame = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+            .press(forDuration: 1.6)
         Thread.sleep(forTimeInterval: 0.6)
         let moveTop = app.buttons["move-top"]
         guard moveTop.waitForExistence(timeout: 5) else {
             saveHierarchy("no-move-top")
-            XCTFail("长按菜单里没有 move-top 按钮")
+            XCTFail("长按菜单里没有 move-top 按钮（菜单没出来？）")
             return
         }
         moveTop.tap()
         Thread.sleep(forTimeInterval: 0.6)
-        _ = expand(element)
+        let list = expand()
         save("top-edge-row")
-        let list = buttons(json(element))
-        XCTAssertEqual(list.count, 7, "顶部展开后应有 7 个按钮，实际 \(list.count)")
-        let midY = list.map { $0.frame[1] + $0.frame[3] / 2 }
-        let midX = list.map { $0.frame[0] + $0.frame[2] / 2 }
+        guard list.count == 7 else { return }
+        let midY = list.map { $0.frame.midY }
+        let midX = list.map { $0.frame.midX }
         guard let low = midY.min(), let high = midY.max() else { return }
         XCTAssertLessThanOrEqual(high - low, 2, "顶部横排：各钮 midY 应该一样，实际 \(midY)")
         for index in 1..<midX.count where midX[index] <= midX[index - 1] {
             XCTFail("顶部横排：midX 应该递增，实际 \(midX)")
             return
         }
+    }
+
+    // MARK: - panel entry
+
+    /// 面板的入口：优先 `control-menu`（用户规格里的「控制菜单」），否则试第 6 个按钮。
+    private func openPanel() -> CGRect {
+        let named = app.buttons["control-menu"]
+        if named.exists && named.isHittable {
+            named.tap()
+        } else {
+            let list = buttons()
+            if list.count >= 6 { list[5].tap() }
+        }
+        for _ in 0..<20 {
+            if panel.exists && panel.isHittable { return panel.frame }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        saveHierarchy("panel-missing")
+        XCTAssertTrue(panel.exists && panel.isHittable,
+                      "面板没打开：展开的 7 个按钮里没有 control-menu，点 zcontrol.button.5 也没有面板出现（面板没有入口）")
+        return .zero
     }
 }

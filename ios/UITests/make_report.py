@@ -12,14 +12,17 @@ import subprocess
 import sys
 
 EXPECTATIONS = {
+    "test_self_test_mode_exposes_control_layer": "`-ZControlSelfTest 1` 进 mock 画面，控制层挂上来（zcontrol.mockgame / zcontrol.bar 都在，白条几何非零）",
     "test_bar_drag_follows_finger": "按住白条向屏幕内侧拖 200pt，白条中心位移 ≥150pt",
-    "test_bar_tap_expands_buttons": "点白条 → expanded=true，展开出现 7 个按钮且都在无障碍树上",
-    "test_buttons_have_icons": "7 个按钮都能找到、label 非空、可点；逐个存图",
-    "test_press_feedback_changes": "按住 right-click 1.2s 的截图与常态截图有像素差异",
-    "test_panel_size_and_no_fullscreen": "面板宽 ≤340pt、高 ≤370pt，且不接近全屏（宽 <90%、高 <95%）",
-    "test_tap_outside_closes_panel_and_passes_through": "面板开 → 点面板外 → 面板消失，且游戏收到这次点击（taps +1）",
-    "test_tap_outside_passes_through_game": "面板关时点空白处 → 游戏收到点击（taps +1）",
-    "test_long_press_opens_menu": "按住白条 1.6s（阈值 1.06s）→ 长按菜单出现",
+    "test_bar_tap_expands_buttons": "点白条 → 展开出现 7 个 zcontrol.button.N",
+    "test_buttons_have_icons": "7 个按钮都有 label、都可点；逐个存图",
+    "test_collapse_button_closes_column": "点 zcontrol.button.0（collapse）→ 按钮列收起（没有可点的按钮）",
+    "test_press_feedback_changes": "按住 zcontrol.button.3 1.2s 的截图与常态截图有像素差异",
+    "test_panel_size_and_no_fullscreen": "面板能打开，宽 ≤340pt、高 ≤370pt，且不接近全屏（宽 <90%、高 <95%）",
+    "test_tap_outside_closes_panel_and_passes_through": "面板开 → 点面板外 → 面板消失，且游戏收到这次点击（passthrough +1）",
+    "test_tap_outside_passes_through_game": "面板关时点空白处 → 游戏收到点击（passthrough +1）",
+    "test_button_tap_does_not_pass_through": "点 zcontrol.button.3 → passthrough 不变（按钮上的点击不漏给游戏）",
+    "test_long_press_opens_menu": "按住白条 1.6s（阈值 1.06s）→ 长按菜单出现（菜单行按钮可点）",
     "test_top_edge_horizontal_row": "白条移到顶部再展开 → 7 个按钮 midY 一致、midX 递增",
 }
 
