@@ -32,10 +32,10 @@ def main() -> None:
             exported = str(attachment.get("exportedFileName") or "")
             if not suggested.startswith("ours-") or not exported:
                 continue
-            # "ours-collapsed.png_0_<uuid>.png" -> "ours-collapsed.png"
+            # "ours-collapsed_0_<uuid>.png" -> "ours-collapsed.png"；"…_0_<uuid>.json" -> "…json"
             name = suggested.split("_0_")[0]
-            if "." not in name:
-                name += ".txt"
+            suffix = suggested.rsplit(".", 1)[-1].lower() if "." in suggested else "txt"
+            name = f"{name}.{suffix}"
             source = os.path.join(args.source, exported)
             if not os.path.isfile(source):
                 continue

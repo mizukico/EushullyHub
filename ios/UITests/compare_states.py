@@ -35,13 +35,13 @@ FRAMES = {
 # 期望值（pt），每条都写清来源；原型上量得出来的会在运行时覆盖掉。
 EXPECTED = {
     "collapsed": [
-        ("bar.width", 9 * SCALE, "设计 9 × 0.5585"),
-        ("bar.height", 113 * SCALE, "设计 113 × 0.5585"),
+        ("bar.width", 9 * SCALE, "设计 9 × 0.5585（视觉条）"),
+        ("bar.height", 113 * SCALE, "设计 113 × 0.5585（视觉条）"),
     ],
     "expanded": [
         ("button.width", 52.0, "用户定稿 52×52"),
-        ("button.height", 52.0, "用户定稿 52×52"),
-        ("button.pitch", 60.33, "用户定稿 纵向间距 60.3"),
+        ("button.height", 52.0, "用户定稿 52×52（取中位数）"),
+        ("button.pitch", 60.33, "用户定稿 纵向间距 60.3（取中位数）"),
         ("column.rightMargin", 78.0, "用户：整簇距屏幕右边约 78pt"),
         ("handle.width", 22.0, "用户定稿手柄 22.0"),
         ("handle.height", 111.3, "用户定稿手柄 111.3"),
@@ -155,18 +155,27 @@ def main():
 
         measured = {}
         bar = frame_of(elements.get("bar"))
+        visual = frame_of(elements.get("barVisual"))
         buttons = elements.get("buttons") or []
+        buttonFrames = [f for f in (frame_of(entry.get("frame")) for entry in buttons) if f]
         if bar:
             measured["bar"] = bar
-        if buttons:
-            first = frame_of(buttons[0].get("frame"))
-            second = frame_of(buttons[1].get("frame")) if len(buttons) > 1 else None
-            measured["button"] = first
-            measured["buttonPitch"] = (second[1] - first[1]) if second else None
-            measured["columnRight"] = CANVAS[0] - (first[0] + first[2])
-        visual = frame_of(elements.get("barVisual"))
         if visual:
+            measured["barVisual"] = visual
             measured["handle"] = visual
+        if buttonFrames:
+            first = buttonFrames[0]
+            measured["button"] = first
+            heights = sorted(f[3] for f in buttonFrames)
+            pitches = sorted(buttonFrames[index][1] - buttonFrames[index - 1][1]
+                             for index in range(1, len(buttonFrames)))
+            measured["buttonHeightMedian"] = heights[len(heights) // 2]
+            measured["buttonHeightMin"] = heights[0]
+            measured["buttonPitchMedian"] = pitches[len(pitches) // 2] if pitches else None
+        # 「整簇距屏幕右边」按簇的最右边缘算（钮列 + 手柄），不是按钮列自己的 x
+        rights = [f[0] + f[2] for f in buttonFrames] + ([visual[0] + visual[2]] if visual else [])
+        if rights:
+            measured["columnRight"] = CANVAS[0] - max(rights)
         if state == "collapsed":
             prototype_bar = measure_prototype_bar(prototype)
             if prototype_bar:
@@ -174,16 +183,16 @@ def main():
 
         for item, expected, source in EXPECTED[state]:
             actual = None
-            if item == "bar.width" and bar:
-                actual = bar[2]
-            elif item == "bar.height" and bar:
-                actual = bar[3]
+            if item == "bar.width":
+                actual = (visual or bar or [0, 0, None])[2]
+            elif item == "bar.height":
+                actual = (visual or bar or [0, 0, 0, None])[3]
             elif item == "button.width" and measured.get("button"):
                 actual = measured["button"][2]
-            elif item == "button.height" and measured.get("button"):
-                actual = measured["button"][3]
+            elif item == "button.height":
+                actual = measured.get("buttonHeightMedian")
             elif item == "button.pitch":
-                actual = measured.get("buttonPitch")
+                actual = measured.get("buttonPitchMedian")
             elif item == "column.rightMargin":
                 actual = measured.get("columnRight")
             elif item == "handle.width" and measured.get("handle"):
