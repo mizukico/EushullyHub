@@ -209,3 +209,16 @@ guard expanded else {
 - **攻略浮窗持续性**：自检模式里没有攻略文档，`zguide.capsule` 不会出现，开不了「打开 → 收起 → 再展开」；
   需要 `-ZGuideSelfTest <图片>` 之类的钩子 + probe 里给 `guide` 的内容状态（图片对象非空 / 尺寸 / 是否白屏）。
 - **触感「点一次调一次」**：没有可注入的 haptic mock，探针里也没有计数；需要 probe 加 `haptics` 计数。
+
+## 已定决议（IOS移植 2026-12-05 确认）
+
+1. **blur 14 = 规格描述值，P3 接受**：UIKit 的 `UIBlurEffect` 没有半径 API，实现用 `.systemUltraThinMaterialLight`
+   近似即可。报告里按这句写，不再追问 14 这个数。
+2. **材质 B 拆成两个对象断言，互不冲突**：
+   - 面板/菜单卡片 = `lightPanelTint` white **α0.30**（材质 B 的「白 30%」指这里）；
+   - 白条 = `barTint` white **0.38 / α0.55**，闲置 `barIdleOpacity` **0.20**（ZS 取样，另一套参数）。
+3. **逐帧吸附**：等前端在 `stepSnap()` 加一行位置日志后，改为逐帧断言 14 步（当前只能核表 + 端点）。
+
+## 下一轮要做
+
+前端两处改完出新 commit 后，跑同一套（当前 27 条）+ 逐帧吸附断言：长按菜单字色回 ink、白条闲置触发点（启动即淡出）。
