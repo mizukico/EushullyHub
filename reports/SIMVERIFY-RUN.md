@@ -157,3 +157,14 @@ guard expanded else {
 干净版：`expand()` 加了重试后，`test_each_button_changes_state` 转绿。**只剩 3 条拖动失败，同一根因**
 （`.changed` 里 `layoutExpanded()` → 收起态分支 → `layoutBar()` 把 frame 拉回贴边），详见上一节。
 其余全 PASS：按钮响应、面板入口与 330.3×357.7、竖排、顶部横排、长按菜单、按下反馈、透传、三态抓图、probe。
+
+## run 47482802979 · commit `e8cf74d`（基线 d75dfb3）· **Debug** · **18 通过 / 0 失败**
+
+**全绿。** 基线 `d75dfb3` = `aa340ed`（按钮间距按屏高反推、面板与钮列并存）+ 拖动修复
+（`layoutExpanded()` 换成 `layoutClusterOnly()`，吸附用白条真实位置）。
+
+- 拖动三条全绿：跨屏拖、离边缘 19pt 起拖、左边缘拖回中央；日志里 `drag began/changed/ended` 一路到 105 并吸附。
+- 上一轮红的全部转绿；`test_bar_drag_element_api` 改名为 `test_bar_drag_from_left_edge`（原写法的起点在屏幕外，
+  `XCUIElement.press` 事件进不了 App，是测试写法问题，不是产品问题）。
+- 三方对比同步复测：7 个按钮 52×52 且大小差 0、pitch 55.67、面板 330.3×357.7 且与钮列并存，
+  详见 reports/SIMVERIFY-COMPARE.md。
