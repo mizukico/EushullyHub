@@ -74,6 +74,29 @@ PASS：自检入口与控制层挂载、点白条展开 7 钮、7 钮都有 labe
 要注意：同一条触摸换成 XCUITest 的合成拖动才出现，下一步用 `XCUIElement.press(forDuration:thenDragTo:)`
 这种驱动方式再验一次，把「产品 bug」和「驱动方式的问题」分开。
 
-## run 47471859482 · commit `df930be` · Release · 15 条（含竖排断言 + 第三种拖动驱动）
+## run 47471859482 · commit `df930be` · Release · 9 通过 / 6 失败（15 条）
 
-> 结果待填。
+加了「贴右竖排」的形式断言和第三种拖动驱动（`XCUIElement.press(forDuration:thenDragTo:)`）：
+
+- `test_docked_right_column_is_vertical` **PASS**：7 个按钮 midX 相同、midY 递增 —— 用户报的「按钮变并排」这一版没有复发。
+- `test_bar_drag_element_api` **FAIL**：先把白条挪到左边缘（band `x=-17`），再用 XCUIElement 的拖动把它拖到画面中央，
+  位移 **0pt**，一条像素都没动。
+- 至此三种驱动（`XCUICoordinate.press(0.25,thenDragTo:)`、`...withVelocity:.slow, thenHoldForDuration:`、
+  `XCUIElement.press(forDuration:thenDragTo:)`）+ 三个起点（贴边 869 / 离边 19pt 的 855 / 左边缘 -17）全部 0 位移，
+  且松手后都没有被当成点击。
+- 剩下的失败与上一轮相同：`test_collapse_button_closes_column`（按钮回调失效）、两条面板用例（面板没有入口）。
+
+### 拖动这一条我的判定：**模拟器上判不出来，不当作产品结论**
+
+依据：触点确实命中触摸带（hitTest 日志），同一个点的**轻点**能展开 7 钮、**按住 1.6 s** 能出菜单，
+只有「按住 + 移动」这条路径上控制层没有任何反应 —— 而这条路径在 XCUITest 里是靠合成拖动产生的。
+最可能的解释有两种，现有证据分不开：
+
+1. 产品 bug：`onBarDrag` 的 `.changed` 根本不触发（用户真机上「拖不动」的同一个问题）；
+2. 驱动问题：XCUITest 的拖动把 move/up 派发到了另一条触点，UIKit 的手势停在 `.began`，既不 `.changed` 也不 `.ended`
+   （这也能解释「连松手当点击都没有」）。
+
+**一次就能定案的两件事**（下次包一起做）：
+- 前端在 `onBarDrag` 的 `.began/.changed/.ended/.cancelled` 各加一行 `NSLog`（一行调试，不是产品改动）；
+- 我加一条诊断用例：拖完立刻轻点白条，看还能不能展开（能展开 = 手势状态没坏 = 更像驱动问题）。
+
