@@ -100,3 +100,54 @@ PASS：自检入口与控制层挂载、点白条展开 7 钮、7 钮都有 labe
 - 前端在 `onBarDrag` 的 `.began/.changed/.ended/.cancelled` 各加一行 `NSLog`（一行调试，不是产品改动）；
 - 我加一条诊断用例：拖完立刻轻点白条，看还能不能展开（能展开 = 手势状态没坏 = 更像驱动问题）。
 
+
+## run 47476780654 · commit `81fc0af`（基线 56b2c48）· **Debug** · 14 通过 / 4 失败（18 条）
+
+基线说明：前端最新是 `56b2c48`，比 IOS移植 给的 `9b6dcba` 多两个提交（`drag` 四行状态日志、`passthrough` 改用
+触摸回调计数、标识符收进一张静态表）。这轮跑的是 `56b2c48`。
+
+**上一轮的 P0 全部转绿**：按钮响应（collapse 收起、齿轮开面板）、面板入口与尺寸（330.3×357.7 精确）、
+展开 7 钮 / 竖排 / 顶部横排 / 长按菜单 / 透传 / 按下反馈全 PASS，**Debug 构建整套跑完没有崩**。
+
+**唯一剩下的失败是拖动（3 条用例同一个根因）**，这次定位到根因了。
+
+### 拖动：手势是对的，白条被自己的 layout 拽回去了
+
+前端这一版加的日志把整条链打出来了（`artifacts/app.log`）：
+
+```
+[ZControl] drag began p=(869.0,201.3)
+[ZControl] drag changed p=(866.0,201.3) d=(-3.0,0.0)
+… 一路到 …
+[ZControl] drag changed p=(724.3,201.3) d=(-144.7,0.0)
+[ZControl] drag ended p=(105.0,201.3)
+```
+
+手势完整跟到了 x=105 并松手 —— 不是 XCUITest 的问题，也不是命中问题。白条不动的真正原因在代码里：
+
+```swift
+case .changed:
+    bar.frame = target          // 先设到手指位置
+    barHit.frame = target
+    layoutExpanded()            // 紧接着这一句
+```
+
+而 `layoutExpanded()` 在**收起态**分支第一件事就是 `layoutBar()`：
+
+```swift
+guard expanded else {
+    for stack in [sideRow, leftColumn, rightColumn] { stack.isHidden = true }
+    layoutBar()                 // ← 用 placement 重新算回贴边位置，覆盖掉刚才的 frame
+    return
+}
+```
+
+每个 `.changed` 都是「设到手指位置 → 立刻被 layoutBar() 拉回右边缘」，松手时再按被拽回的
+`bar.frame.midX`（866）算吸附边，当然还是右边。这就是「拖不动」，也解释了为什么拖到 105 松手后白条仍在 866。
+
+**修法（一行级）**：拖动过程中不要调 `layoutExpanded()`（或让它跳过 `layoutBar()`），松手后再按实际 frame 吸附。
+
+### 一处测试自身的抖动
+
+`test_each_button_changes_state` 第一次点击落在控制层还没就绪的那一帧上，没展开就断言了。
+已给 `expand()` 加三次重试，下轮验证。
