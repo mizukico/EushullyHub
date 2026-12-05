@@ -142,7 +142,8 @@ jobs:
             --out artifacts/ours || true
           # 基线 = 最后一个改动产品源码的提交（我的测试提交只动 ios/UITests 与 ios/project.yml），
           # 写进报告，避免"验的到底是哪个包"再靠嘴说。
-          baseline="$(git log -1 --format=%h -- ios/App ios/Tests ios/build-app.sh)"
+          # 基线 = 本分支与上游 feature/zcontrol 的 merge-base（我的测试提交都 rebase 在它上面）
+          baseline="$(git merge-base HEAD origin/feature/zcontrol)"
           echo "baseline=$baseline"
           python3 ios/UITests/make_report.py \
             --baseline "$baseline" \
