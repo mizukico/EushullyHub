@@ -201,6 +201,38 @@ final class ZControlUITests: XCTestCase {
         captureState("panel")
     }
 
+    /// P0-1：按钮要有反应。逐个点（跳过 exit——它会弹二次确认），用 probe 的状态变化判定：
+    /// button.0（‹ 收起）→ expanded 变 false；button.5（⚙ 面板）→ panel 不再是 null；button.4（会话记录）→ 不崩、列还在。
+    func test_each_button_changes_state() {
+        var list = expand()
+        guard list.count == 7 else { return }
+        XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true, "展开后 probe.expanded 不是 true")
+
+        list[0].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertEqual(probeJSON()?["expanded"] as? Bool, false,
+                       "点 zcontrol.button.0（收起）之后 expanded 还是 true：按钮回调没生效")
+
+        list = expand()
+        guard list.count == 7 else { return }
+        list[4].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true,
+                       "点 zcontrol.button.4（会话记录）之后按钮列没了：按钮回调出问题")
+        save("after-session-button")
+
+        list = expand()
+        guard list.count == 7 else { return }
+        list[5].tap()
+        var opened = false
+        for _ in 0..<20 {
+            if let probe = probeJSON(), !(probe["panel"] is NSNull) { opened = true; break }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        save("after-gear-button")
+        XCTAssertTrue(opened, "点 zcontrol.button.5（⚙）之后 probe.panel 还是 null：面板入口没生效")
+    }
+
     // MARK: - tests
 
     /// 最小检查（run 指定的「只查探针」用）：`zcontrol.probe` 在不在运行时的无障碍树里，
