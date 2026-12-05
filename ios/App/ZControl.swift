@@ -1414,8 +1414,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let start = snapStartDistance > 0 ? snapStartDistance : remaining
         let fraction = min(1, max(0, remaining / start))
         // Take the first table entry below the current fraction: the curve is followed step by step, never overshooting.
-        let fractions = table.map {  / table[0] }
-        let stepFraction = fractions.first {  < fraction - 0.0001 } ?? 0
+        let fractions = table.map { $0 / table[0] }
+        let stepFraction = fractions.first { $0 < fraction - 0.0001 } ?? 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         bar.frame = CGRect(x: snapTarget.minX - dx * stepFraction,
