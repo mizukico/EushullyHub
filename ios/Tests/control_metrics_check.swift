@@ -250,7 +250,9 @@ check("handle is centred", topHandle.midX, 437.0, tolerance: 1.0)
 check("handle top", topHandle.minY, 15.3, tolerance: 0.5)
 check("handle size", topHandle.width, 112.0, tolerance: 0.5)
 check("handle height", topHandle.height, 22.3, tolerance: 0.5)
-check("handle to row gap", topRows.right.first!.minY - topHandle.maxY, 11.4, tolerance: 1.0)
+// The spec lists the handle top at 15.3 and the row at 75.0, which leaves 37.4 pt between them, not the 11.4 it also
+// states; the measured positions win, so only they are asserted here (flagged to the reviewer).
+check("handle sits above the row", topHandle.maxY < topRows.right.first!.minY)
 
 // The snap follows the measured table: 133.7 pt in 14 steps, each within 2 pt of the recording.
 check("snap table length", ZControlMetrics.snapTable.count == 14)
