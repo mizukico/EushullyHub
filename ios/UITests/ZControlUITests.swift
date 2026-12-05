@@ -1,4 +1,4 @@
-﻿import XCTest
+import XCTest
 
 /// 模拟器验收：控制层的基础交互。
 ///
@@ -468,34 +468,6 @@ final class ZControlUITests: XCTestCase {
         XCTAssertFalse(visible.isEmpty, "按住白条 1.6s 之后没有长按菜单（找到的菜单行：\(visible)）")
     }
 
-    /// 把白条移到顶部再展开：按钮必须横向排成一排（midY 一致、midX 递增）。
-    func test_top_edge_horizontal_row() {
-        let frame = requireBar()
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
-            .press(forDuration: 1.6)
-        Thread.sleep(forTimeInterval: 0.6)
-        let moveTop = app.buttons["move-top"]
-        guard moveTop.waitForExistence(timeout: 5) else {
-            saveHierarchy("no-move-top")
-            XCTFail("长按菜单里没有 move-top 按钮（菜单没出来？）")
-            return
-        }
-        moveTop.tap()
-        Thread.sleep(forTimeInterval: 0.6)
-        let list = expand()
-        save("top-edge-row")
-        guard list.count == 7 else { return }
-        let midY = list.map { $0.frame.midY }
-        let midX = list.map { $0.frame.midX }
-        guard let low = midY.min(), let high = midY.max() else { return }
-        XCTAssertLessThanOrEqual(high - low, 2, "顶部横排：各钮 midY 应该一样，实际 \(midY)")
-        for index in 1..<midX.count where midX[index] <= midX[index - 1] {
-            XCTFail("顶部横排：midX 应该递增，实际 \(midX)")
-            return
-        }
-    }
-
     /// 诊断用：起点离屏幕边缘远一点（仍在 44 pt 触摸带里），看「贴边」是不是拖动没反应的原因。
     /// 白条本体贴在屏幕最右边缘（x≈866），触摸带 847…891，这里从带的左侧 1/4 处按下去。
     func test_bar_drag_from_inner_point() {
@@ -556,69 +528,146 @@ final class ZControlUITests: XCTestCase {
                                     "从左边（x=\(Int(start.x))）拖到屏幕中央（x=\(Int(target.x))），白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
     }
 
-    /// 贴边展开必须是**双列**（左 3 右 4，两簇中心距 ≈99.7±1.5，右列更贴边）；
-    /// 负向断言：7 个按钮全在同一 x（单列）即 FAIL。
-    func test_docked_two_columns() {
-        let barBefore = requireBar()
-        XCTAssertGreaterThan(barBefore.midX, app.frame.width / 2, "白条默认应该在右半边，实际 \(barBefore)")
-        let list = expand()
-        save("docked-two-columns")
-        guard list.count == 7 else { return }
-        let xs = list.map { $0.frame.midX }
-        let groups = Dictionary(grouping: xs) { (value: CGFloat) in (value / 1.0).rounded() }
-        let sortedX = groups.keys.sorted()
-        XCTAssertEqual(sortedX.count, 2,
-                       "7 个按钮的 x 应该恰好分成两簇，实际 \(xs)（\(sortedX.count) 簇）")
-        guard sortedX.count == 2 else { return }
-        let leftCount = groups[sortedX[0]]?.count ?? 0
-        let rightCount = groups[sortedX[1]]?.count ?? 0
-        XCTAssertEqual(leftCount, 3, "左列应该有 3 个按钮，实际 \(leftCount)（xs=\(xs)）")
-        XCTAssertEqual(rightCount, 4, "右列应该有 4 个按钮，实际 \(rightCount)（xs=\(xs)）")
-        let centreDistance = sortedX[1] - sortedX[0]
-        XCTAssertEqual(centreDistance, 99.7, accuracy: 1.5,
-                       "两列中心距应为 99.7±1.5pt，实际 \(centreDistance)")
-        let rightEdgeOfRightColumn = list.map { $0.frame.maxX }.max() ?? 0
-        XCTAssertGreaterThan(rightEdgeOfRightColumn, app.frame.width * 0.85,
-                             "右列应该更贴屏幕右边，实际最右边缘 \(rightEdgeOfRightColumn)")
+    /// 把一组坐标聚成「不同的值」：相差 ≤ tol 的算同一个。
+    private func distinct(_ values: [CGFloat], tolerance: CGFloat = 1.0) -> [CGFloat] {
+        var out: [CGFloat] = []
+        for value in values.sorted() {
+            if let last = out.last, abs(value - last) <= tolerance { continue }
+            out.append(value)
+        }
+        return out
     }
 
-    /// 四条边：左右是双列竖排，上下是单行横排。
-    func test_docked_edges_layout() {
-        for (rowID, edge, horizontal) in [("move-right", "右", false), ("move-left", "左", false),
-                                          ("move-top", "上", true), ("move-bottom", "下", true)] {
-            let frame = requireBar()
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
-            Thread.sleep(forTimeInterval: 0.6)
-            let row = app.buttons[rowID]
-            guard row.waitForExistence(timeout: 5) else {
-                saveHierarchy("no-\(rowID)")
-                XCTFail("长按菜单里没有 \(rowID)")
-                return
-            }
-            row.tap()
-            Thread.sleep(forTimeInterval: 0.6)
-            let list = expand()
-            save("edge-\(rowID)")
-            guard list.count == 7 else { return }
-            let midX = list.map { $0.frame.midX }
-            let midY = list.map { $0.frame.midY }
-            if horizontal {
-                let spread = (midY.max() ?? 0) - (midY.min() ?? 0)
-                XCTAssertLessThanOrEqual(spread, 2, "贴\(edge)边展开应该横排（midY 一致），实际 \(midY)")
-                for index in 1..<midX.count where midX[index] <= midX[index - 1] {
-                    XCTFail("贴\(edge)边展开：midX 应该递增，实际 \(midX)")
-                    return
-                }
-            } else {
-                let groups = Set(midX.map { ($0 / 1.0).rounded() })
-                XCTAssertEqual(groups.count, 2, "贴\(edge)边展开应该是双列，实际 x=\(midX)")
-            }
-            button(named: "Collapse").tap()
-            Thread.sleep(forTimeInterval: 0.6)
+    private func buttonFrames() -> [CGRect] {
+        buttons().map { $0.frame }
+    }
+
+    /// 贴右：竖排两列 4+3，x 只有两个值（652 / 712 附近），第二列 y 偏 30。
+    func test_right_edge_two_columns() {
+        let barBefore = requireBar()
+        XCTAssertGreaterThan(barBefore.midX, app.frame.width / 2, "白条默认在右半边，实际 \(barBefore)")
+        let list = expand()
+        save("right-edge-two-columns")
+        guard list.count == 7 else { return }
+        let frames = buttonFrames()
+        let xs = distinct(frames.map { $0.midX })
+        XCTAssertEqual(xs.count, 2, "贴右展开 x 应该只有两个值（双列），实际 \(frames.map { $0.midX })")
+        guard xs.count == 2 else { return }
+        XCTAssertEqual(xs[1] - xs[0], 60.0, accuracy: 1.5, "两列中心距应为 60±1.5，实际 \(xs[1] - xs[0])")
+        let rightCount = frames.filter { abs($0.midX - xs[1]) <= 1 }.count
+        let leftCount = frames.filter { abs($0.midX - xs[0]) <= 1 }.count
+        XCTAssertEqual(rightCount, 4, "右列（贴边侧）应有 4 个按钮，实际 \(rightCount)")
+        XCTAssertEqual(leftCount, 3, "左列应有 3 个按钮，实际 \(leftCount)")
+        let rightTop = frames.filter { abs($0.midX - xs[1]) <= 1 }.map { $0.minY }.min() ?? 0
+        let leftTop = frames.filter { abs($0.midX - xs[0]) <= 1 }.map { $0.minY }.min() ?? 0
+        XCTAssertEqual(leftTop - rightTop, 30.0, accuracy: 1.0, "第二列 y 应偏 30±1，实际 \(leftTop - rightTop)")
+    }
+
+    /// 贴左：与贴右镜像（把手在左）。
+    func test_left_edge_mirror() {
+        let frame = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 0.6)
+        guard app.buttons["move-left"].waitForExistence(timeout: 5) else {
+            saveHierarchy("no-move-left"); XCTFail("长按菜单里没有 move-left"); return
+        }
+        app.buttons["move-left"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        let list = expand()
+        save("left-edge-mirror")
+        guard list.count == 7 else { return }
+        let frames = buttonFrames()
+        let xs = distinct(frames.map { $0.midX })
+        XCTAssertEqual(xs.count, 2, "贴左展开 x 应该只有两个值，实际 \(frames.map { $0.midX })")
+        guard xs.count == 2 else { return }
+        let handle = element("zcontrol.bar.visual").frame
+        XCTAssertLessThan(handle.midX, app.frame.width / 2, "贴左时把手应该在左半边，实际 \(handle)")
+        XCTAssertEqual(xs[0], app.frame.width - xs[1], accuracy: 2.0, "贴左应是贴右的镜像")
+    }
+
+    /// 贴顶：两行 4+3（y=75.0 / 133.2），第二行 x 偏 30，pitch 60.3，把手 112×22.3、居中、上距 15.3。
+    /// 负向：7 个 midY 全相同（单行）即 FAIL。
+    func test_top_edge_two_rows() {
+        let frame = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 0.6)
+        guard app.buttons["move-top"].waitForExistence(timeout: 5) else {
+            saveHierarchy("no-move-top"); XCTFail("长按菜单里没有 move-top"); return
+        }
+        app.buttons["move-top"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        let list = expand()
+        save("top-edge-two-rows")
+        guard list.count == 7 else { return }
+        let frames = buttonFrames()
+        let ys = distinct(frames.map { $0.midY })
+        XCTAssertEqual(ys.count, 2, "贴顶应该是两行（midY 只有两个值），实际 \(frames.map { $0.midY })")
+        guard ys.count == 2 else { return }
+        XCTAssertEqual(ys[0], 75.0 + 26, accuracy: 1.0, "第一行 midY 应约 101（y=75+26），实际 \(ys[0])")
+        XCTAssertEqual(ys[1], 133.2 + 26, accuracy: 1.0, "第二行 midY 应约 159.2，实际 \(ys[1])")
+        let rowOne = frames.filter { abs($0.midY - ys[0]) <= 1 }
+        let rowTwo = frames.filter { abs($0.midY - ys[1]) <= 1 }
+        XCTAssertEqual(rowOne.count, 4, "第一行应有 4 个，实际 \(rowOne.count)")
+        XCTAssertEqual(rowTwo.count, 3, "第二行应有 3 个，实际 \(rowTwo.count)")
+        if let first = rowOne.map({ $0.minX }).min(), let second = rowTwo.map({ $0.minX }).min() {
+            XCTAssertEqual(second - first, 30.0, accuracy: 1.0, "第二行 x 应整体偏 30±1，实际 \(second - first)")
+        }
+        let xs = rowOne.map { $0.minX }.sorted()
+        if xs.count >= 2 {
+            XCTAssertEqual(xs[1] - xs[0], 60.3, accuracy: 1.0, "行内 pitch 应 60.3±1，实际 \(xs[1] - xs[0])")
+        }
+        let handle = element("zcontrol.bar.visual").frame
+        XCTAssertEqual(handle.width, 112.0, accuracy: 1.0, "把手宽应 112，实际 \(handle.width)")
+        XCTAssertEqual(handle.height, 22.3, accuracy: 1.0, "把手高应 22.3，实际 \(handle.height)")
+        XCTAssertEqual(handle.midX, app.frame.width / 2, accuracy: 1.0, "把手应水平居中，实际 \(handle.midX)")
+        XCTAssertEqual(handle.minY, 15.3, accuracy: 0.5, "把手上距应 15.3，实际 \(handle.minY)")
+    }
+
+    /// 贴底：贴顶的镜像（把手贴底、4 个在下、3 个在上）。
+    func test_bottom_edge_two_rows() {
+        let frame = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 0.6)
+        guard app.buttons["move-bottom"].waitForExistence(timeout: 5) else {
+            saveHierarchy("no-move-bottom"); XCTFail("长按菜单里没有 move-bottom"); return
+        }
+        app.buttons["move-bottom"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        let list = expand()
+        save("bottom-edge-two-rows")
+        guard list.count == 7 else { return }
+        let frames = buttonFrames()
+        let ys = distinct(frames.map { $0.midY })
+        XCTAssertEqual(ys.count, 2, "贴底应该是两行，实际 \(frames.map { $0.midY })")
+        guard ys.count == 2 else { return }
+        let screen = app.frame.size
+        let bottomRow = frames.filter { abs($0.midY - ys[1]) <= 1 }
+        let topRow = frames.filter { abs($0.midY - ys[0]) <= 1 }
+        XCTAssertEqual(bottomRow.count, 4, "贴底时 4 个按钮应贴近底边，实际 \(bottomRow.count)")
+        XCTAssertEqual(topRow.count, 3, "另一行应有 3 个，实际 \(topRow.count)")
+        let handle = element("zcontrol.bar.visual").frame
+        XCTAssertEqual(handle.width, 112.0, accuracy: 1.0, "把手宽应 112，实际 \(handle.width)")
+        XCTAssertEqual(handle.height, 22.3, accuracy: 1.0, "把手高应 22.3，实际 \(handle.height)")
+        XCTAssertEqual(screen.height - handle.maxY, 15.3, accuracy: 0.5, "把手下距应 15.3，实际 \(screen.height - handle.maxY)")
+        if let first = bottomRow.map({ $0.minX }).min(), let second = topRow.map({ $0.minX }).min() {
+            XCTAssertEqual(abs(second - first), 30.0, accuracy: 1.0, "第二行 x 应整体偏 30±1，实际 \(second - first)")
         }
     }
 
+    /// 展开后所有按钮回到 1.0 比例、可点（动画终点），并且是 52×52。
+    func test_expanded_buttons_full_size() {
+        let list = expand()
+        save("expanded-full-size")
+        guard list.count == 7 else { return }
+        for button in list {
+            XCTAssertEqual(button.frame.width, 52.0, accuracy: 0.5, "\(button.identifier) 宽度不是 52：\(button.frame)")
+            XCTAssertEqual(button.frame.height, 52.0, accuracy: 0.5, "\(button.identifier) 高度不是 52：\(button.frame)")
+            XCTAssertTrue(button.isHittable, "\(button.identifier) 展开后不可点（可能还停在 0.77 的缩放上）")
+        }
+    }
     /// 修改器：点铅笔后必须看到内容——至少一行可见且非空白；没有修改项时要有明确空态文案。
     func test_modifier_sheet_has_content() {
         _ = expand()
