@@ -190,6 +190,7 @@ final class ZControlUITests: XCTestCase {
         for button in list {
             XCTAssertFalse(button.label.isEmpty, "\(button.identifier) 没有 accessibilityLabel（等于没有图标可读名）")
             XCTAssertTrue(button.isEnabled, "\(button.identifier) 不可点")
+            XCTAssertTrue(button.isHittable, "\(button.identifier) 不在可点的位置（isHittable = false）")
             let shot = XCTAttachment(screenshot: button.screenshot())
             shot.name = "button-\(button.identifier)"
             shot.lifetime = .keepAlways
@@ -365,6 +366,23 @@ final class ZControlUITests: XCTestCase {
             distance, 150,
             "从触摸带内侧 (x=\(Int(startPoint.x))，离屏幕边缘 \(Int(screen.width - startPoint.x))pt) 拖到另一侧，"
             + "白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
+    }
+
+    /// 贴右边展开时必须是**竖排一列**（用户报过「按钮变并排」的回归）：7 个按钮 midX 相同、midY 递增。
+    func test_docked_right_column_is_vertical() {
+        let barBefore = requireBar()
+        XCTAssertGreaterThan(barBefore.midX, app.frame.width / 2, "白条默认应该在右半边，实际 \(barBefore)")
+        let list = expand()
+        save("docked-right-column")
+        guard list.count == 7 else { return }
+        let midX = list.map { $0.frame.midX }
+        let midY = list.map { $0.frame.midY }
+        XCTAssertLessThanOrEqual((midX.max() ?? 0) - (midX.min() ?? 0), 2,
+                                 "贴右边展开：7 个按钮的 midX 应该一样（竖排一列），实际 \(midX)")
+        for index in 1..<midY.count where midY[index] <= midY[index - 1] {
+            XCTFail("贴右边展开：midY 应该递增（从上到下），实际 \(midY)")
+            return
+        }
     }
 
     // MARK: - panel entry
