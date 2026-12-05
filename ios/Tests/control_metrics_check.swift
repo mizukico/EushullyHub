@@ -140,6 +140,21 @@ if let a = rightCluster.buttons.first, let b = rightCluster.buttons.dropFirst().
     check("docked right buttons step down", b.minY > a.minY)
 }
 
+// Seven buttons stay 52 x 52 and inside the screen at any of the heights the devices report (#W400 P0).
+for height in [CGFloat(390), 402, 430] {
+    let frames = phone.expandedCluster(screenWidth: 874, screenHeight: height).buttons
+    check("7 buttons at \(Int(height))", frames.count == 7)
+    check("all 52 wide at \(Int(height))", frames.allSatisfy { abs($0.width - 52) <= 0.5 })
+    check("all 52 tall at \(Int(height))", frames.allSatisfy { abs($0.height - 52) <= 0.5 })
+    check("no overlap at \(Int(height))", zip(frames, frames.dropFirst()).allSatisfy { $0.maxY <= $1.minY + 0.01 })
+    if let first = frames.first, let last = frames.last {
+        check("first inside at \(Int(height))", first.minY >= 7.5)
+        check("last inside at \(Int(height))", last.maxY <= height - 7.5)
+    }
+    let pitch = phone.effectivePitch(screenHeight: height)
+    check("pitch fits at \(Int(height))", pitch <= 60.3 && pitch >= 54)
+}
+
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)

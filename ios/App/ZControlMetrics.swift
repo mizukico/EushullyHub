@@ -181,7 +181,8 @@ struct ZControlMetrics {
     func effectivePitch(screenHeight: CGFloat) -> CGFloat {
         let inset = measured(8.0)
         let available = screenHeight - inset * 2 - expandButton
-        let fit = max(expandButton + 2, available / 6)
+        // Never below the button size (that would overlap), never above the measured pitch.
+        let fit = max(expandButton, available / 6)
         return min(expandPitch, fit)
     }
 

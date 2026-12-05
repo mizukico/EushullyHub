@@ -1042,7 +1042,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         rightColumn.isHidden = true
         sideRow.isHidden = false
         sideRow.axis = .vertical
-        sideRow.spacing = ZControlSpec.metrics.expandGap
+        // 7 x 52 + 6 x 8.3 = 413.8 does not fit 402, and a stack that cannot fit squashes the first arranged view. Use the
+        // gap that the measured pitch allows on this screen (55.67 - 52 = 3.67 on an 874 x 402 screen).
+        sideRow.spacing = max(0, ZControlSpec.metrics.effectivePitch(screenHeight: physical.height)
+                              - ZControlSpec.metrics.expandButton)
+        sideRow.distribution = .fill
         sideRow.layoutIfNeeded()
         let cluster = clusterForExpandedBar()
         let horizontalRow = ZControlSpec.metrics.columnIsHorizontal(
@@ -1050,7 +1054,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             edge: String(describing: placement.edge))
         sideRow.axis = horizontalRow ? .horizontal : .vertical
         if horizontalRow {
-            sideRow.spacing = ZControlSpec.metrics.expandGap
+            sideRow.spacing = max(0, ZControlSpec.metrics.effectivePitch(screenHeight: physical.height)
+                                  - ZControlSpec.metrics.expandButton)
         }
         sideRow.layoutIfNeeded()
         if let first = cluster.buttons.first, let last = cluster.buttons.last {
@@ -1596,7 +1601,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
     private func openPanel() {
         closeMenu()
-        expanded = false
+        // The prototype shows the palette and the button column together (#W400 P1): keep the column open and place the
+        // palette inside it.
+        expanded = true
+        layoutBar()
         layoutExpanded()
         let safe = safeBounds
         // The palette is built once, so opening it is layout + a fade only. The duration is logged so a device log can
@@ -1629,6 +1637,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         // Fixed height: the content scrolls inside instead of the card growing (measured 357.7 pt).
         let height = min(ZControlSpec.metrics.panelHeightMeasured, physical.height - margin * 2)
 
+        // When the column is open the palette sits inside it, so nothing overlaps.
+        let columnMinX = sideRow.isHidden ? CGFloat.greatestFiniteMagnitude : sideRow.frame.minX
         var x: CGFloat
         var y: CGFloat
         switch placement.edge {
@@ -1646,6 +1656,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             // A bar on the bottom edge opens it upwards, from above the bar.
             x = bar.frame.midX - width / 2
             y = bar.frame.minY - height - margin
+        }
+        if columnMinX < physical.maxX {
+            x = min(x, columnMinX - gap - width)
         }
         x = min(max(physical.minX + margin, x), max(physical.minX + margin, physical.maxX - margin - width))
         y = min(max(physical.minY + margin, y), max(physical.minY + margin, physical.maxY - margin - height))
