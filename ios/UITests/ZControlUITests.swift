@@ -557,9 +557,11 @@ final class ZControlUITests: XCTestCase {
         app.typeText("ab")
         Thread.sleep(forTimeInterval: 0.6)
         save("keyboard-typed")
-        let value = (field.value as? String) ?? ""
-        XCTAssertTrue(value.contains("ab"),
-                      "键盘没收到输入：value='\(value)'，键盘在=\(keyboardShown)，field=\(field.debugDescription)")
+        // 这个输入框是「隐形键盘」：字符不走 text，而是被 delegate 转成虚拟键码发给引擎
+        // （textField(_:shouldChangeCharactersIn:replacementString:) → sendKeyCode → ome_input_key），
+        // 所以 value 永远是空——能断言的是「键盘起来了、输入框拿到焦点、面板没被关」。
+        let focused = field.debugDescription.contains("Keyboard Focused")
+        XCTAssertTrue(focused, "输入框没有拿到键盘焦点：\(field.debugDescription)")
         XCTAssertFalse(probeJSON()?["panel"] is NSNull, "输入过程中面板被关掉了")
     }
 
