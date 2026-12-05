@@ -627,6 +627,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let keyboardField = UITextField()
     /// How far the keyboard pushes the control layer up.
     private var keyboardOverlap: CGFloat = 0
+    private var keyboardToolbar: UIInputView?
+    private var keyboardToolbarStack: UIStackView?
+    private var functionRow = false
     private weak var host: UIViewController?
     private weak var runtime: RuntimeGamepad?
     private let game: InstalledGame
@@ -659,8 +662,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let panelTitle = UILabel()
 
     // Character keyboard
-    private let keyboard = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
-    private let keyboardStack = UIStackView()
 
     // Mouse layer
     private let mouseLayer = UIView()
@@ -923,7 +924,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             "buttons": buttons,
             "taps": mockTaps,
             "passthrough": passthroughTaps,
-            "haptics": ZHitButton.hapticsCount
+            "haptics": ZHitButton.hapticsCount,
+            "keyboard": ["visible": keyboardField.isFirstResponder,
+                         "items": keyboardToolbarStack?.arrangedSubviews.count ?? 0,
+                         "page": functionRow ? "F1-F12" : "keys"] as [String: Any]
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let text = String(data: data, encoding: .utf8) else { return }
@@ -1855,7 +1859,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self.panel.isHidden = true
             self.panel.alpha = 1
         }
-        keyboard.isHidden = true
         updateProbe()
     }
 
@@ -1999,7 +2002,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         leftColumn.isHidden = true
         rightColumn.isHidden = true
         panel.isHidden = true
-        keyboard.isHidden = true
         menu.isHidden = true
         mouseLayer.isHidden = true
         cursor.isHidden = true
@@ -2199,6 +2201,86 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     // MARK: - Character keyboard (kept; opened from the panel's Keyboard button)
 
+    /// ZS's toolbar above the system keyboard: Esc / Ctrl / Alt / Shift / Tab / four arrows / Delete / Return / Fn, and Fn
+    /// swaps the row for F1–F12. Twelve items in the first page (#W503 2).
+    private func buildKeyboardToolbar() {
+        let toolbar = UIInputView(frame: CGRect(x: 0, y: 0, width: 0, height: 44),
+                                  inputViewStyle: .keyboard)
+        toolbar.allowsSelfSizing = true
+        let stack = UIStackView()
+        stack.axis = .horizontal
+        stack.spacing = 6
+        stack.distribution = .fillEqually
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
+            stack.topAnchor.constraint(equalTo: toolbar.topAnchor, constant: 6),
+            stack.bottomAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: -6)
+        ])
+        let items: [(String, Int32?, Selector?)] = [
+            ("Esc", 27, nil), ("Ctrl", 17, nil), ("Alt", 18, nil), ("Shift", 16, nil), ("Tab", 9, nil),
+            ("←", 37, nil), ("↑", 38, nil), ("↓", 40, nil), ("→", 39, nil),
+            ("⌫", 8, nil), (HubLanguage.text("Done"), 13, nil), ("Fn", nil, #selector(toggleFunctionRow))
+        ]
+        for (title, code, action) in items {
+            let button = UIButton(type: .system)
+            button.setTitle(title, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+            button.tintColor = .white
+            if let code {
+                button.tag = Int(code)
+                button.addTarget(self, action: #selector(toolbarKey(_:)), for: .touchUpInside)
+            } else if let action {
+                button.addTarget(self, action: action, for: .touchUpInside)
+            }
+            attachPressFeedback(button)
+            stack.addArrangedSubview(button)
+        }
+        keyboardToolbar = toolbar
+        keyboardToolbarStack = stack
+        keyboardField.inputAccessoryView = toolbar
+        NSLog("[ZControl] keyboard toolbar items=%d", items.count)
+    }
+
+    @objc private func toolbarKey(_ sender: UIButton) {
+        let code = Int32(sender.tag)
+        ome_input_key(code, 1)
+        ome_input_key(code, 0)
+    }
+
+    /// Fn swaps the toolbar row for F1–F12 and back.
+    @objc private func toggleFunctionRow() {
+        guard let stack = keyboardToolbarStack else { return }
+        functionRow.toggle()
+        for view in stack.arrangedSubviews { view.removeFromSuperview() }
+        let titles: [(String, Int32)] = functionRow
+            ? (1...12).map { ("F\($0)", Int32(111 + $0)) }
+            : [("Esc", 27), ("Ctrl", 17), ("Alt", 18), ("Shift", 16), ("Tab", 9),
+               ("←", 37), ("↑", 38), ("↓", 40), ("→", 39), ("⌫", 8), (HubLanguage.text("Done"), 13)]
+        for (title, code) in titles {
+            let button = UIButton(type: .system)
+            button.setTitle(title, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+            button.tintColor = .white
+            button.tag = Int(code)
+            button.addTarget(self, action: #selector(toolbarKey(_:)), for: .touchUpInside)
+            attachPressFeedback(button)
+            stack.addArrangedSubview(button)
+        }
+        if !functionRow {
+            let fn = UIButton(type: .system)
+            fn.setTitle("Fn", for: .normal)
+            fn.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+            fn.tintColor = .white
+            fn.addTarget(self, action: #selector(toggleFunctionRow), for: .touchUpInside)
+            attachPressFeedback(fn)
+            stack.addArrangedSubview(fn)
+        }
+        NSLog("[ZControl] keyboard toolbar page=%@", functionRow ? "F1-F12" : "keys")
+    }
+
     private func buildSystemKeyboardField() {
         keyboardField.frame = CGRect(x: 0, y: bounds.height - 1, width: 1, height: 1)
         keyboardField.alpha = 0.01
@@ -2256,112 +2338,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
     }
 
-    private func buildKeyboard() {
-        keyboard.isHidden = true
-        ZGlass.frame(keyboard, radius: ZControlSpec.panelRadius)
-        keyboardStack.axis = .vertical
-        keyboardStack.spacing = 6
-        keyboardStack.translatesAutoresizingMaskIntoConstraints = false
-        keyboard.contentView.addSubview(keyboardStack)
-        NSLayoutConstraint.activate([
-            keyboardStack.leadingAnchor.constraint(equalTo: keyboard.contentView.leadingAnchor, constant: 8),
-            keyboardStack.trailingAnchor.constraint(equalTo: keyboard.contentView.trailingAnchor, constant: -8),
-            keyboardStack.topAnchor.constraint(equalTo: keyboard.contentView.topAnchor, constant: 8),
-            keyboardStack.bottomAnchor.constraint(equalTo: keyboard.contentView.bottomAnchor, constant: -8)
-        ])
-        addSubview(keyboard)
-    }
 
-    @objc private func toggleKeyboard() {
-        if !keyboard.isHidden {
-            keyboard.isHidden = true
-            return
-        }
-        buildKeyboardKeys()
-        let safe = safeBounds
-        let height = min(safe.height * 0.55, 340)
-        keyboard.frame = CGRect(x: safe.minX + 8, y: safe.maxY - height - 8,
-                                width: safe.width - 16, height: height)
-        keyboard.isHidden = false
-    }
 
-    private func buildKeyboardKeys() {
-        for view in keyboardStack.arrangedSubviews {
-            keyboardStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-        let header = UIStackView()
-        header.axis = .horizontal
-        let title = UILabel()
-        title.text = HubLanguage.text("Keyboard")
-        title.textColor = .white
-        title.font = .systemFont(ofSize: ZControlSpec.pt(15), weight: .semibold)
-        header.addArrangedSubview(title)
-        let close = UIButton(type: .system)
-        close.setImage(UIImage(systemName: "xmark"), for: .normal)
-        close.tintColor = .white
-        close.addTarget(self, action: #selector(toggleKeyboard), for: .touchUpInside)
-        header.addArrangedSubview(close)
-        keyboardStack.addArrangedSubview(header)
 
-        let characters = ZKeys.page(.text).filter { $0.id != "backspace" && $0.id != "text-enter" && $0.id != "text-space" }
-        var index = 0
-        while index < characters.count {
-            let end = min(index + 10, characters.count)
-            let row = UIStackView()
-            row.axis = .horizontal
-            row.spacing = 4
-            row.distribution = .fillEqually
-            for spec in characters[index..<end] {
-                row.addArrangedSubview(charButton(spec.title, id: spec.id))
-            }
-            keyboardStack.addArrangedSubview(row)
-            index = end
-        }
-        let bottom = UIStackView()
-        bottom.axis = .horizontal
-        bottom.spacing = 4
-        bottom.distribution = .fillEqually
-        for (id, title) in [("backspace", "⌫"), ("text-space", HubLanguage.text("Space")), ("text-enter", "⏎")] {
-            bottom.addArrangedSubview(charButton(title, id: id))
-        }
-        keyboardStack.addArrangedSubview(bottom)
-    }
 
-    private func charButton(_ title: String, id: String) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setTitle(title, for: .normal)
-        button.setTitleColor(.white, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: ZControlSpec.pt(15), weight: .medium)
-        button.backgroundColor = ZGlass.rowTint
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        button.layer.cornerRadius = 8
-        button.layer.masksToBounds = true
-        button.accessibilityIdentifier = id
-        button.addTarget(self, action: #selector(charTapped(_:)), for: .touchUpInside)
-        return button
-    }
-
-    @objc private func charTapped(_ sender: UIButton) {
-        guard let id = sender.accessibilityIdentifier, let spec = ZKeys.find(id) else { return }
-        switch spec.input {
-        case .key(let code), .shifted(let code):
-            let shifted: Bool
-            if case .shifted = spec.input { shifted = true } else { shifted = false }
-            if shifted { ome_input_key(16, 1) }
-            ome_input_key(code, 1)
-            ome_input_key(code, 0)
-            if shifted { ome_input_key(16, 0) }
-        case .mouse(let button):
-            let (x, y) = cursorPixels()
-            ome_input_pointer_move(x, y)
-            ome_input_mouse_button(button, 1, x, y)
-            ome_input_mouse_button(button, 0, x, y)
-        case .wheel(let delta):
-            ome_input_mouse_wheel(delta)
-        }
-    }
 
     // MARK: - Lifecycle
 
@@ -2423,9 +2403,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         buildSideRow()
         buildMenu()
         buildPanel()
-        buildKeyboard()
         buildMouseLayer()
         buildSystemKeyboardField()
+        buildKeyboardToolbar()
         applyForm()
         applyMouseMode(mouseMode)
         chromeBuilt = true
@@ -2479,7 +2459,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         leftColumn.isHidden = movie || !expanded
         rightColumn.isHidden = movie || !expanded
         panel.isHidden = true
-        keyboard.isHidden = true
         menu.isHidden = true
         mouseLayer.isHidden = movie || !mouseMode
         cursor.isHidden = movie || !mouseMode
