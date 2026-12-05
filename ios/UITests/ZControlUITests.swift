@@ -116,6 +116,91 @@ final class ZControlUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
     }
 
+    // MARK: - screenshot capture for the three-way comparison
+
+    private func probeJSON() -> [String: Any]? {
+        guard let raw = element("zcontrol.probe").value as? String,
+              let data = raw.data(using: .utf8) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private func frameArray(_ element: XCUIElement) -> [CGFloat] {
+        let frame = element.frame
+        return [frame.minX, frame.minY, frame.width, frame.height]
+    }
+
+    /// 存一份「像素 + 坐标」：`ours-<state>.png` 与 `ours-<state>.json`（元素 frame 用屏幕 pt）。
+    /// 用来和原型图 / ZS 参考帧做三方对比，跑完由 `collect_states.py` 收集进 `artifacts/ours/`。
+    private func captureState(_ name: String) {
+        Thread.sleep(forTimeInterval: 0.3)
+        var elements: [String: Any] = [:]
+        for (key, identifier) in [("bar", "zcontrol.bar"), ("barVisual", "zcontrol.bar.visual"),
+                                  ("overlay", "zcontrol.overlay"), ("mockGame", "zcontrol.mockgame")] {
+            let target = element(identifier)
+            if target.exists { elements[key] = frameArray(target) }
+        }
+        var buttonList: [[String: Any]] = []
+        for button in buttons() where button.exists {
+            buttonList.append(["id": button.identifier, "label": button.label, "frame": frameArray(button)])
+        }
+        elements["buttons"] = buttonList
+        let panelElement = element("zcontrol.panel")
+        elements["panel"] = (panelElement.exists && panelElement.isHittable) ? frameArray(panelElement) : NSNull()
+
+        var payload: [String: Any] = [
+            "state": name,
+            "screen": [app.frame.width, app.frame.height],
+            "elements": elements,
+        ]
+        if let probe = probeJSON() { payload["probe"] = probe }
+        let options: JSONSerialization.WritingOptions = [.sortedKeys, .prettyPrinted]
+        let text = (try? JSONSerialization.data(withJSONObject: payload, options: options))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        print("CAPTURE-\(name): \(text)")
+        let json = XCTAttachment(string: text)
+        json.name = "ours-\(name).json"
+        json.lifetime = .keepAlways
+        add(json)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "ours-\(name).png"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// 抓 6 个状态里的前 3 个：收起态 / 展开态 / 面板打开。每个状态都用 probe 的 JSON 确认真的到位。
+    func test_capture_states() {
+        _ = requireBar()
+        guard let collapsed = probeJSON(), collapsed["expanded"] as? Bool == false else {
+            XCTFail("收起态没确认：probe = \(probeJSON() ?? [:])")
+            return
+        }
+        captureState("collapsed")
+
+        let list = expand()
+        XCTAssertEqual(list.count, 7, "展开应有 7 个按钮，实际 \(list.count)")
+        guard let expanded = probeJSON(), expanded["expanded"] as? Bool == true else {
+            XCTFail("展开态没确认：probe = \(probeJSON() ?? [:])")
+            return
+        }
+        captureState("expanded")
+
+        let gear = app.buttons["zcontrol.button.5"]
+        guard gear.waitForExistence(timeout: 5) else {
+            saveHierarchy("no-gear")
+            XCTFail("找不到 zcontrol.button.5（齿轮 = 面板入口）")
+            return
+        }
+        gear.tap()
+        var opened = false
+        for _ in 0..<20 {
+            if let probe = probeJSON(), !(probe["panel"] is NSNull) { opened = true; break }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        if !opened { saveHierarchy("panel-not-opened") }
+        XCTAssertTrue(opened, "点齿轮之后 probe.panel 还是 null：面板没打开")
+        captureState("panel")
+    }
+
     // MARK: - tests
 
     /// 最小检查（run 指定的「只查探针」用）：`zcontrol.probe` 在不在运行时的无障碍树里，
