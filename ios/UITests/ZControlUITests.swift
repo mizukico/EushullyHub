@@ -515,10 +515,10 @@ final class ZControlUITests: XCTestCase {
             + "白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
     }
 
-    /// 换一种驱动方式再验一次拖动（XCUICoordinate 的拖动在这个手势上可能是「鼠标式」的，可能根本不产生
-    /// UIKit 的 touch move）：先把白条挪到左边，再用 `XCUIElement.press(forDuration:thenDragTo:)` 拖到画面中央，
-    /// 中央到两边的间隙相等、按设计会吸到右边，所以松手后位移应该是大半屏。
-    func test_bar_drag_element_api() {
+    /// 左边缘起拖：先把白条挪到左边缘，再从**屏幕内**的触摸带位置拖回屏幕中央，松手应该吸附到右边（位移大半屏）。
+    /// 注意：贴左边缘时触摸带有一段在屏幕外（band x=-17），用 `XCUIElement.press` 会把触点算到屏幕外、事件直接丢，
+    /// 所以这里从可见中心起手（这是测试写法问题，不是产品问题）。
+    func test_bar_drag_from_left_edge() {
         let first = requireBar()
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: first.midX, dy: first.midY)).press(forDuration: 1.6)
@@ -534,27 +534,20 @@ final class ZControlUITests: XCTestCase {
         let before = bar.frame
         XCTAssertLessThan(before.midX, app.frame.width / 2, "点了「移到左边缘」之后白条不在左边：\(before)")
 
-        save("element-api-before")
-        var midDrag: XCUIScreenshot?
-        let grabbed = XCTestExpectation(description: "element 拖动途中截图")
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1.0) {
-            midDrag = XCUIScreen.main.screenshot()
-            grabbed.fulfill()
-        }
-        bar.press(forDuration: 0.3, thenDragTo: mockGame)
-        wait(for: [grabbed], timeout: 5)
-        if let mid = midDrag {
-            let attachment = XCTAttachment(screenshot: mid)
-            attachment.name = "element-api-mid-drag"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
+        save("left-edge-before")
+        let start = CGPoint(x: max(6, before.minX + before.width / 2), y: before.midY)
+        let target = CGPoint(x: app.frame.width * 0.5, y: before.midY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: start.x, dy: start.y))
+            .press(forDuration: 0.3,
+                   thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                       .withOffset(CGVector(dx: target.x, dy: target.y)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
         Thread.sleep(forTimeInterval: 1.0)
-        save("element-api-after")
+        save("left-edge-after")
         let after = bar.frame
         let distance = abs(after.midX - before.midX) + abs(after.midY - before.midY)
         XCTAssertGreaterThanOrEqual(distance, 150,
-                                    "用 XCUIElement 的拖动从左边拖到画面中央，白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
+                                    "从左边（x=\(Int(start.x))）拖到屏幕中央（x=\(Int(target.x))），白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
     }
 
     /// 贴右边展开时必须是**竖排一列**（用户报过「按钮变并排」的回归）：7 个按钮 midX 相同、midY 递增。
