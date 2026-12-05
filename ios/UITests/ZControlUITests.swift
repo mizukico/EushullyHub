@@ -549,12 +549,17 @@ final class ZControlUITests: XCTestCase {
         let field = app.descendants(matching: .any).matching(identifier: "zcontrol.keyboard.field").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "点 Keyboard 之后输入框 zcontrol.keyboard.field 不在")
         XCTAssertFalse(probeJSON()?["panel"] is NSNull, "点 Keyboard 之后面板被关掉了（probe.panel = null）")
+        let keyboardShown = app.keyboards.element.waitForExistence(timeout: 6)
+        save("keyboard-shown")
+        XCTAssertTrue(keyboardShown, "点 Keyboard 之后系统键盘没有出现")
         field.tap()
-        field.typeText("ab")
+        Thread.sleep(forTimeInterval: 0.5)
+        app.typeText("ab")
         Thread.sleep(forTimeInterval: 0.6)
         save("keyboard-typed")
         let value = (field.value as? String) ?? ""
-        XCTAssertTrue(value.contains("ab"), "键盘没有收到输入：field.value = \(value)")
+        XCTAssertTrue(value.contains("ab"),
+                      "键盘没收到输入：value='\(value)'，键盘在=\(keyboardShown)，field=\(field.debugDescription)")
         XCTAssertFalse(probeJSON()?["panel"] is NSNull, "输入过程中面板被关掉了")
     }
 
