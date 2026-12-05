@@ -28,6 +28,9 @@ EXPECTATIONS = {
     "test_button_tap_does_not_pass_through": "点 zcontrol.button.3 → passthrough 不变（按钮上的点击不漏给游戏）",
     "test_long_press_opens_menu": "按住白条 1.6s（阈值 1.06s）→ 长按菜单出现（菜单行按钮可点）",
     "test_top_edge_horizontal_row": "白条移到顶部再展开 → 7 个按钮 midY 一致、midX 递增",
+    "test_each_button_changes_state": "逐个点按钮：‹ 收起 → expanded=false；⚙ → panel 不再为 null；会话记录 → 不崩且列还在",
+    "test_capture_states": "抓 3 个状态（收起/展开/面板）的截图与坐标，且每个状态都用 probe 确认到位",
+    "test_probe_presence": "`zcontrol.probe` 在无障碍树里，且 accessibilityValue 是 JSON",
 }
 
 
