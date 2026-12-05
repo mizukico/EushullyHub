@@ -300,8 +300,8 @@ struct ZControlMetrics {
     }
 
     /// The two rows a top/bottom docked bar opens into: the right row (4) nearest the edge, the left row (3) inside it.
-    /// A bar docked on the top or bottom edge opens as **one row of seven** (the user's requirement: a vertical
-    /// column would eat too much of the picture), 52 pt each at a 60 pt pitch, the bottom edge mirroring the top.
+    /// A bar docked on the top or bottom edge opens as **one row of seven** — the *user's* requirement, not ZS evidence
+    /// (ZS never captured a top/bottom expansion); 52 pt each at a 60 pt pitch, the bottom edge mirroring the top.
     func twoRowFrames(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool)
         -> (left: [CGRect], right: [CGRect]) {
         let size = expandButton

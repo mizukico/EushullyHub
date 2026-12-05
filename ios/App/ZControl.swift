@@ -699,6 +699,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var dragArmed = false
     private var dragMoved = false
     private var dragStartPoint: CGPoint = .zero
+    private var snapLink: CADisplayLink?
+    private var snapTarget: CGRect = .zero
+    private var snapAccumulator: TimeInterval = 0
     /// Whether the docked layout was a single horizontal row last time (buttons are rebuilt when it changes).
     private var lastHorizontalClass = false
     /// The bar's blur, stashed while dragging so the capsule can move as a flat tint.
@@ -781,6 +784,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // and then jumps" the user keeps reporting. A zero-duration long press begins on touch-down, so the bar can
         // follow the finger from the first pixel; a release without movement is treated as the tap.
         let drag = UILongPressGestureRecognizer(target: self, action: #selector(onBarDrag(_:)))
+        // The drag start threshold cannot be measured from iOS recordings (they do not draw touch points); the value
+        // stays as it is (#W516 4).
         drag.minimumPressDuration = 0
         drag.allowableMovement = .greatestFiniteMagnitude
         drag.cancelsTouchesInView = false
@@ -1178,7 +1183,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
     }
 
-    /// ZS grows the whole column from 0.77 to 1.0 with a fade in 166.6 ms, ease-out, every button at once (#W522).
+    /// ZS never captured an expansion (its collapse is one frame, ~31 ms), so this 166.6 ms 0.77 -> 1.0 fade is the
+    /// closest evidence we have and is kept as-is rather than invented further (#W516 2).
     private func animateExpansion(_ views: [UIView]) {
         for view in views {
             view.alpha = 0
@@ -1338,6 +1344,47 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         updateProbe()
     }
 
+    /// ZS's snap is an exponential ease-out: each frame keeps 73% of the remaining distance (measured ratio 0.72–0.75),
+    /// about 14 frames for 133.7 pt, and it never overshoots. A CADisplayLink keeps it frame-exact (#W516 1).
+    private func startSnap(to target: CGRect) {
+        stopSnap()
+        snapTarget = target
+        snapAccumulator = 0
+        let link = CADisplayLink(target: self, selector: #selector(stepSnap))
+        link.add(to: .main, forMode: .common)
+        snapLink = link
+        NSLog("[ZControl] snap start from=%@ to=%@", NSCoder.string(for: bar.frame), NSCoder.string(for: target))
+    }
+
+    private func stopSnap() {
+        snapLink?.invalidate()
+        snapLink = nil
+    }
+
+    @objc private func stepSnap() {
+        // ZS's ratios are per frame of a 31 fps recording, so the step runs at that rate: 14 steps ≈ 438 ms, matching
+        // both the measured sequence and its duration.
+        snapAccumulator += snapLink?.duration ?? (1.0 / 60.0)
+        guard snapAccumulator >= (1.0 / 31.0) else { return }
+        snapAccumulator = 0
+        let dx = snapTarget.minX - bar.frame.minX
+        let dy = snapTarget.minY - bar.frame.minY
+        if abs(dx) < 0.4 && abs(dy) < 0.4 {
+            bar.frame = snapTarget
+            barHit.frame = snapTarget
+            stopSnap()
+            assertBarMatchesGeometry()
+            NSLog("[ZControl] snap done at %@", NSCoder.string(for: bar.frame))
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bar.frame = CGRect(x: bar.frame.minX + dx * 0.27, y: bar.frame.minY + dy * 0.27,
+                           width: bar.frame.width, height: bar.frame.height)
+        barHit.frame = bar.frame
+        CATransaction.commit()
+    }
+
     private func beginCapsuleGrowth() {
         UIView.animate(withDuration: ZControlMetrics.longPressDuration - 0.02, delay: 0,
                        options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
@@ -1356,6 +1403,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let physical = physicalBounds
         switch recognizer.state {
         case .began:
+            stopSnap()
             NSLog("[ZControl] drag began p=(%.1f,%.1f)", recognizer.location(in: self).x,
                   recognizer.location(in: self).y)
             dragOrigin = bar.frame.origin
@@ -1426,15 +1474,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                     ? CGPoint(x: bar.frame.midX, y: bar.frame.midY)
                     : CGPoint(x: endPoint.x, y: endPoint.y)
                 placement = ZPlacement.snap(centre: centre, safe: physical)
-                let target = snappedBarFrame()
-                UIView.animate(withDuration: 0.28, delay: 0,
-                               usingSpringWithDamping: 0.82, initialSpringVelocity: 0.4,
-                               options: [.beginFromCurrentState, .allowUserInteraction]) {
-                    self.bar.frame = target
-                    self.barHit.frame = target
-                } completion: { _ in
-                    self.assertBarMatchesGeometry()
-                }
+                startSnap(to: snappedBarFrame())
             }
             layoutExpanded()
         case .cancelled, .failed:
