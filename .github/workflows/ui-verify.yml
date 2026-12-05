@@ -1,0 +1,107 @@
+name: UI verify (ZControl, iOS Simulator)
+
+# 在 macOS runner 的 iOS 模拟器里真跑一遍控制层：XCUITest 断言基础交互，产出报告与截图。
+# 触发：`gh workflow run ui-verify.yml --ref <分支>`，或推送 simverify/** 分支（只在 ios/ 变时跑）。
+on:
+  workflow_dispatch:
+  push:
+    branches: ['simverify/**']
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ui-verify.yml'
+
+concurrency:
+  group: ui-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui-verify:
+    name: XCUITest on iOS simulator
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '^26.0'
+
+      - name: Install build tools
+        run: brew install cmake ninja xcodegen
+
+      - name: Install the .NET mobile library workload
+        working-directory: ios
+        run: dotnet workload install mobile-librarybuilder --skip-manifest-update
+
+      - name: Short SHA
+        id: sha
+        run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: List the available simulators
+        run: |
+          mkdir -p artifacts
+          xcrun simctl list devices available | tee artifacts/simulators.txt
+
+      - name: Build the app for the simulator
+        run: bash ios/build-app.sh sim
+
+      - name: Choose an iPhone simulator
+        id: device
+        run: |
+          mkdir -p artifacts
+          xcrun simctl list devices available -j > artifacts/devices.json
+          udid="$(python3 ios/UITests/pick_simulator.py artifacts/devices.json)"
+          echo "picked $udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Run XCUITest
+        id: test
+        continue-on-error: true
+        run: |
+          rm -rf artifacts/ui-verify.xcresult
+          set -o pipefail
+          xcodebuild test \
+            -project ios/EushullyHub.xcodeproj \
+            -scheme EushullyHub \
+            -destination "platform=iOS Simulator,id=${{ steps.device.outputs.udid }}" \
+            -derivedDataPath ios/build/uitest \
+            -resultBundlePath artifacts/ui-verify.xcresult \
+            -only-testing:EushullyHubUITests \
+            -parallel-testing-enabled NO \
+            2>&1 | tee artifacts/xcodebuild-test.log
+
+      - name: Write the report
+        if: always()
+        run: |
+          mkdir -p artifacts/screenshots
+          xcrun xcresulttool export attachments \
+            --path artifacts/ui-verify.xcresult \
+            --output-path artifacts/screenshots \
+            > artifacts/attachments.log 2>&1 || true
+          python3 ios/UITests/make_report.py \
+            --xcresult artifacts/ui-verify.xcresult \
+            --attachments artifacts/screenshots \
+            --out artifacts \
+            --device "${{ steps.device.outputs.udid }}" \
+            --commit "${{ github.sha }}" \
+            --ref "${{ github.ref_name }}" \
+            --run "${{ github.run_id }}" \
+            --log artifacts/xcodebuild-test.log \
+            --gate
+
+      - name: Upload the artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-verify-${{ steps.sha.outputs.short }}
+          path: artifacts
+          if-no-files-found: warn

@@ -52,4 +52,21 @@ targets:
         SUPPORTS_MACCATALYST: NO
         CURRENT_PROJECT_VERSION: '1'
         MARKETING_VERSION: '0.5.5'
-    scheme: {}
+    scheme:
+      testTargets:
+        - EushullyHubUITests
+  # XCUITest 验收（模拟器里真跑控制层）：`xcodebuild test -scheme EushullyHub -destination <iPhone>`。
+  EushullyHubUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: EushullyHub
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.eushullyhub.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+        TEST_TARGET_NAME: EushullyHub
+        TARGETED_DEVICE_FAMILY: '1,2'
