@@ -99,17 +99,8 @@ enum ZControlSpec {
         ("float", "arrow.up.and.down.and.arrow.left.and.right", "Switch to floating bar")
     ]
     /// The floating row, left to right (#W316): collapse, exit, fast-forward, right click, keyboard, settings, modifier.
-    /// The floating row after the handle: seven buttons, no duplicate chevron (the handle collapses the row itself).
-    /// Icons follow the ZS set: sliders for the settings menu, the bug for the slot ZS uses for its report (#W635 2).
-    static let floatingRow: [(id: String, symbol: String, title: String)] = [
-        ("exit", "power", "Exit game"),
-        ("session", "square.grid.2x2", "Open session log"),
-        ("fast-forward", "figure.run", "Keep fast-forward"),
-        ("right-click", "cursorarrow.click", "Right click"),
-        ("settings", "slider.horizontal.3", "Game settings"),
-        ("gamepad", "gamecontroller", "Gamepad and touch controls"),
-        ("modifier", "ladybug.fill", "Modifier")
-    ]
+    /// The floating row after the handle: seven buttons (the handle collapses the row itself).
+    static let floatingRow = ZControlMetrics.floatingRow
 
     /// The docked expanded form, two columns (prototype 874-02 / ZScripter).
     static let dockedLeft: [(id: String, symbol: String, title: String)] = [

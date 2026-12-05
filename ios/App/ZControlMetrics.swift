@@ -321,6 +321,18 @@ struct ZControlMetrics {
         return (bottomRow, topRow)
     }
 
+    /// The floating row after the handle: seven buttons, no duplicate chevron (the handle collapses the row itself).
+    /// Icons follow the ZS set: sliders for the settings menu, the bug for the slot ZS uses for its report.
+    static let floatingRow: [(id: String, symbol: String, title: String)] = [
+        ("exit", "power", "Exit game"),
+        ("session", "square.grid.2x2", "Open session log"),
+        ("fast-forward", "figure.run", "Keep fast-forward"),
+        ("right-click", "cursorarrow.click", "Right click"),
+        ("settings", "slider.horizontal.3", "Game settings"),
+        ("gamepad", "gamecontroller", "Gamepad and touch controls"),
+        ("modifier", "ladybug.fill", "Modifier")
+    ]
+
     /// The snap's measured remaining distance per frame (133.7 pt over 14 frames at ~31 fps), used by table lookup.
     static let snapTable: [CGFloat] = [108.0, 83.4, 62.0, 45.0, 31.4, 21.0, 13.7, 8.7, 5.0, 3.0, 1.7, 0.7, 0.4, 0.0]
 
