@@ -7,6 +7,8 @@ import UIKit
 final class ZSelfTestViewController: UIViewController {
     private let mockGame = UIView()
     private var overlay: ZControlOverlay?
+    private var guide: ZGuideView?
+    private var guideRequested = false
     private var ready = false
 
     /// A minimal game: the overlay only reads `id` (for user defaults keys) and passes `profile` around.
@@ -47,6 +49,32 @@ final class ZSelfTestViewController: UIViewController {
         view.addSubview(control)
         control.frame = view.bounds
         overlay = control
+    }
+
+    /// `-ZGuideSelfTest <path>` opens a guide on that image straight away, so the acceptance can drive
+    /// collapse → wait → expand without picking a file by hand (#W515 hook 1).
+    private func openGuideIfRequested() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-ZGuideSelfTest"), index + 1 < arguments.count else { return }
+        let path = arguments[index + 1]
+        guard FileManager.default.fileExists(atPath: path) else {
+            NSLog("[ZGuide] selftest image missing: %@", path)
+            return
+        }
+        let guide = ZGuideView(host: self, gameID: "selftest")
+        guide.frame = view.bounds
+        view.addSubview(guide)
+        guide.open(.images([URL(fileURLWithPath: path)]))
+        self.guide = guide
+        NSLog("[ZGuide] selftest open %@", path)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !guideRequested {
+            guideRequested = true
+            openGuideIfRequested()
+        }
     }
 
     override func viewDidLayoutSubviews() {

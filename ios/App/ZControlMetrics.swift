@@ -300,28 +300,20 @@ struct ZControlMetrics {
     }
 
     /// The two rows a top/bottom docked bar opens into: the right row (4) nearest the edge, the left row (3) inside it.
-    /// A bar docked on the top or bottom edge opens as two horizontal rows: four buttons nearer the handle, three behind
-    /// them, the second row offset half a button (measured, #W522). The bottom edge is the mirror of the top.
+    /// A bar docked on the top or bottom edge opens as **one row of seven** (the user's requirement: a vertical
+    /// column would eat too much of the picture), 52 pt each at a 60 pt pitch, the bottom edge mirroring the top.
     func twoRowFrames(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool)
         -> (left: [CGRect], right: [CGRect]) {
         let size = expandButton
-        let pitch = rowPitchX
-        let rowOne = rowOneY
-        let rowTwo = rowTwoY
-        let topRow = (0..<4).map { index in
-            CGRect(x: measured(413.5) + CGFloat(index) * pitch, y: rowOne, width: size, height: size)
+        let pitch = expandPitch
+        let total = pitch * 6 + size
+        let x = max(measured(8.0), (screenWidth - total) / 2)
+        let y = fromTop ? rowOneY : max(0, screenHeight - rowOneY - size)
+        let row = (0..<7).map { index in
+            CGRect(x: x + CGFloat(index) * pitch, y: y, width: size, height: size)
         }
-        let bottomRow = (0..<3).map { index in
-            CGRect(x: measured(443.1) + CGFloat(index) * pitch, y: rowTwo, width: size, height: size)
-        }
-        guard fromTop else {
-            // Mirror vertically for a bar on the bottom edge: the four buttons stay nearest the handle.
-            func flip(_ rect: CGRect) -> CGRect {
-                CGRect(x: rect.minX, y: screenHeight - rect.maxY, width: rect.width, height: rect.height)
-            }
-            return (bottomRow.map(flip), topRow.map(flip))
-        }
-        return (bottomRow, topRow)
+        // One row only: `left` is empty, `right` carries all seven so the layout can treat it as the single stack.
+        return ([], row)
     }
 
     /// The handle for a bar docked on the top or bottom edge: 112 x 22.3, horizontally centred, 15.3 pt from that edge.

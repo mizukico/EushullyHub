@@ -548,10 +548,26 @@ private struct ZModifierSheet: View {
     @Environment(\.dismiss) private var dismiss
     let game: InstalledGame
 
+    /// The catalogue decides whether there is anything to modify; without one the page must say so in visible text
+    /// instead of rendering an empty Form (#W515 2).
+    private var hasData: Bool { game.catalog != nil }
+
     var body: some View {
         NavigationView {
-            GameModifierView(game: game, live: true)
-                .modifier(GlassReadable())
+            VStack(spacing: 0) {
+                if !hasData {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(HubLanguage.text("No modifier entries are defined for this game yet."))
+                            .font(.headline)
+                        Text(HubLanguage.text("Game speed above is always available."))
+                            .font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                }
+                GameModifierView(game: game, live: true)
+                    .modifier(GlassReadable())
+            }
                 .navigationTitle(HubLanguage.text("Modifier"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -683,6 +699,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var dragArmed = false
     private var dragMoved = false
     private var dragStartPoint: CGPoint = .zero
+    /// Whether the docked layout was a single horizontal row last time (buttons are rebuilt when it changes).
+    private var lastHorizontalClass = false
     /// The bar's blur, stashed while dragging so the capsule can move as a flat tint.
     private var dragEffect: UIVisualEffect?
     private var holdTimer: Timer?
@@ -820,7 +838,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             }
         }
         sideButtons = []
-        if form == .sideBar {
+        let horizontalEdge = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
+        if horizontalEdge {
+            // Top/bottom: all seven buttons in one row, in the docked order (right column first, then left).
+            addColumn(ZControlSpec.dockedRight + ZControlSpec.dockedLeft, to: sideRow)
+        } else if form == .sideBar {
             // Two columns, as in the approved prototype: left = collapse / settings (the control palette) / modifier,
             // right = exit / session log / fast-forward / right click, with the right column nearest the handle.
             addColumn(ZControlSpec.dockedLeft, to: leftColumn)
@@ -927,7 +949,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             "bar": rect(bar),
             "panel": rect(panel),
             "menu": !menu.isHidden,
-            "guide": rect(guide),
+            "guide": guide.map { view in
+                ["frame": rect(view) ?? NSNull(),
+                 "kind": view.debugKind,
+                 "w": view.frame.width,
+                 "h": view.frame.height,
+                 "imageNonNil": view.debugImageLoaded] as [String: Any]
+            } ?? NSNull(),
             "buttons": buttons,
             "taps": mockTaps,
             "passthrough": passthroughTaps,
@@ -1168,6 +1196,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     private func layoutExpanded() {
         ZControlSpec.scale = designScale
+        let horizontalClass = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
+        if horizontalClass != lastHorizontalClass {
+            lastHorizontalClass = horizontalClass
+            rebuildSideButtons()
+        }
         guard expanded else {
             for stack in [sideRow, leftColumn, rightColumn] { stack.isHidden = true }
             layoutBar()
@@ -1177,8 +1210,30 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let horizontalRow = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
         let gap = max(0, ZControlSpec.metrics.effectivePitch(screenHeight: physical.height)
                       - ZControlSpec.metrics.expandButton)
+        if horizontalRow {
+            // Top/bottom: one horizontal row of seven.
+            leftColumn.isHidden = true
+            rightColumn.isHidden = true
+            sideRow.isHidden = false
+            sideRow.axis = .horizontal
+            sideRow.spacing = max(0, ZControlSpec.metrics.expandPitch - ZControlSpec.metrics.expandButton)
+            sideRow.distribution = .fill
+            sideRow.layoutIfNeeded()
+            let row = ZControlSpec.metrics.twoRowFrames(screenWidth: physical.width,
+                                                        screenHeight: physical.height,
+                                                        fromTop: placement.edge == .top).right
+            if let first = row.first, let last = row.last {
+                sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                                       width: last.maxX - first.minX, height: first.height)
+            }
+            animateExpansion(sideRow.arrangedSubviews)
+            NSLog("[ZControl] expanded ready buttons=%d row=1", sideRow.arrangedSubviews.count)
+            updateProbe()
+            return
+        }
+
         if form == .sideBar {
-            // Two columns (two rows when docked on the top/bottom edge), never a single stack.
+            // Two columns for the left/right edges, never a single stack.
             sideRow.isHidden = true
             leftColumn.isHidden = false
             rightColumn.isHidden = false
@@ -2367,12 +2422,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard !controlsHidden else { return nil }
-        // "Outside" must mean outside every visible overlay: the palette, the on-screen keyboard, the menu, the button
-        // column and the bar band. Checking only the bar made a tap on the keyboard close the palette and leak to the
-        // game (#W367 P0).
-        if !panel.isHidden, !isVisibleChrome(point) {
-            DispatchQueue.main.async { [weak self] in self?.closePanel() }
-            return nil
+        // "Outside" must mean outside every visible overlay: the palette, the menu, the button column and the bar band.
+        // Both the palette and the long-press menu close on an outside tap and let the tap through to the game, which is
+        // the rule the palette already used (#W367 P0, #W515 3).
+        if !isVisibleChrome(point) {
+            if !panel.isHidden {
+                DispatchQueue.main.async { [weak self] in self?.closePanel() }
+                return nil
+            }
+            if !menu.isHidden {
+                DispatchQueue.main.async { [weak self] in self?.closeMenu() }
+                return nil
+            }
         }
         if ZControlOverlay.touchTrace {
             NSLog("[ZControl] hitTest point=(%.0f,%.0f) frame=%@ bar=%@ band=%@",

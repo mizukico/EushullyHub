@@ -91,6 +91,17 @@ final class ZGuideView: UIView {
     /// The open document. Collapsing the window only hides it; the session (source + place) survives until 关闭攻略.
     private var session: ZGuideSource?
     private var position = ZGuidePosition.start
+    /// What the guide is showing, for the self-test probe (#W515 hook 1).
+    var debugKind: String {
+        switch source {
+        case .images: return "images"
+        case .pdf: return "pdf"
+        case .text: return "text"
+        case .web: return "web"
+        case .none: return "none"
+        }
+    }
+    var debugImageLoaded: Bool { imageScroll?.subviews.contains { $0 is UIImageView } ?? false }
 
     // Chrome
     private let guideWindow = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
