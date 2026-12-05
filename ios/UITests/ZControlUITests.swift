@@ -530,6 +530,58 @@ final class ZControlUITests: XCTestCase {
                                     "从左边（x=\(Int(start.x))）拖到屏幕中央（x=\(Int(target.x))），白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
     }
 
+    /// P0 键盘：面板打开时点「Keyboard」，面板不能关，而且键盘要真收到输入。
+    func test_keyboard_keeps_panel_open_and_types() {
+        _ = expand()
+        _ = openPanel()
+        let keyboard = app.buttons["keyboard"]
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "面板里找不到 Keyboard 按钮")
+        keyboard.tap()
+        Thread.sleep(forTimeInterval: 1.2)
+        save("keyboard-open")
+        let field = app.descendants(matching: .any).matching(identifier: "zcontrol.keyboard.field").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "点 Keyboard 之后输入框 zcontrol.keyboard.field 不在")
+        XCTAssertFalse(probeJSON()?["panel"] is NSNull, "点 Keyboard 之后面板被关掉了（probe.panel = null）")
+        field.tap()
+        field.typeText("ab")
+        Thread.sleep(forTimeInterval: 0.6)
+        save("keyboard-typed")
+        let value = (field.value as? String) ?? ""
+        XCTAssertTrue(value.contains("ab"), "键盘没有收到输入：field.value = \(value)")
+        XCTAssertFalse(probeJSON()?["panel"] is NSNull, "输入过程中面板被关掉了")
+    }
+
+    /// 悬浮展开行：把手 + 7 钮 = 8 格，7 个钮的 label 不重复，排成一行、间距 56.5。
+    func test_floating_row_has_eight_cells() {
+        let frame = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 0.6)
+        let float = app.buttons["float"]
+        guard float.waitForExistence(timeout: 5) else {
+            saveHierarchy("no-float"); XCTFail("长按菜单里没有 float"); return
+        }
+        float.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        let list = expand()
+        save("floating-row")
+        guard list.count == 7 else { return }
+        let labels = list.map { $0.label }
+        XCTAssertEqual(Set(labels).count, 7, "悬浮行 7 个按钮有重复 label（比如重复的 ‹）：\(labels)")
+        let handle = element("zcontrol.bar.visual").frame
+        var cells = list.map { $0.frame.minX }
+        cells.append(handle.minX)
+        cells.sort()
+        XCTAssertEqual(cells.count, 8, "悬浮行应有 8 格（把手 + 7 钮），实际 \(cells.count)")
+        for index in 1..<cells.count {
+            XCTAssertEqual(cells[index] - cells[index - 1], 56.5, accuracy: 1.5,
+                           "第 \(index) 格间距应 56.5±1.5，实际 \(cells[index] - cells[index - 1])（cells=\(cells)）")
+        }
+        let ys = list.map { $0.frame.midY }
+        if let low = ys.min(), let high = ys.max() {
+            XCTAssertLessThanOrEqual(high - low, 2.0, "悬浮行应排成一行，实际 midY \(ys)")
+        }
+    }
     /// 收起态白条：6 × 64.3，距右 2，顶 90.3。
     func test_collapsed_bar_geometry() {
         _ = requireBar()
