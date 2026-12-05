@@ -330,6 +330,10 @@ final class ZGlassSheetHost: UIViewController {
         addChild(content)
         content.view.translatesAutoresizingMaskIntoConstraints = false
         content.view.backgroundColor = .clear
+        // A UIHostingController view has no intrinsic height; with only edge constraints it can settle at zero, which is
+        // exactly "accessibility has the words, no pixels are drawn" (#W1019).
+        content.view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        content.view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         card.contentView.addSubview(content.view)
         content.didMove(toParent: self)
 
@@ -343,8 +347,17 @@ final class ZGlassSheetHost: UIViewController {
             content.view.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
             content.view.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
             content.view.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: ZControlSpec.pt(10)),
-            content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor)
+            content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -ZControlSpec.pt(12)),
+            content.view.heightAnchor.constraint(greaterThanOrEqualToConstant: 120)
         ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // Logged so one run settles "is the content zero height?" without another build (#W1019 3).
+        NSLog("[ZControl] sheet host card=%@ title=%@ content=%@",
+              NSCoder.string(for: card.frame), NSCoder.string(for: titleLabel.frame),
+              NSCoder.string(for: content.view.frame))
     }
 
     @objc private func closeTapped() { dismiss(animated: true) }
@@ -549,17 +562,9 @@ private struct ZModifierSheet: View {
     /// instead of rendering an empty Form (#W515 2).
     private var hasData: Bool { game.catalog != nil }
 
-    /// The content pushes its own editors, so it needs a navigation container; the native bar stays hidden and the
-    /// host draws the single title and the close button (#W715 2, #W736 1).
+    /// No navigation container: a `NavigationView` with a hidden bar can report zero height to the hosting controller,
+    /// which is what made the words exist only in accessibility (#W1019). The host already draws the title.
     var body: some View {
-        NavigationView {
-            content
-                .navigationBarHidden(true)
-        }
-        .navigationViewStyle(.stack)
-    }
-
-    private var content: some View {
         VStack(spacing: 0) {
             if !hasData {
                 VStack(alignment: .leading, spacing: 6) {
@@ -574,8 +579,7 @@ private struct ZModifierSheet: View {
             GameModifierView(game: game, live: true)
                 .modifier(GlassReadable())
         }
-        // No glass here: the host card already draws it, and a second UIVisualEffectView as a SwiftUI background
-        // covered the text - accessibility still listed the words but no text pixels were drawn (#W1016).
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -584,15 +588,11 @@ private struct ZGamepadSheet: View {
     let onSave: () -> Void
 
     var body: some View {
-        // A navigation container is required for the slot NavigationLink to push the ActionEditor; the native bar is
-        // hidden so the host's single white title stays the only one (#W736 1).
-        NavigationView {
-            GamepadSettingsView(gameID: gameID, onSave: onSave)
-                .modifier(GlassReadable())
-                .navigationBarHidden(true)
-        }
-        .navigationViewStyle(.stack)
-        // Same as the modifier sheet: the host card is the only glass behind the content (#W1016).
+        // No NavigationView: it collapsed the content to zero height. The slot editor is presented as a sheet by
+        // GamepadSettingsView, so nothing here needs a navigation stack (#W1019).
+        GamepadSettingsView(gameID: gameID, onSave: onSave)
+            .modifier(GlassReadable())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
