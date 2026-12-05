@@ -368,6 +368,48 @@ final class ZControlUITests: XCTestCase {
             + "白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
     }
 
+    /// 换一种驱动方式再验一次拖动（XCUICoordinate 的拖动在这个手势上可能是「鼠标式」的，可能根本不产生
+    /// UIKit 的 touch move）：先把白条挪到左边，再用 `XCUIElement.press(forDuration:thenDragTo:)` 拖到画面中央，
+    /// 中央到两边的间隙相等、按设计会吸到右边，所以松手后位移应该是大半屏。
+    func test_bar_drag_element_api() {
+        let first = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: first.midX, dy: first.midY)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 0.6)
+        let moveLeft = app.buttons["move-left"]
+        guard moveLeft.waitForExistence(timeout: 5) else {
+            saveHierarchy("no-move-left")
+            XCTFail("长按菜单里没有 move-left，没法把白条先挪到左边")
+            return
+        }
+        moveLeft.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        let before = bar.frame
+        XCTAssertLessThan(before.midX, app.frame.width / 2, "点了「移到左边缘」之后白条不在左边：\(before)")
+
+        save("element-api-before")
+        var midDrag: XCUIScreenshot?
+        let grabbed = XCTestExpectation(description: "element 拖动途中截图")
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1.0) {
+            midDrag = XCUIScreen.main.screenshot()
+            grabbed.fulfill()
+        }
+        bar.press(forDuration: 0.3, thenDragTo: mockGame)
+        wait(for: [grabbed], timeout: 5)
+        if let mid = midDrag {
+            let attachment = XCTAttachment(screenshot: mid)
+            attachment.name = "element-api-mid-drag"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        Thread.sleep(forTimeInterval: 1.0)
+        save("element-api-after")
+        let after = bar.frame
+        let distance = abs(after.midX - before.midX) + abs(after.midY - before.midY)
+        XCTAssertGreaterThanOrEqual(distance, 150,
+                                    "用 XCUIElement 的拖动从左边拖到画面中央，白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
+    }
+
     /// 贴右边展开时必须是**竖排一列**（用户报过「按钮变并排」的回归）：7 个按钮 midX 相同、midY 递增。
     func test_docked_right_column_is_vertical() {
         let barBefore = requireBar()
