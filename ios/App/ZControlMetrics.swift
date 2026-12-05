@@ -79,11 +79,12 @@ struct ZControlMetrics {
 
     // Long-press menu
     // Long-press menu, measured from screenshot #1: 252 x 263 card, 16 pt radius, 40 pt rows.
-    var menuWidthMin: CGFloat { measured(252.0) }
-    var menuWidthMax: CGFloat { measured(252.0) }
-    var menuRowHeight: CGFloat { measured(40.0) }
+    var menuWidthMin: CGFloat { measured(246.7) }
+    var menuWidthMax: CGFloat { measured(246.7) }
+    var menuRowHeight: CGFloat { measured(41.7) }
     var menuRadius: CGFloat { measured(16.0) }
     var menuPadding: CGFloat { measured(10.0) }
+    var menuTitleSize: CGFloat { measured(20.0) }
     var menuTitleSize: CGFloat { pt(18) }           // 10.1
 
     // Control panel
@@ -181,11 +182,15 @@ struct ZControlMetrics {
     var expandRadius: CGFloat { measured(22.7) }
     var expandPitch: CGFloat { measured(60.0) }
     var expandGap: CGFloat { measured(8.0) }
-    var expandColumnGap: CGFloat { measured(8.0) }
+    var expandColumnGap: CGFloat { measured(8.0) }   // ZS 8.0 (review's 8.3 is within 0.5)
     var expandLeftOffset: CGFloat { measured(30.0) }
     var expandHandleGap: CGFloat { measured(11.0) }
     var expandHandleRightInset: CGFloat { measured(77.0) }
     var expandTop: CGFloat { measured(12.0) }
+    /// ZS measures the first right-column button at y=12 with the bar top at 90.3; centring the 232 pt column on the
+    /// bar would give 6.45, so the measured 12 is used (screenshot wins, #W513).
+    var panelRightEdge: CGFloat { measured(800.0) }
+    var panelTop: CGFloat { measured(12.0) }
     var expandClusterRightInset: CGFloat { measured(77.0) }
     var handleWidth: CGFloat { measured(22.0) }
     var handleHeight: CGFloat { measured(110.7) }
@@ -230,12 +235,12 @@ struct ZControlMetrics {
 
     /// The handle that replaces the bar while the column is open: 22 x 110.7 with its right edge 77 pt in from the
     /// screen, vertically centred on the four-button column (which starts at y=12).
-    func handleFrame(screenWidth: CGFloat, screenHeight: CGFloat) -> CGRect {
+    func handleFrame(screenWidth: CGFloat, screenHeight: CGFloat, mirrored: Bool = false) -> CGRect {
         let columnHeight = expandButton * 4 + expandGap * 3
         let centre = expandTop + columnHeight / 2
         let y = min(max(0, centre - handleHeight / 2), max(0, screenHeight - handleHeight))
-        return CGRect(x: screenWidth - expandHandleRightInset - handleWidth, y: y,
-                      width: handleWidth, height: handleHeight)
+        let x = mirrored ? expandHandleRightInset : screenWidth - expandHandleRightInset - handleWidth
+        return CGRect(x: x, y: y, width: handleWidth, height: handleHeight)
     }
 
     /// The floating form opened: a horizontal row of eight (the `<` handle plus the seven buttons), 52 pt each with a
@@ -254,7 +259,8 @@ struct ZControlMetrics {
     /// The docked expanded form is two columns, as in the approved prototype: the right column (exit, session log,
     /// fast-forward, right click) nearest the handle, the left column (collapse, settings, modifier) beside it. Rows are
     /// the pitch that fits, columns 47.7 pt apart (measured), both columns vertically centred on the cluster.
-    func twoColumnFrames(screenWidth: CGFloat, screenHeight: CGFloat) -> (left: [CGRect], right: [CGRect]) {
+    func twoColumnFrames(screenWidth: CGFloat, screenHeight: CGFloat, mirrored: Bool = false)
+        -> (left: [CGRect], right: [CGRect]) {
         let size = expandButton
         let pitch = expandPitch
         let handleX = screenWidth - expandHandleRightInset - handleWidth
@@ -265,8 +271,14 @@ struct ZControlMetrics {
                 CGRect(x: x, y: y + CGFloat(index) * pitch, width: size, height: size)
             }
         }
-        // The left column has three buttons against four, so it drops half a row (30 pt) to sit centred beside it.
-        return (column(3, x: leftX, y: expandTop + expandLeftOffset), column(4, x: rightX, y: expandTop))
+        let left = column(3, x: leftX, y: expandTop + expandLeftOffset)
+        let right = column(4, x: rightX, y: expandTop)
+        guard mirrored else { return (left, right) }
+        // A bar docked on the left edge flips the whole cluster: the handle is on the left and the columns mirror with it.
+        func flip(_ rect: CGRect) -> CGRect {
+            CGRect(x: screenWidth - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
+        }
+        return (left.map(flip), right.map(flip))
     }
 
     /// The two rows a top/bottom docked bar opens into: the right row (4) nearest the edge, the left row (3) inside it.

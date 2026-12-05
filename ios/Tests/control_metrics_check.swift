@@ -207,6 +207,27 @@ if zsRow.count == 8 {
     check("ZS floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)
 }
 
+// The review's checklist (#W513): pitch 60, columns at 652/712, first right button at y=12, bar top 90.3,
+// palette right edge 800, a six-entry menu and the 52 pt floating square.
+check("review pitch", phone.expandPitch, 60.0, tolerance: 1.0)
+let reviewColumns = phone.twoColumnFrames(screenWidth: 874, screenHeight: 402)
+if let right = reviewColumns.right.first, let left = reviewColumns.left.first {
+    check("review right column x", right.minX, 712.0, tolerance: 1.0)
+    check("review left column x", left.minX, 652.0, tolerance: 1.0)
+    check("review right first button top", right.minY, 12.0, tolerance: 1.0)
+}
+let mirroredColumns = phone.twoColumnFrames(screenWidth: 874, screenHeight: 402, mirrored: true)
+if let right = mirroredColumns.right.first {
+    check("mirrored columns flip", right.minX, 874 - 712.0 - 52.0, tolerance: 1.0)
+}
+let mirroredHandle = phone.handleFrame(screenWidth: 874, screenHeight: 402, mirrored: true)
+check("mirrored handle sits at the left edge", mirroredHandle.minX, 77.0, tolerance: 0.5)
+let reviewBarTop = phone.barMargin + phone.barTop(offset: 0.2646, screenHeight: 402) - phone.barMargin
+check("review bar top", reviewBarTop, 90.3, tolerance: 1.0)
+check("review palette right edge", phone.panelRightEdge, 800.0, tolerance: 0.5)
+check("review menu row height", phone.menuRowHeight, 41.7, tolerance: 0.5)
+check("review floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)
+
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)

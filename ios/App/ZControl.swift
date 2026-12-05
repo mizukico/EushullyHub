@@ -94,7 +94,6 @@ enum ZControlSpec {
         ("game-menu", "line.3.horizontal", "Game menu"),
         ("hide", "eye.slash", "Hide controls"),
         ("move-left", "arrow.left.to.line", "Move to left edge"),
-        ("move-right", "arrow.right.to.line", "Move to right edge"),
         ("move-top", "arrow.up.to.line", "Move to top edge"),
         ("move-bottom", "arrow.down.to.line", "Move to bottom edge"),
         ("float", "arrow.up.and.down.and.arrow.left.and.right", "Switch to floating bar")
@@ -103,7 +102,7 @@ enum ZControlSpec {
     static let floatingRow: [(id: String, symbol: String, title: String)] = [
         ("collapse", "chevron.left", "Collapse"),
         ("exit", "power", "Exit game"),
-        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
+        ("fast-forward", "figure.run", "Keep fast-forward"),
         ("right-click", "cursorarrow.click", "Right click"),
         ("session", "square.grid.2x2", "Open session log"),
         ("settings", "gearshape", "Game settings"),
@@ -112,8 +111,8 @@ enum ZControlSpec {
 
     /// The docked expanded form, two columns (prototype 874-02 / ZScripter).
     static let dockedLeft: [(id: String, symbol: String, title: String)] = [
-        ("collapse", "chevron.left", "Collapse"),
         ("settings", "gearshape", "Control menu"),
+        ("gamepad", "gamecontroller", "Game settings"),
         ("modifier", "pencil", "Modifier")
     ]
     static let dockedRight: [(id: String, symbol: String, title: String)] = [
@@ -140,7 +139,7 @@ struct ZPlacement: Equatable {
     var offset: CGFloat
 
     // ZS: default top 90 pt on 874 x 402 -> (90 - 2) / (402 - 64.3 - 4) = 0.264.
-    static let initial = ZPlacement(edge: .right, offset: 0.264)
+    static let initial = ZPlacement(edge: .right, offset: 0.2646)
 
     /// The nearest edge to a dragged bar, by the gap from its centre; a tie goes to the right edge.
     static func snap(centre: CGPoint, safe: CGRect) -> ZPlacement {
@@ -923,7 +922,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         if expanded {
             // Docked expanded: the ZS handle (22 x 110.7, right edge 77 pt in); the columns are placed by layoutExpanded.
             let handle = ZControlSpec.metrics.handleFrame(screenWidth: physical.width,
-                                                          screenHeight: physical.height)
+                                                          screenHeight: physical.height,
+                                                          mirrored: placement.edge == .left)
             bar.frame = handle
             ZGlass.frame(bar, radius: ZControlSpec.metrics.handleRadius)
             barHit.frame = handle
@@ -1103,7 +1103,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             let frames = horizontalRow
                 ? ZControlSpec.metrics.twoRowFrames(screenWidth: physical.width, screenHeight: physical.height,
                                                     fromTop: placement.edge == .top)
-                : ZControlSpec.metrics.twoColumnFrames(screenWidth: physical.width, screenHeight: physical.height)
+                : ZControlSpec.metrics.twoColumnFrames(screenWidth: physical.width, screenHeight: physical.height,
+                                                       mirrored: placement.edge == .left)
             func place(_ stack: UIStackView, _ rects: [CGRect]) {
                 guard let first = rects.first, let last = rects.last else { return }
                 stack.frame = horizontalRow
@@ -1310,6 +1311,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         case "collapse":
             expanded = false
             layoutExpanded()
+        case "gamepad":
+            presentGamepadSettings()
         case "exit": askExit()
         case "session": sessionLog()
         case "fast-forward": runtime?.toggleSkip()
@@ -1411,7 +1414,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         case "game-menu": ome_input_key(27, 1); ome_input_key(27, 0)
         case "hide": hideControls()
         case "move-left": placement = ZPlacement(edge: .left, offset: placement.offset); layoutBar(); layoutExpanded()
-        case "move-right": placement = ZPlacement(edge: .right, offset: placement.offset); layoutBar(); layoutExpanded()
         case "move-top": placement = ZPlacement(edge: .top, offset: placement.offset); layoutBar(); layoutExpanded()
         case "move-bottom": placement = ZPlacement(edge: .bottom, offset: placement.offset); layoutBar(); layoutExpanded()
         case "float": setForm(.floating)
@@ -1725,43 +1727,27 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     /// inside the physical screen. It follows the bar instead of being a permanent full-height side panel.
     private func layoutPanelCard() {
         let physical = physicalBounds
-        // 16 pt from the screen edge is the one hard number ZS gave us.
         let margin = max(16, ZControlSpec.pt(16))
-        let gap = ZControlSpec.expandedGap
         let width = ZControlSpec.metrics.panelWidthMeasured
         // Fixed height: the content scrolls inside instead of the card growing (measured 357.7 pt).
         let height = min(ZControlSpec.metrics.panelHeightMeasured, physical.height - margin * 2)
-
-        // When the column is open the palette sits inside it, so nothing overlaps.
-        let columnMinX = sideRow.isHidden ? CGFloat.greatestFiniteMagnitude : sideRow.frame.minX
+        // ZS measures the palette with its right edge at 800 pt and its top at 12 pt; deriving it from the column put the
+        // right edge at 704.9 (#W513 4). The top/bottom edges keep the bar-relative placement.
         var x: CGFloat
         var y: CGFloat
         switch placement.edge {
-        case .right:
-            x = bar.frame.minX - gap - width
-            y = bar.frame.midY - height / 2
-        case .left:
-            x = bar.frame.maxX + gap
-            y = bar.frame.midY - height / 2
+        case .right, .left:
+            x = physical.minX + ZControlSpec.metrics.panelRightEdge - width
+            y = physical.minY + ZControlSpec.metrics.panelTop
         case .top:
-            // A bar on the top edge opens the palette downwards, from below the bar.
             x = bar.frame.midX - width / 2
             y = bar.frame.maxY + margin
         case .bottom:
-            // A bar on the bottom edge opens it upwards, from above the bar.
             x = bar.frame.midX - width / 2
             y = bar.frame.minY - height - margin
         }
-        if columnMinX < physical.maxX {
-            x = min(x, columnMinX - gap - width)
-        }
         x = min(max(physical.minX + margin, x), max(physical.minX + margin, physical.maxX - margin - width))
         y = min(max(physical.minY + margin, y), max(physical.minY + margin, physical.maxY - margin - height))
-        let safeWidth = min(width, ZControlSpec.metrics.panelWidthMeasured + 1)
-        let safeHeight = min(height, ZControlSpec.metrics.panelHeightMeasured + 1)
-        if abs(safeWidth - width) > 1 || abs(safeHeight - height) > 1 {
-            NSLog("[ZControl] panel clamped from %.1fx%.1f to %.1fx%.1f", width, height, safeWidth, safeHeight)
-        }
         panel.frame = CGRect(x: x, y: y, width: safeWidth, height: safeHeight)
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                      .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
