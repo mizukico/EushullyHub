@@ -636,10 +636,10 @@ final class ZControlUITests: XCTestCase {
         }
 
         let active = XCUIScreen.main.screenshot()
-        attach(active, "idle-active")
+        captureWithState("idle-active")
         Thread.sleep(forTimeInterval: 3.2)            // 2.5s + 0.3s 淡出 + 余量
         let faded = XCUIScreen.main.screenshot()
-        attach(faded, "idle-faded")
+        captureWithState("idle-faded")
         XCTAssertNotEqual(active.pngRepresentation, faded.pngRepresentation,
                           "静止 3.2s 画面没变：没有淡出")
 
@@ -647,14 +647,14 @@ final class ZControlUITests: XCTestCase {
         touch()
         Thread.sleep(forTimeInterval: 0.8)
         let clicked = XCUIScreen.main.screenshot()
-        attach(clicked, "after-click")
+        captureWithState("after-click")
         XCTAssertNotEqual(faded.pngRepresentation, clicked.pngRepresentation, "点击之后画面没变")
 
         // 再等它淡回去，验证点击后仍在计时
         collapseIfExpanded()
         Thread.sleep(forTimeInterval: 3.4)
         let faded2 = XCUIScreen.main.screenshot()
-        attach(faded2, "idle-faded-2")
+        captureWithState("idle-faded-2")
 
         // 路径 2：长按 → 回 1.0
         let frame2 = element("zcontrol.bar").frame
@@ -662,7 +662,7 @@ final class ZControlUITests: XCTestCase {
             .withOffset(CGVector(dx: frame2.midX, dy: frame2.midY)).press(forDuration: 1.6)
         Thread.sleep(forTimeInterval: 0.6)
         let afterLongPress = XCUIScreen.main.screenshot()
-        attach(afterLongPress, "after-long-press")
+        captureWithState("after-long-press")
         XCTAssertNotEqual(faded2.pngRepresentation, afterLongPress.pngRepresentation, "长按之后画面没变")
 
         // 关菜单，再等回淡，走路径 3：拖动
@@ -671,7 +671,7 @@ final class ZControlUITests: XCTestCase {
             .withOffset(CGVector(dx: screen.width * 0.15, dy: screen.height * 0.75)).tap()
         Thread.sleep(forTimeInterval: 3.4)
         let faded3 = XCUIScreen.main.screenshot()
-        attach(faded3, "idle-faded-3")
+        captureWithState("idle-faded-3")
 
         let frame3 = element("zcontrol.bar").frame
         let start = app.coordinate(withNormalizedOffset: .zero)
@@ -682,7 +682,7 @@ final class ZControlUITests: XCTestCase {
                     withVelocity: .slow, thenHoldForDuration: 0.3)
         Thread.sleep(forTimeInterval: 1.2)
         let afterDrag = XCUIScreen.main.screenshot()
-        attach(afterDrag, "after-drag")
+        captureWithState("after-drag")
         XCTAssertNotEqual(faded3.pngRepresentation, afterDrag.pngRepresentation, "拖动之后画面没变")
 
         // 路径 4：展开态恒 1.0
@@ -691,13 +691,32 @@ final class ZControlUITests: XCTestCase {
             .withOffset(CGVector(dx: frame4.midX, dy: frame4.midY)).tap()
         Thread.sleep(forTimeInterval: 0.8)
         let expanded = XCUIScreen.main.screenshot()
-        attach(expanded, "expanded-bright")
+        captureWithState("expanded-bright")
         Thread.sleep(forTimeInterval: 3.2)
         let expandedLater = XCUIScreen.main.screenshot()
-        attach(expandedLater, "expanded-after-3s")
+        captureWithState("expanded-after-3s")
         XCTAssertEqual(expanded.pngRepresentation, expandedLater.pngRepresentation,
                        "展开态静止 3.2s 后画面变了：展开时不该淡出")
     }
+    /// 截图 + 同时把「此刻的白条 frame 和 probe」存成 json，后面按真实位置量亮度。
+    private func captureWithState(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        attach(shot, name)
+        var payload: [String: Any] = ["phase": name]
+        let barElement = element("zcontrol.bar")
+        if barElement.exists {
+            let f = barElement.frame
+            payload["barFrame"] = [f.minX, f.minY, f.width, f.height]
+        }
+        if let probe = probeJSON() { payload["probe"] = probe }
+        let text = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let json = XCTAttachment(string: text)
+        json.name = "\(name).state.json"
+        json.lifetime = .keepAlways
+        add(json)
+    }
+
     private func attach(_ shot: XCUIScreenshot, _ name: String) {
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = name
