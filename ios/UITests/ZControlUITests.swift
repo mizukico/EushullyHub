@@ -220,7 +220,7 @@ final class ZControlUITests: XCTestCase {
         guard list.count == 7 else { return }
         XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true, "展开后 probe.expanded 不是 true")
 
-        list[0].tap()
+        button(named: "Collapse").tap()
         Thread.sleep(forTimeInterval: 0.8)
         XCTAssertEqual(probeJSON()?["expanded"] as? Bool, false,
                        "点 zcontrol.button.0（收起）之后 expanded 还是 true：按钮回调没生效")
@@ -355,7 +355,7 @@ final class ZControlUITests: XCTestCase {
     func test_collapse_button_closes_column() {
         let list = expand()
         guard list.count == 7 else { return }
-        list[0].tap()
+        button(named: "Collapse").tap()
         Thread.sleep(forTimeInterval: 0.8)
         save("after-collapse")
         let visible = buttons().filter { $0.isHittable }.count
@@ -583,7 +583,9 @@ final class ZControlUITests: XCTestCase {
         guard xs.count == 2 else { return }
         let handle = element("zcontrol.bar.visual").frame
         XCTAssertLessThan(handle.midX, app.frame.width / 2, "贴左时把手应该在左半边，实际 \(handle)")
-        XCTAssertEqual(xs[0], app.frame.width - xs[1], accuracy: 2.0, "贴左应是贴右的镜像")
+        let mirrored = xs.map { app.frame.width - $0 }.sorted()
+        XCTAssertEqual(mirrored[0], 162.0, accuracy: 2.0, "贴左镜像位置应约 162，实际 \(mirrored)")
+        XCTAssertEqual(mirrored[1], 222.0, accuracy: 2.0, "贴左镜像位置应约 222，实际 \(mirrored)")
     }
 
     /// 贴顶：两行 4+3（y=75.0 / 133.2），第二行 x 偏 30，pitch 60.3，把手 112×22.3、居中、上距 15.3。
@@ -660,6 +662,7 @@ final class ZControlUITests: XCTestCase {
     /// 展开后所有按钮回到 1.0 比例、可点（动画终点），并且是 52×52。
     func test_expanded_buttons_full_size() {
         let list = expand()
+        Thread.sleep(forTimeInterval: 0.4)   // 展开动画 166ms，等它落定再量
         save("expanded-full-size")
         guard list.count == 7 else { return }
         for button in list {
