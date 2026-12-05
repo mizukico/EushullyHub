@@ -176,14 +176,23 @@ struct ZControlMetrics {
     var handleHeight: CGFloat { measured(111.3) }
     var handleRadius: CGFloat { handleWidth / 2 }
 
+    /// Seven 52 pt buttons at 60.3 pitch need 413.8 pt, which does not fit a 402 pt screen. The pitch is reduced just
+    /// enough to keep every button inside the screen with an 8 pt margin, so nothing is ever out of reach (#W367 P1-2).
+    func effectivePitch(screenHeight: CGFloat) -> CGFloat {
+        let inset = measured(8.0)
+        let available = screenHeight - inset * 2 - expandButton
+        let fit = max(expandButton + 2, available / 6)
+        return min(expandPitch, fit)
+    }
+
     /// The seven frames, top to bottom, in one vertical column inset from the right edge: the function the layout uses.
     /// The expanded cluster as measured: the button column, and the 22 x 111.3 handle 11.7 pt to its right with its own
     /// right edge 76.7 pt in from the screen edge. Both are vertically centred on each other.
     func expandedCluster(screenWidth: CGFloat, screenHeight: CGFloat) -> (buttons: [CGRect], handle: CGRect) {
         let size = expandButton
-        let pitch = expandPitch
+        let pitch = effectivePitch(screenHeight: screenHeight)
         let total = pitch * 6 + size
-        let top = max(0, (screenHeight - total) / 2)
+        let top = max(measured(8.0), (screenHeight - total) / 2)
         let handleX = screenWidth - measured(76.7) - handleWidth
         let buttonsX = handleX - measured(11.7) - size
         let buttons = (0..<7).map { index in

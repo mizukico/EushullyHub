@@ -101,7 +101,13 @@ if let first = cluster.buttons.first, let last = cluster.buttons.last {
     check("button is 52 pt wide", first.width, 52.0, tolerance: 0.2)
     check("button is 52 pt tall", first.height, 52.0, tolerance: 0.2)
     check("squircle radius", phone.expandRadius, 22.7, tolerance: 0.2)
-    check("pitch", cluster.buttons[1].minY - first.minY, 60.3, tolerance: 0.2)
+    // Seven 52 pt buttons do not fit 402 pt at the measured 60.3 pitch, so the pitch is reduced just enough and every
+    // button stays inside the screen with an 8 pt margin (#W367 P1-2).
+    check("pitch fits the screen", cluster.buttons[1].minY - first.minY, phone.effectivePitch(screenHeight: 402),
+          tolerance: 0.2)
+    check("pitch is at most the measured one", phone.effectivePitch(screenHeight: 402) <= 60.3)
+    check("first button is inside", first.minY >= 8.0 - 0.5)
+    check("last button is inside", last.maxY <= 402.0 - 8.0 + 0.5)
     check("buttons share one x", cluster.buttons.allSatisfy { abs($0.minX - first.minX) < 0.01 })
     check("buttons do not overlap", zip(cluster.buttons, cluster.buttons.dropFirst()).allSatisfy { $0.maxY <= $1.minY + 0.01 })
     check("touch target at least 44", first.width >= 44)

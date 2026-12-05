@@ -867,11 +867,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     }
 
     /// A button that somehow has no symbol and no title still shows a dot instead of a blank circle.
+    /// The zero-duration drag recogniser and the 1.06 s menu recogniser both watch the bar; both must be allowed, with
+    /// the drag acting only on movement and the hold only on a still finger (#W367 P1-1).
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         barBand().contains(gestureRecognizer.location(in: self))
     }
 
-    /// Buttons pop in one after another (25 ms apart, ~180 ms total) instead of one hard cut.
+    /// Buttons pop in one after another: 25 ms stagger times six plus 120 ms each, so the whole column takes 270 ms.
     private func animateColumnIn() {
         for (index, button) in sideRow.arrangedSubviews.enumerated() {
             button.alpha = 0
@@ -981,6 +988,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
     @objc private func onBarHold(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began, !controlsHidden else { return }
+        // A finger that has moved is dragging, not holding.
+        guard !dragMoved else { return }
         menuOpenedByLongPress = true
         // The capsule finished growing; now it steps aside so the menu has room.
         let slide = ZControlSpec.metrics.longPressSlide
@@ -1973,10 +1982,21 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
     /// Only the chrome takes touches: outside the bar, the columns, the menu, the panel, the keyboard, the guide and (in
     /// mouse mode) the mouse layer, the touch goes to the game, exactly like the guide window's own rect rule.
+    /// Whether a point falls on any overlay that is currently visible. Used by hitTest to decide what "outside" means.
+    private func isVisibleChrome(_ point: CGPoint) -> Bool {
+        if barBand().contains(point) { return true }
+        let overlays: [UIView] = [panel, keyboard, menu, sideRow, leftColumn, rightColumn]
+        for view in overlays where !view.isHidden && view.frame.contains(point) { return true }
+        if let guide, guide.hitTest(point, with: nil) != nil { return true }
+        return false
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard !controlsHidden else { return nil }
-        // A tap outside the open palette closes it and is handed to the game, not swallowed (#W360 A5).
-        if !panel.isHidden, !panel.frame.contains(point), !barHit.frame.contains(point) {
+        // "Outside" must mean outside every visible overlay: the palette, the on-screen keyboard, the menu, the button
+        // column and the bar band. Checking only the bar made a tap on the keyboard close the palette and leak to the
+        // game (#W367 P0).
+        if !panel.isHidden, !isVisibleChrome(point) {
             DispatchQueue.main.async { [weak self] in self?.closePanel() }
             return nil
         }
