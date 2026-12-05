@@ -666,6 +666,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         // A 5 pt hairline cannot be hit. The gestures live on the overlay itself (not on a subview that could be covered
         // or missed by a stale frame) and a delegate narrows them to the 44 pt band. This is the fix for "the bar never
         // reacts at all".
+        if probe.superview == nil {
+            probe.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+            probe.isAccessibilityElement = true
+            probe.accessibilityIdentifier = "zcontrol.probe"
+            probe.accessibilityLabel = "probe"
+            addSubview(probe)
+        }
         bar.isUserInteractionEnabled = false
         drag.delegate = self
         hold.delegate = self
@@ -768,6 +775,43 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
     /// Places the bar: a hairline on an edge when collapsed, a slightly wider line when the columns are open, and a
     /// 72 square when floating.
+    /// Publishes the control layer's state as JSON so the simulator acceptance can assert geometry and visibility
+    /// without a single extra hook. Points, control-layer coordinates, nil for hidden things.
+    private func updateProbe() {
+        func rect(_ view: UIView?) -> Any {
+            guard let view, !view.isHidden, view.alpha > 0.01 else { return NSNull() }
+            return ["x": view.frame.minX, "y": view.frame.minY, "w": view.frame.width, "h": view.frame.height]
+        }
+        var buttons: [[String: Any]] = []
+        if !sideRow.isHidden {
+            for (index, button) in sideRow.arrangedSubviews.enumerated() where index < ZControlSpec.floatingRow.count {
+                buttons.append(["id": ZControlSpec.floatingRow[index].id,
+                                "x": button.frame.minX, "y": button.frame.minY,
+                                "w": button.frame.width, "h": button.frame.height])
+            }
+        }
+        let payload: [String: Any] = [
+            "screen": ["w": bounds.width, "h": bounds.height],
+            "expanded": expanded,
+            "bar": rect(bar),
+            "panel": rect(panel),
+            "menu": !menu.isHidden,
+            "guide": rect(guide),
+            "buttons": buttons,
+            "taps": mockTaps,
+            "passthrough": passthroughTaps
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let text = String(data: data, encoding: .utf8) else { return }
+        probe.accessibilityValue = text
+    }
+
+    /// The self-test's mock game calls this for every tap it receives.
+    func noteMockTap() {
+        mockTaps += 1
+        updateProbe()
+    }
+
     private func layoutBar() {
         ZControlSpec.scale = designScale
         let physical = physicalBounds
@@ -820,6 +864,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         barHit.isAccessibilityElement = true
         barHit.accessibilityLabel = "bar"
         chevron.text = ""
+        updateProbe()
     }
 
     /// The bar's geometry in one place: the frame, its radius and whether it lies horizontally. `layoutBar` applies it and
@@ -989,6 +1034,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
                   NSCoder.string(for: sideRow.arrangedSubviews[1].frame))
         }
         animateColumnIn()
+        updateProbe()
     }
 
     // MARK: - Tap, hold, drag
@@ -1003,6 +1049,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         layoutBar()
         layoutExpanded()
         CATransaction.commit()
+        updateProbe()
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text(
             expanded ? "Controls expanded" : "Controls collapsed"))
     }
@@ -1110,7 +1157,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()
         case "modifier": presentModifier()
-        case "settings": presentGamepadSettings()
+        // The gear is the control panel's entry (there is no control-menu button in the row), modifier stays on the pencil.
+        case "settings": openPanel()
         default: break
         }
     }
@@ -1174,9 +1222,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         rebuildMenu()
         placeMenu()
         menu.isHidden = false
+        updateProbe()
     }
 
-    private func closeMenu() { menu.isHidden = true }
+    private func closeMenu() {
+        menu.isHidden = true
+        updateProbe()
+    }
 
     private func placeMenu() {
         // The menu opens from the bar's inner side and flips to the other side when there is no room (#W280 item 8).
@@ -1345,6 +1397,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             ("title", "arrow.uturn.backward", HubLanguage.text("Return to title")),
             ("mouse", "computermouse.fill", HubLanguage.text("Mouse mode")),
             ("speed", "gauge.with.dots.needle.50percent", HubLanguage.text("Cursor speed")),
+            ("gamepad", "gamecontroller", HubLanguage.text("Gamepad and touch controls")),
             ("guide", "book.closed", HubLanguage.text("Guide"))
         ]))
     }
@@ -1500,6 +1553,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         } else {
             panel.alpha = 1
         }
+        updateProbe()
         NSLog("[ZControl] panel open in %.1f ms", (CFAbsoluteTimeGetCurrent() - started) * 1000)
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Control panel"))
     }
@@ -1556,6 +1610,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             self.panel.alpha = 1
         }
         keyboard.isHidden = true
+        updateProbe()
     }
 
     @objc private func panelButtonTapped(_ sender: UIButton) {
@@ -1580,6 +1635,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         case "mouse": toggleMouseMode()
         case "speed": cycleSpeed()
         case "guide": openGuide()
+        case "gamepad": presentGamepadSettings()
         default:
             if let id = sender.accessibilityIdentifier, id.hasPrefix("f"), let number = Int(id.dropFirst()),
                (1...12).contains(number) {

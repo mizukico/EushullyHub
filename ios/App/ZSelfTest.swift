@@ -19,6 +19,10 @@ final class ZSelfTestViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // The acceptance runner waits for the app to idle; animations made the launch page take 87 s in the first run.
+        if ProcessInfo.processInfo.arguments.contains("-ZControlSelfTest") {
+            UIView.setAnimationsEnabled(false)
+        }
         view.backgroundColor = UIColor(white: 0.18, alpha: 1)
 
         mockGame.backgroundColor = UIColor(white: 0.32, alpha: 1)
@@ -53,7 +57,8 @@ final class ZSelfTestViewController: UIViewController {
     }
 
     @objc private func mockTapped() {
-        // The overlay counts what it handed through; mirror it into something XCUITest can read.
+        // The overlay counts both what it handed through and what the mock received; the probe publishes it.
+        overlay?.noteMockTap()
         let count = overlay?.passthroughTaps ?? 0
         mockGame.accessibilityValue = "passthrough=\(count)"
         mockGame.accessibilityLabel = "passthrough=\(count)"
