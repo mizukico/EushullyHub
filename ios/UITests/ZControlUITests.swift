@@ -95,20 +95,22 @@ final class ZControlUITests: XCTestCase {
         return frame
     }
 
-    /// 点白条展开，等按钮列长出来。
+    /// 点白条展开，等按钮列长出来。第一次点击可能落在控制层还没就绪的那一帧上，最多重试三下。
     @discardableResult
     private func expand() -> [XCUIElement] {
-        let frame = requireBar()
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
-        for _ in 0..<20 {
-            let list = buttons()
-            if list.count >= 7 { return list }
-            Thread.sleep(forTimeInterval: 0.25)
+        for _ in 0..<3 {
+            let frame = requireBar()
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            for _ in 0..<12 {
+                let list = buttons()
+                if list.count >= 7 { return list }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
         }
         let list = buttons()
         saveHierarchy("expand")
-        XCTFail("点白条之后只出现 \(list.count) 个按钮（期望 7 个）：\(list.map { $0.identifier })")
+        XCTFail("点了三次白条，只出现 \(list.count) 个按钮（期望 7 个）：\(list.map { $0.identifier })")
         return list
     }
 
