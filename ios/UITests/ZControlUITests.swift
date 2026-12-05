@@ -651,6 +651,16 @@ final class ZControlUITests: XCTestCase {
                                     "从左边（x=\(Int(start.x))）拖到屏幕中央（x=\(Int(target.x))），白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
     }
 
+    /// 收起态白条：6 × 64.3，距右 2，顶 90.3。
+    func test_collapsed_bar_geometry() {
+        _ = requireBar()
+        let visual = element("zcontrol.bar.visual").frame
+        save("collapsed-bar-geometry")
+        XCTAssertEqual(visual.width, 6.0, accuracy: 0.5, "白条宽应 6，实际 \(visual.width)")
+        XCTAssertEqual(visual.height, 64.3, accuracy: 0.5, "白条高应 64.3，实际 \(visual.height)")
+        XCTAssertEqual(app.frame.width - visual.maxX, 2.0, accuracy: 0.5, "白条距右应 2，实际 \(app.frame.width - visual.maxX)")
+        XCTAssertEqual(visual.minY, 90.3, accuracy: 1.0, "白条顶应 90.3，实际 \(visual.minY)")
+    }
     /// 把一组坐标聚成「不同的值」：相差 ≤ tol 的算同一个。
     private func distinct(_ values: [CGFloat], tolerance: CGFloat = 1.0) -> [CGFloat] {
         var out: [CGFloat] = []
@@ -677,6 +687,8 @@ final class ZControlUITests: XCTestCase {
         XCTAssertEqual(xs.count, 2, "贴右展开 x 应该只有两个值（双列），实际 \(frames.map { $0.midX })")
         guard xs.count == 2 else { return }
         XCTAssertEqual(xs[1] - xs[0], 60.0, accuracy: 1.5, "两列中心距应为 60±1.5，实际 \(xs[1] - xs[0])")
+        XCTAssertEqual(xs[0], 652.0, accuracy: 1.5, "左列中心应 652±1.5，实际 \(xs[0])")
+        XCTAssertEqual(xs[1], 712.0, accuracy: 1.5, "右列中心应 712±1.5，实际 \(xs[1])")
         let rightCount = frames.filter { abs($0.midX - xs[1]) <= 1 }.count
         let leftCount = frames.filter { abs($0.midX - xs[0]) <= 1 }.count
         XCTAssertEqual(rightCount, 4, "右列（贴边侧）应有 4 个按钮，实际 \(rightCount)")
@@ -742,6 +754,9 @@ final class ZControlUITests: XCTestCase {
         let xs = rowOne.map { $0.minX }.sorted()
         if xs.count >= 2 {
             XCTAssertEqual(xs[1] - xs[0], 60.3, accuracy: 1.0, "行内 pitch 应 60.3±1，实际 \(xs[1] - xs[0])")
+        }
+        if let lastRight = rowOne.map({ $0.maxX }).max() {
+            XCTAssertEqual(lastRight, 646.8, accuracy: 1.5, "第一行末钮右缘应 646.8±1.5，实际 \(lastRight)")
         }
         let handle = element("zcontrol.bar.visual").frame
         XCTAssertEqual(handle.width, 112.0, accuracy: 1.0, "把手宽应 112，实际 \(handle.width)")
