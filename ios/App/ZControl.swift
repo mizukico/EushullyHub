@@ -532,6 +532,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     private static let touchTrace = ProcessInfo.processInfo.arguments.contains("-ZControlTouchTrace")
     /// Taps that fell outside every overlay and were handed to the game (used by the self-test).
     private(set) var passthroughTaps = 0
+    /// Taps that reached the mock game in self-test mode.
+    private(set) var mockTaps = 0
+    /// One 1x1 accessibility element whose value is the state of the control layer as JSON (#W386).
+    private let probe = UIView()
     private weak var host: UIViewController?
     private weak var runtime: RuntimeGamepad?
     private let game: InstalledGame
