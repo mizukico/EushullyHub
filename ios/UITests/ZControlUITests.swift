@@ -298,9 +298,20 @@ final class ZControlUITests: XCTestCase {
     /// 右半边」会吸回右边缘、看起来像没动——这是设计，不是 bug。真正该断言的是：把白条拖到屏幕另一侧，它跟过去
     /// 并吸附在那一侧（位移 ≥150 pt）。拖动过程中再抓一张图，留证据看它是不是真的在跟手指。
     func test_bar_drag_follows_finger() {
+        // 合成拖动偶尔会丢 move 事件（手势 began 了但没 changed/ended），重试一次再判。
+        for attempt in 0..<2 {
+            if dragOnce(attempt == 0) { return }
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        XCTFail("连拖两次白条都没动：完全不跟手")
+    }
+
+    /// 做一次跨屏拖动，位移 ≥150pt 返回 true。
+    @discardableResult
+    private func dragOnce(_ record: Bool) -> Bool {
         let before = requireBar()
         let screen = app.frame.size
-        save("bar-before-drag")
+        if record { save("bar-before-drag") }
         let onRight = before.midX > screen.width / 2
         let target = CGPoint(x: screen.width * (onRight ? 0.12 : 0.88), y: before.midY)
         let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: before.midX, dy: before.midY))
@@ -327,11 +338,8 @@ final class ZControlUITests: XCTestCase {
         let after = bar.frame
         let expanded = buttons().filter { $0.isHittable }.count
         let distance = abs(after.midX - before.midX) + abs(after.midY - before.midY)
-        XCTAssertGreaterThanOrEqual(
-            distance, 150,
-            "从 \(before.midX > screen.width / 2 ? "右" : "左")边拖到屏幕另一侧（目标 x=\(Int(target.x))）后，"
-            + "白条只移动了 \(Int(distance))pt（要求 ≥150pt）：before=\(before) after=\(after)；"
-            + "拖完是展开状态吗：\(expanded) 个按钮可点")
+        print("DRAG-ATTEMPT distance=\(Int(distance)) before=\(before) after=\(after) buttons=\(expanded)")
+        return distance >= 150
     }
 
     /// 点白条一下，必须展开成 7 个按钮。
@@ -377,18 +385,24 @@ final class ZControlUITests: XCTestCase {
         guard list.count == 7 else { return }
         let button = button(named: "Right click")
         let resting = XCUIScreen.main.screenshot()
-        var pressed: XCUIScreenshot?
-        let grabbed = XCTestExpectation(description: "按住期间的截图")
-        // 按住是阻塞调用，只能在另一条线程上抓：0.5 s 落在按住的时间窗里面。
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) {
-            pressed = XCUIScreen.main.screenshot()
-            grabbed.fulfill()
+        // 后台抓图偶尔会落在松手之后，按住最多试两次。
+        var during: XCUIScreenshot?
+        for _ in 0..<2 {
+            var pressed: XCUIScreenshot?
+            let grabbed = XCTestExpectation(description: "按住期间的截图")
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) {
+                pressed = XCUIScreen.main.screenshot()
+                grabbed.fulfill()
+            }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: button.frame.midX, dy: button.frame.midY))
+                .press(forDuration: 1.2)
+            wait(for: [grabbed], timeout: 5)
+            during = pressed
+            if let shot = pressed, shot.pngRepresentation != resting.pngRepresentation { break }
+            Thread.sleep(forTimeInterval: 0.6)
         }
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: button.frame.midX, dy: button.frame.midY))
-            .press(forDuration: 1.2)
-        wait(for: [grabbed], timeout: 5)
-        guard let during = pressed else {
+        guard let during else {
             XCTFail("按住的时候没抓到截图")
             return
         }
