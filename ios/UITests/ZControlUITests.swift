@@ -596,9 +596,9 @@ final class ZControlUITests: XCTestCase {
         guard list.count == 7 else { return }
         let labels = list.map { $0.label }
         XCTAssertEqual(Set(labels).count, 7, "悬浮行 7 个按钮有重复 label（比如重复的 ‹）：\(labels)")
-        // 36ebbb1 的悬浮行顺序（ZControlMetrics.floatingRow）：⏻ ▦ ◀◀ 🖱 sliders 🎮 🐞
-        let expected = ["Exit game", "Open session log", "Keep fast-forward", "Right click",
-                        "Game settings", "Gamepad and touch controls", "Modifier"]
+        // aa38f41 的悬浮行顺序（ZControlMetrics.floatingRow）：⏻ ◀◀ 🏃 🖱 ▦ sliders 🐞，没有 🎮
+        let expected = ["Exit game", "Keep fast-forward", "Running figure", "Right click",
+                        "Open session log", "Game settings", "Modifier"]
         let ordered = list.sorted { $0.frame.minX < $1.frame.minX }.map { $0.label }
         XCTAssertEqual(ordered, expected, "悬浮行 7 个按钮的顺序/文案不对，实际 \(ordered)")
         let handle = element("zcontrol.bar.visual").frame
@@ -615,8 +615,8 @@ final class ZControlUITests: XCTestCase {
             XCTAssertLessThanOrEqual(high - low, 2.0, "悬浮行应排成一行，实际 midY \(ys)")
         }
     }
-    /// 白条闲置淡出：碰过之后静止 2.5s→alpha 0.2（0.3s 淡出）；再碰回 1.0；展开态不淡。
-    /// 注意：实现里只有 `onBarDrag(.began)` 会武装 idle 计时器，所以启动后不碰它不会淡出——这一条单独在报告里记。
+    /// 白条闲置淡出：碰过之后静止 2.5s→alpha 0.2（0.3s 淡出）；点击/长按都回 1.0；展开态恒 1.0。
+    /// 注意：实现里只有 `onBarDrag(.began)` 会武装 idle 计时器，所以启动后不碰它不会淡出——单独记在报告里。
     func test_bar_idle_fade() {
         var frame = requireBar()
         // 碰一下（展开），再碰一下收起：两次都会 markBarActive()，此后才开始计时
@@ -636,7 +636,21 @@ final class ZControlUITests: XCTestCase {
         XCTAssertNotEqual(active.pngRepresentation, faded.pngRepresentation,
                           "碰过白条后静止 3.2s，画面完全没变：没有淡出")
 
-        // 触摸 → alpha 回到 1.0 并且展开；展开态静止 3.2s 不该再淡
+        // 长按：菜单出来，白条也要回到 1.0
+        frame = element("zcontrol.bar").frame
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 0.6)
+        let afterLongPress = XCUIScreen.main.screenshot()
+        attach(afterLongPress, "after-long-press")
+        XCTAssertNotEqual(faded.pngRepresentation, afterLongPress.pngRepresentation,
+                          "长按之后画面和淡出的那一帧一样：白条没有回到 1.0")
+
+        // 关掉菜单，再点一下展开；展开态静止 3.2s 不该再淡
+        let screen = app.frame.size
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: screen.width * 0.15, dy: screen.height * 0.75)).tap()
+        Thread.sleep(forTimeInterval: 0.6)
         frame = element("zcontrol.bar").frame
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
