@@ -28,6 +28,7 @@ EXPECTATIONS = {
     "test_gamepad_slot_opens_action_editor": "手柄设置点槽位 A → ActionEditor 弹出（有 Action/None），无系统导航栏、标题只一行",
     "test_modifier_links_or_empty_state": "修改器：无系统导航栏；有空态文案，有导航行则点进去不空白",
     "test_sheet_selftest_pixels_and_action_editor": "-ZSheetSelfTest 打开修改器/手柄卡片：空态文案在、槽位 A 点开 ActionEditor（Action/None/Done）、Done 回列表",
+    "test_sheet_hook_needs_the_control_self_test_flag": "只带 -ZSheetSelfTest 不弹卡片（钩子要在 -ZControlSelfTest 下才挂载）",
     "test_sheet_hook_is_inert_without_the_flag": "不带 -ZSheetSelfTest 时正常启动不弹任何卡片",
     "test_sheets_have_no_navbar": "修改器/手柄设置：无原生导航栏、无 Done，只有标题+✕，卡片内容可见",
     "test_modifier_sheet_has_content": "点铅笔打开修改器：至少一行非空文本；无修改项时有空态文案",

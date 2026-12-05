@@ -320,10 +320,14 @@ final class ZControlUITests: XCTestCase {
         let end = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.x, dy: target.y))
 
         var observed: CGFloat = 0
+        var stop = false
         let lock = NSLock()
+        let finished = DispatchSemaphore(value: 0)
         DispatchQueue.global(qos: .userInitiated).async {
-            let deadline = Date().addingTimeInterval(3.5)
+            let deadline = Date().addingTimeInterval(4.0)
             while Date() < deadline {
+                lock.lock(); let stopped = stop; lock.unlock()
+                if stopped { break }
                 let f = self.element("zcontrol.bar").frame
                 let d = abs(f.midX - before.midX) + abs(f.midY - before.midY)
                 lock.lock()
@@ -331,9 +335,11 @@ final class ZControlUITests: XCTestCase {
                 lock.unlock()
                 Thread.sleep(forTimeInterval: 0.05)
             }
+            finished.signal()
         }
         start.press(forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
-        Thread.sleep(forTimeInterval: 0.4)          // 让采样线程把最后一段量完
+        lock.lock(); stop = true; lock.unlock()
+        _ = finished.wait(timeout: .now() + 5)      // 断言前等采样线程退出，XCUI 查询不能活到作用域之后
         lock.lock(); let during = observed; lock.unlock()
         save("bar-after-drag")
         let after = bar.frame
@@ -638,46 +644,71 @@ final class ZControlUITests: XCTestCase {
             XCTAssertTrue(hasEmptyState, "修改器既没有空态文案也没有可点的导航行：\(rows.prefix(10))")
         }
     }
-    /// 用 `-ZSheetSelfTest` 直接打开二级页：像素判据看正文，AX 看文案，手柄槽位必须能点开 ActionEditor。
+    /// `-ZSheetSelfTest` 直接打开二级页：正文像素、槽位 → 卡内编辑器（就地翻页）、Back 回列表。
     func test_sheet_selftest_pixels_and_action_editor() {
-        func relaunch(sheet: String) {
+        func relaunch(sheet: String?) {
             app.terminate()
-            app.launchArguments = ["-ZControlSelfTest", "1", "-zcontrol.form", "sidebar", "-ZSheetSelfTest", sheet]
+            var args = ["-ZControlSelfTest", "1", "-zcontrol.form", "sidebar"]
+            if let sheet { args += ["-ZSheetSelfTest", sheet] }
+            app.launchArguments = args
             app.launch()
-            Thread.sleep(forTimeInterval: 2.2)       // 0.6s 延迟打开 + 呈现动画
+            Thread.sleep(forTimeInterval: 2.2)
         }
 
-        // 1) 修改器
+        // 1) 修改器：空态文案 + 有像素
         relaunch(sheet: "modifier")
         save("sheet-modifier")
-        let emptyState = app.staticTexts.containing(
-            NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch
-        XCTAssertTrue(emptyState.waitForExistence(timeout: 5),
-                      "修改器卡片里没有空态文案（AX = \(app.staticTexts.allElementsBoundByIndex.map { $0.label }.prefix(6))）")
+        XCTAssertTrue(app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch.waitForExistence(timeout: 5),
+                      "修改器卡片里没有空态文案")
 
-        // 2) 手柄设置 + 3) 槽位 → ActionEditor
+        // 2) 手柄设置：滚到槽位 → 点 A → 同一张卡里出现编辑器
         relaunch(sheet: "gamepad")
         save("sheet-gamepad")
         guard let slot = scrollToButton("A") else {
-            saveHierarchy("selftest-no-slot-a")
-            XCTFail("滚到底也找不到槽位 A（AX = \(app.buttons.allElementsBoundByIndex.map { $0.identifier }.prefix(10))）")
+            saveHierarchy("no-slot-a")
+            XCTFail("滚到底也找不到槽位 A")
             return
         }
+        let listShot = XCUIScreen.main.screenshot()
         save("sheet-gamepad-slots")
         slot.tap()
-        Thread.sleep(forTimeInterval: 1.2)
+        Thread.sleep(forTimeInterval: 1.0)
         save("action-editor")
-        XCTAssertTrue(app.staticTexts["Action"].waitForExistence(timeout: 5),
-                      "点槽位 A 之后 ActionEditor 没出现（没有 Action 选项）")
-        XCTAssertTrue(app.staticTexts["None"].exists || app.buttons["None"].exists, "ActionEditor 里没有 None 选项")
-        let done = app.buttons["Done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5), "ActionEditor 没有 Done 可以返回")
-        done.tap()
+        let editorShot = XCUIScreen.main.screenshot()
+        XCTAssertNotEqual(listShot.pngRepresentation, editorShot.pngRepresentation,
+                          "点 A 之后画面字节完全相同：状态变了但界面没重建")
+        XCTAssertTrue(app.otherElements["action-editor"].exists || app.forms.firstMatch.exists,
+                      "点 A 之后没有 action-editor 容器")
+        XCTAssertTrue(app.buttons["Action"].exists || app.staticTexts["Action"].exists,
+                      "编辑器里没有 Action 选项行")
+        XCTAssertTrue(app.staticTexts["None"].exists || app.buttons["None"].exists
+                      || app.staticTexts["Key"].exists || app.buttons["Key"].exists,
+                      "编辑器里没有 None/Key 之类的可选动作")
+
+        // 3) 返回列表
+        let back = app.buttons["action-editor-back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "没有 action-editor-back")
+        back.tap()
         Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(app.buttons["B"].waitForExistence(timeout: 5), "Done 之后没回到槽位列表")
         save("back-to-list")
+        XCTAssertTrue(app.buttons["B"].waitForExistence(timeout: 5), "Back 之后没回到槽位列表")
+        XCTAssertFalse(app.buttons["action-editor-back"].exists, "Back 之后编辑器还在")
     }
 
+    /// 只带 `-ZSheetSelfTest`、不带 `-ZControlSelfTest`：不许弹任何卡片。
+    func test_sheet_hook_needs_the_control_self_test_flag() {
+        app.terminate()
+        app.launchArguments = ["-ZSheetSelfTest", "gamepad"]
+        app.launch()
+        Thread.sleep(forTimeInterval: 2.0)
+        save("no-control-selftest")
+        XCTAssertFalse(app.buttons["A"].exists, "只带 -ZSheetSelfTest 时槽位列表可见：钩子漏进了正常启动")
+        XCTAssertFalse(app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch.exists,
+            "只带 -ZSheetSelfTest 时修改器空态可见：钩子漏进了正常启动")
+        XCTAssertEqual(app.navigationBars.count, 0, "只带 -ZSheetSelfTest 时出现了导航栏")
+    }
     /// 没带 `-ZSheetSelfTest` 时不许自动弹任何卡片（调试入口不能漏进正常流程）。
     func test_sheet_hook_is_inert_without_the_flag() {
         _ = requireBar()
