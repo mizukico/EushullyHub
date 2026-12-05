@@ -553,7 +553,7 @@ final class ZControlUITests: XCTestCase {
 
     /// 二级页（修改器 / 手柄设置）：只有标题 + ✕，没有原生导航栏、没有 Done；内容可见。
     func test_sheets_have_no_navbar() {
-        for (label, shot) in [("Modifier", "modifier-sheet"), ("Gamepad and touch controls", "gamepad-sheet")] {
+        for (label, shot) in [("Modifier", "modifier-sheet"), ("Game settings", "gamepad-sheet")] {
             _ = expand()
             let opener = button(named: label)
             guard opener.waitForExistence(timeout: 5) else {
