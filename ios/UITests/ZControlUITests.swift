@@ -627,6 +627,53 @@ final class ZControlUITests: XCTestCase {
             XCTAssertTrue(hasEmptyState, "修改器既没有空态文案也没有可点的导航行：\(rows.prefix(10))")
         }
     }
+    /// 用 `-ZSheetSelfTest` 直接打开二级页：像素判据看正文，AX 看文案，手柄槽位必须能点开 ActionEditor。
+    func test_sheet_selftest_pixels_and_action_editor() {
+        func relaunch(sheet: String) {
+            app.terminate()
+            app.launchArguments = ["-ZControlSelfTest", "1", "-zcontrol.form", "sidebar", "-ZSheetSelfTest", sheet]
+            app.launch()
+            Thread.sleep(forTimeInterval: 2.2)       // 0.6s 延迟打开 + 呈现动画
+        }
+
+        // 1) 修改器
+        relaunch(sheet: "modifier")
+        save("sheet-modifier")
+        let emptyState = app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch
+        XCTAssertTrue(emptyState.waitForExistence(timeout: 5),
+                      "修改器卡片里没有空态文案（AX = \(app.staticTexts.allElementsBoundByIndex.map { $0.label }.prefix(6))）")
+
+        // 2) 手柄设置 + 3) 槽位 → ActionEditor
+        relaunch(sheet: "gamepad")
+        save("sheet-gamepad")
+        let slot = app.buttons["A"]
+        XCTAssertTrue(slot.waitForExistence(timeout: 5),
+                      "手柄卡片里找不到槽位 A（AX = \(app.buttons.allElementsBoundByIndex.map { $0.identifier }.prefix(10))）")
+        slot.tap()
+        Thread.sleep(forTimeInterval: 1.2)
+        save("action-editor")
+        XCTAssertTrue(app.staticTexts["Action"].waitForExistence(timeout: 5),
+                      "点槽位 A 之后 ActionEditor 没出现（没有 Action 选项）")
+        XCTAssertTrue(app.staticTexts["None"].exists || app.buttons["None"].exists, "ActionEditor 里没有 None 选项")
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "ActionEditor 没有 Done 可以返回")
+        done.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertTrue(app.buttons["B"].waitForExistence(timeout: 5), "Done 之后没回到槽位列表")
+        save("back-to-list")
+    }
+
+    /// 没带 `-ZSheetSelfTest` 时不许自动弹任何卡片（调试入口不能漏进正常流程）。
+    func test_sheet_hook_is_inert_without_the_flag() {
+        _ = requireBar()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertEqual(app.navigationBars.count, 0, "正常启动时出现了系统导航栏（说明弹了卡片）")
+        XCTAssertFalse(app.buttons["A"].exists, "正常启动时槽位 A 可见：sheet 自检钩子漏进了正常流程")
+        XCTAssertFalse(app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch.exists,
+            "正常启动时修改器空态可见：sheet 自检钩子漏进了正常流程")
+    }
     /// P0 键盘：面板打开时点「Keyboard」，面板不能关，而且键盘要真收到输入。
     func test_keyboard_keeps_panel_open_and_types() {
         _ = expand()
