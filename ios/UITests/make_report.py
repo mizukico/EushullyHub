@@ -15,7 +15,7 @@ EXPECTATIONS = {
     "test_self_test_mode_exposes_control_layer": "`-ZControlSelfTest 1` 进 mock 画面，控制层挂上来（zcontrol.mockgame / zcontrol.bar 都在，白条几何非零）",
     "test_bar_drag_follows_finger": "按住白条拖到屏幕另一侧，白条中心位移 ≥150pt（松手会吸附最近的边）",
     "test_bar_drag_from_inner_point": "从触摸带内侧（离屏幕边缘约 20pt）拖到另一侧 → 白条位移 ≥150pt",
-    "test_bar_drag_element_api": "先移到左边，再用 XCUIElement 的 press+thenDragTo 拖到画面中央 → 位移 ≥150pt（换一种驱动方式）",
+    "test_bar_drag_from_left_edge": "移到左边缘后从屏幕内起拖回中央 → 白条吸附到右边，位移 ≥150pt",
     "test_docked_right_column_is_vertical": "贴右边展开 → 7 个按钮 midX 相同、midY 递增（竖排一列，不是并排）",
 
     "test_bar_tap_expands_buttons": "点白条 → 展开出现 7 个 zcontrol.button.N",
