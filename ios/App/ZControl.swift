@@ -325,7 +325,7 @@ final class ZGlassSheetHost: UIViewController {
 
         let close = UIButton(type: .system)
         close.setImage(ZControlSpec.symbolImage("xmark", pointSize: 20), for: .normal)
-        close.tintColor = ZGlass.ink
+        close.tintColor = .white
         close.accessibilityLabel = HubLanguage.text("Close")
         close.translatesAutoresizingMaskIntoConstraints = false
         close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
@@ -662,6 +662,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let bar = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.barTint)
     private let barHit = UIView()
     private let chevron = UILabel()
+    /// The floating icon's glyph: the gamepad when collapsed, the chevron on a handle.
+    private let barIcon = UIImageView()
     private var form: ZForm
     private var placement = ZPlacement.initial
     private var expanded = false
@@ -679,7 +681,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let menuStack = UIStackView()
 
     // Control panel
-    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+    private let panel = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -776,6 +778,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         NSLayoutConstraint.activate([
             chevron.centerXAnchor.constraint(equalTo: bar.contentView.centerXAnchor),
             chevron.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor)
+        ])
+        barIcon.contentMode = .scaleAspectFit
+        barIcon.isHidden = true
+        barIcon.translatesAutoresizingMaskIntoConstraints = false
+        bar.contentView.addSubview(barIcon)
+        NSLayoutConstraint.activate([
+            barIcon.centerXAnchor.constraint(equalTo: bar.contentView.centerXAnchor),
+            barIcon.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
+            barIcon.widthAnchor.constraint(equalToConstant: 24),
+            barIcon.heightAnchor.constraint(equalToConstant: 24)
         ])
 
         // One drag recogniser that begins at touch-down (a zero-duration long press, because UIPan waits ~10 pt before
@@ -889,13 +901,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         button.tintColor = ZGlass.ink
         if symbol == "power" {
+            // The exit key keeps its red (#W543 3).
             button.backgroundColor = UIColor(red: 0.75, green: 0.24, blue: 0.24, alpha: 0.55)
         } else {
-            button.backgroundColor = UIColor(red: 18.0 / 255, green: 22.0 / 255, blue: 30.0 / 255, alpha: 0.55)
+            // Light glass with a dark glyph, matching the ZS buttons.
+            button.backgroundColor = UIColor(white: 1, alpha: 0.34)
+            button.tintColor = ZGlass.ink
         }
         button.accessibilityLabel = label
         // Blurred glass, per the style spec, instead of a flat fill.
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialLight))
         blur.isUserInteractionEnabled = false
         blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         blur.frame = button.bounds
@@ -1011,6 +1026,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             ZGlass.frame(bar, radius: metrics.expandRadius)
             barHit.frame = bar.frame
             chevron.text = ""
+            barIcon.image = ZControlSpec.symbolImage("gamecontroller.fill", pointSize: 22)
+            barIcon.tintColor = ZGlass.ink
+            barIcon.isHidden = false
             return
         }
 
@@ -1214,15 +1232,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         let physical = physicalBounds
         let horizontalRow = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
-        let gap = max(0, ZControlSpec.metrics.effectivePitch(screenHeight: physical.height)
-                      - ZControlSpec.metrics.expandButton)
+        // Per-form gap: 8.0 for a vertical column (52 + 8 = 60) and 8.3 for a horizontal row (52 + 8.3 = 60.3). The
+        // single-column fitting pitch here made the rendered pitch 55.67 (#W543 1).
+        let verticalGap = ZControlSpec.metrics.expandGap
+        let horizontalGap = max(0, ZControlSpec.metrics.rowPitchX - ZControlSpec.metrics.expandButton)
+        let gap = verticalGap
         if horizontalRow {
             // Top/bottom: one horizontal row of seven.
             leftColumn.isHidden = true
             rightColumn.isHidden = true
             sideRow.isHidden = false
             sideRow.axis = .horizontal
-            sideRow.spacing = max(0, ZControlSpec.metrics.expandPitch - ZControlSpec.metrics.expandButton)
+            sideRow.spacing = horizontalGap
             sideRow.distribution = .fill
             sideRow.layoutIfNeeded()
             let row = ZControlSpec.metrics.twoRowFrames(screenWidth: physical.width,
@@ -1245,7 +1266,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             rightColumn.isHidden = false
             for stack in [leftColumn, rightColumn] {
                 stack.axis = horizontalRow ? .horizontal : .vertical
-                stack.spacing = gap
+                stack.spacing = horizontalRow ? horizontalGap : verticalGap
                 stack.distribution = .fill
                 stack.layoutIfNeeded()
             }
@@ -1282,7 +1303,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let row = ZControlSpec.metrics.floatingRowFrames(screenWidth: physical.width,
                                                          screenHeight: physical.height,
                                                          iconOrigin: floatingOrigin)
-        if let first = row.first, let last = row.last {
+        // row[0] is the handle (the bar), so the buttons start at row[1] (#W543 2).
+        if row.count > 1, let last = row.last {
+            let first = row[1]
             sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
                                    width: last.maxX - first.minX, height: first.height)
         }
@@ -1547,7 +1570,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(18), weight: .medium))
             config.title = HubLanguage.text(spec.title)
             config.imagePadding = ZControlSpec.pt(14)
-            config.baseForegroundColor = ZGlass.ink
+            config.baseForegroundColor = .white
             config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                 var outgoing = incoming
                 outgoing.font = .systemFont(ofSize: ZControlSpec.menuTitleSize, weight: .medium)
@@ -1636,7 +1659,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
 
         panelTitle.text = HubLanguage.text("Control")
-        panelTitle.textColor = ZGlass.ink
+        panelTitle.textColor = .white
         panelTitle.font = .systemFont(ofSize: ZControlSpec.metrics.panelTitleFont, weight: .bold)
         panelTitle.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView.addSubview(panelTitle)
@@ -1644,7 +1667,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let close = UIButton(type: .system)
         close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.metrics.panelCloseGlyph, weight: .semibold)),
                        for: .normal)
-        close.tintColor = ZGlass.ink
+        close.tintColor = .white
         close.accessibilityLabel = HubLanguage.text("Close")
         close.translatesAutoresizingMaskIntoConstraints = false
         close.addTarget(self, action: #selector(closePanel), for: .touchUpInside)
@@ -1752,7 +1775,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func sectionTitle(_ text: String) -> UILabel {
         let label = UILabel()
         label.text = text
-        label.textColor = ZGlass.inkSecondary
+        label.textColor = UIColor(white: 1, alpha: 0.62)
         label.font = .systemFont(ofSize: ZControlSpec.metrics.panelSectionFont, weight: .semibold)
         return label
     }
@@ -1823,7 +1846,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(17), weight: .medium))
         config.title = title
         config.imagePadding = ZControlSpec.pt(8)
-        config.baseForegroundColor = ZGlass.ink
+        config.baseForegroundColor = .white
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
             outgoing.font = .systemFont(ofSize: ZControlSpec.buttonTitleSize, weight: .medium)
@@ -1862,7 +1885,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         config.image = UIImage(systemName: symbol,
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(18), weight: .medium))
         config.title = title.isEmpty ? nil : title
-        config.baseForegroundColor = ZGlass.ink
+        config.baseForegroundColor = .white
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
             outgoing.font = .systemFont(ofSize: ZControlSpec.buttonTitleSize, weight: .medium)
