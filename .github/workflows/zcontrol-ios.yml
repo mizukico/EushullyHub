@@ -31,6 +31,7 @@ jobs:
         run: |
           python3 ios/Tests/check_duplicate_locals.py
           python3 ios/Tests/check_effect_view.py
+          python3 ios/Tests/check_idle_and_menu.py
           # Syntax-level pass over every app source: catches the errors a single-file metrics check cannot see.
           xcrun swiftc -parse ios/App/*.swift
       - name: Control layer metrics test
