@@ -49,6 +49,27 @@ jobs:
         working-directory: ios
         run: dotnet workload install mobile-librarybuilder --skip-manifest-update
 
+      # 钉死提交：第一屏就把「跑的是哪个提交」打出来，并在产品源码与 BASELINE 不一致时立刻失败，
+      # 不再靠事后推断（之前连着几轮"验了旧基线"的口子就是这里堵掉的）。
+      - name: Pin the commit under test
+        run: |
+          echo "HEAD full:  $(git rev-parse HEAD)"
+          echo "HEAD short: $(git rev-parse --short HEAD)"
+          echo "subject:    $(git log -1 --format='%s')"
+          echo "target:     $(cat ios/UITests/BASELINE 2>/dev/null | tr -d '[:space:]')"
+          echo "dirty files: $(git status --porcelain | wc -l)"
+          git status --porcelain || true
+          target="$(grep -v '^#' ios/UITests/BASELINE 2>/dev/null | tail -1 | tr -d '[:space:]')"
+          if [ -z "$target" ]; then echo "::error::ios/UITests/BASELINE is empty"; exit 1; fi
+          target_full="$(git rev-parse "$target^{commit}" 2>/dev/null)" || { echo "::error::commit $target is not in this checkout"; exit 1; }
+          echo "target full: $target_full"
+          if git diff --quiet "$target_full" HEAD -- ios/App ios/Tests ios/build-app.sh; then
+            echo "app sources == $target_full (the app built here is exactly this commit)"
+          else
+            echo "::error::the app sources differ from $target_full"
+            git diff --stat "$target_full" HEAD -- ios/App ios/Tests ios/build-app.sh
+            exit 1
+          fi
       - name: Short SHA
         id: sha
         run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
