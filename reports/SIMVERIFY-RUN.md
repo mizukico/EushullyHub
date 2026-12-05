@@ -151,3 +151,9 @@ guard expanded else {
 
 `test_each_button_changes_state` 第一次点击落在控制层还没就绪的那一帧上，没展开就断言了。
 已给 `expand()` 加三次重试，下轮验证。
+
+## run 47478673825 · commit `3bed1b6`（基线 56b2c48）· **Debug** · 15 通过 / 3 失败（18 条）
+
+干净版：`expand()` 加了重试后，`test_each_button_changes_state` 转绿。**只剩 3 条拖动失败，同一根因**
+（`.changed` 里 `layoutExpanded()` → 收起态分支 → `layoutBar()` 把 frame 拉回贴边），详见上一节。
+其余全 PASS：按钮响应、面板入口与 330.3×357.7、竖排、顶部横排、长按菜单、按下反馈、透传、三态抓图、probe。
