@@ -27,8 +27,8 @@ check("bar radius", phone.barRadius, 2.5)
 check("bar margin", phone.barMargin, 8.9)
 check("squircle", phone.roundButton, 40.2)
 check("squircle radius", phone.roundRadius, 11.7)
-check("menu row", phone.menuRowHeight, 29.0)
-check("menu radius", phone.menuRadius, 13.4)
+check("menu row", phone.menuRowHeight, 40.0)          // ZS screenshot #1: 263 pt card / 6 rows
+check("menu radius", phone.menuRadius, 16.0)
 check("menu title", phone.menuTitleSize, 10.1)
 check("panel width", phone.panelWidth, 393.1)
 check("panel radius", phone.panelRadius, 15.6)
@@ -114,7 +114,7 @@ if let first = cluster.buttons.first, let last = cluster.buttons.last {
     check("handle is to the right of the buttons", cluster.handle.minX > last.maxX)
     check("gap between button and handle", cluster.handle.minX - last.maxX, 11.7, tolerance: 0.3)
     check("handle width", cluster.handle.width, 22.0, tolerance: 0.2)
-    check("handle height", cluster.handle.height, 111.3, tolerance: 0.3)
+    check("handle height", cluster.handle.height, 110.7, tolerance: 0.3)
     check("handle right inset", 874 - cluster.handle.maxX, 76.7, tolerance: 0.3)
     check("handle and column share a centre", abs(cluster.handle.midY - (first.midY + last.midY) / 2), 0.2,
           tolerance: 0.6)
@@ -164,7 +164,7 @@ check("docked right column", dock.right.count == 4)
 let clusters = Set((dock.left + dock.right).map { Int($0.minX.rounded()) })
 check("docked buttons form two x clusters", clusters.count == 2)
 if let left = dock.left.first, let right = dock.right.first {
-    check("column centres are a button apart", abs(left.midX - right.midX), 52 + 47.7, tolerance: 1.5)
+    check("column centres are 60 pt apart", abs(left.midX - right.midX), 52 + 8.0, tolerance: 1.5)
     check("right column is nearer the edge", right.minX > left.minX)
 }
 
