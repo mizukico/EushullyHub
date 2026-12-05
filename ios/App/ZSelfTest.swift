@@ -74,6 +74,18 @@ final class ZSelfTestViewController: UIViewController {
         if !guideRequested {
             guideRequested = true
             openGuideIfRequested()
+            openSheetIfRequested()
+        }
+    }
+
+    /// `-ZSheetSelfTest modifier|gamepad` brings the secondary page on screen for a pixel scan (#W1016).
+    private func openSheetIfRequested() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-ZSheetSelfTest"), index + 1 < arguments.count else { return }
+        let kind = arguments[index + 1]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            self?.overlay?.openSheetForSelfTest(kind)
+            NSLog("[ZControl] sheet selftest %@", kind)
         }
     }
 

@@ -208,6 +208,8 @@ struct GamepadSettingsView: View {
                 Slider(value: $profile.deadZone, in: 0...0.85) { Text("Dead zone") }
                 Slider(value: $profile.cursorSpeed, in: 0.2...3) { Text("Cursor speed") }
                 ForEach(GamepadProfile.slots, id: \.self) { slot in
+                    // The slot row is tappable by its own name: the acceptance drives app.buttons["A"] / ["Action"] /
+                    // ["None"] and needs a stable, hit-testable identifier (#W1016 4).
                     NavigationLink(slot) {
                         Form {
                             ActionEditor(action: Binding(
@@ -216,6 +218,8 @@ struct GamepadSettingsView: View {
                             ))
                         }.navigationTitle(slot)
                     }
+                    .accessibilityIdentifier(slot)
+                    .accessibilityLabel(slot)
                 }
             }
             Section {

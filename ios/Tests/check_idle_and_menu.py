@@ -97,6 +97,12 @@ def main() -> int:
         if has_container and not hides_bar:
             problems.append(f"native bar hidden: the {name} sheet shows the system navigation bar")
 
+
+    # 5. the sheet self-test entry is inert without -ZControlSelfTest
+    hook = function_body(text, "func openSheetForSelfTest(")
+    if "-ZControlSelfTest" not in hook:
+        problems.append("sheet selftest is gated: openSheetForSelfTest does not check -ZControlSelfTest")
+
     for problem in problems:
         print("VIOLATION", problem)
     print(f"{'FAIL' if problems else 'PASS'} ({len(problems)} problem(s))")
