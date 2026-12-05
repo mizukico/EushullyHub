@@ -134,8 +134,8 @@ check("floating is vertical", phone.columnIsHorizontal(form: "floating", edge: "
 check("floating top stays vertical", phone.columnIsHorizontal(form: "floating", edge: "top") == false)
 
 // And the docked-right frames really do stack vertically: same x, increasing y.
-let dockedRight = phone.expandedCluster(screenWidth: 874, screenHeight: 402)
-if let a = dockedRight.buttons.first, let b = dockedRight.buttons.dropFirst().first {
+let rightCluster = phone.expandedCluster(screenWidth: 874, screenHeight: 402)
+if let a = rightCluster.buttons.first, let b = rightCluster.buttons.dropFirst().first {
     check("docked right buttons share x", abs(a.minX - b.minX) < 0.01)
     check("docked right buttons step down", b.minY > a.minY)
 }
