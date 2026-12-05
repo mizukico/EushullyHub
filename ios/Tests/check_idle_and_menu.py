@@ -103,6 +103,13 @@ def main() -> int:
     if "-ZControlSelfTest" not in hook:
         problems.append("sheet selftest is gated: openSheetForSelfTest does not check -ZControlSelfTest")
 
+
+    # 6. the sheet host gives the content a real height and logs its frame
+    if "greaterThanOrEqualToConstant" not in host:
+        problems.append("sheet content has height: the hosting view can collapse to zero height")
+    if "sheet host card=%@" not in text:
+        problems.append("sheet frames are logged: no [ZControl] sheet host log line")
+
     for problem in problems:
         print("VIOLATION", problem)
     print(f"{'FAIL' if problems else 'PASS'} ({len(problems)} problem(s))")

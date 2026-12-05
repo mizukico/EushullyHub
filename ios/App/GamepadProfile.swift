@@ -125,6 +125,11 @@ enum GamepadProfiles {
     static func reset(_ game: String?) { UserDefaults.standard.removeObject(forKey: key(game)) }
 }
 
+/// Identifies the slot being edited, for `.sheet(item:)`.
+struct SlotEdit: Identifiable {
+    let id: String
+}
+
 #if os(iOS)
 struct GamepadSettingsView: View {
     let gameID: String?
@@ -133,6 +138,7 @@ struct GamepadSettingsView: View {
     @State private var usesOverride = false
     @State private var loaded = false
     @State private var selected: UUID?
+    @State private var editingSlot: SlotEdit?
 
     var body: some View {
         Form {
@@ -150,7 +156,23 @@ struct GamepadSettingsView: View {
             }
             configuration.disabled(gameID != nil && !usesOverride)
         }
-        .navigationTitle("Gamepad and touch controls")
+        .sheet(item: $editingSlot) { item in
+            NavigationView {
+                Form {
+                    ActionEditor(action: Binding(
+                        get: { profile.binding(for: item.id) },
+                        set: { profile.bindings[item.id] = $0 }
+                    ))
+                }
+                .navigationTitle(item.id)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { editingSlot = nil }
+                    }
+                }
+            }
+            .navigationViewStyle(.stack)
+        }
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -208,15 +230,18 @@ struct GamepadSettingsView: View {
                 Slider(value: $profile.deadZone, in: 0...0.85) { Text("Dead zone") }
                 Slider(value: $profile.cursorSpeed, in: 0.2...3) { Text("Cursor speed") }
                 ForEach(GamepadProfile.slots, id: \.self) { slot in
-                    // The slot row is tappable by its own name: the acceptance drives app.buttons["A"] / ["Action"] /
-                    // ["None"] and needs a stable, hit-testable identifier (#W1016 4).
-                    NavigationLink(slot) {
-                        Form {
-                            ActionEditor(action: Binding(
-                                get: { profile.binding(for: slot) },
-                                set: { profile.bindings[slot] = $0 }
-                            ))
-                        }.navigationTitle(slot)
+                    // A plain button that opens the editor as a sheet: no NavigationLink, so the settings view needs no
+                    // navigation container (the container collapsed the hosting view to zero height, #W1019). The row is
+                    // tappable by its own name for the acceptance (#W1016 4).
+                    Button {
+                        editingSlot = SlotEdit(id: slot)
+                    } label: {
+                        HStack {
+                            Text(slot)
+                            Spacer()
+                            Text(slotSummary(slot)).foregroundColor(.secondary)
+                            Image(systemName: "chevron.right").font(.footnote).foregroundColor(.secondary)
+                        }
                     }
                     .accessibilityIdentifier(slot)
                     .accessibilityLabel(slot)
@@ -234,6 +259,17 @@ struct GamepadSettingsView: View {
                     onSave?()
                 }
             }
+        }
+    }
+
+    /// What a slot currently does, shown on its row.
+    private func slotSummary(_ slot: String) -> String {
+        let action = profile.binding(for: slot)
+        switch action.kind {
+        case .none: return HubLanguage.text("None")
+        case .key, .combination: return "\(action.kind.rawValue) \(action.code)"
+        case .mouse, .wheel, .joyButton: return "\(action.kind.rawValue) \(action.code)"
+        default: return action.kind.rawValue
         }
     }
 
