@@ -18,6 +18,7 @@ EXPECTATIONS = {
     "test_bar_drag_from_left_edge": "移到左边缘后从屏幕内起拖回中央 → 白条吸附到右边，位移 ≥150pt",
     "test_right_edge_two_columns": "贴右：竖排两列 4+3、x 两值（中心距 60±1.5）、第二列 y 偏 30±1",
     "test_left_edge_mirror": "贴左：与贴右镜像，把手在左",
+    "test_collapsed_bar_geometry": "收起态白条 6×64.3、距右 2、顶 90.3",
     "test_top_edge_two_rows": "贴顶：两行 4+3（y=75/133.2）、第二行 x 偏 30、pitch 60.3、把手 112×22.3 居中上距 15.3",
     "test_bottom_edge_two_rows": "贴底：贴顶的镜像，4 个贴近底边、把手下距 15.3",
     "test_expanded_buttons_full_size": "展开后 7 个按钮都是 52×52 且可点（动画终点回到 1.0）",
