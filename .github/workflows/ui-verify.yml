@@ -12,6 +12,10 @@ on:
           - Debug
           - Release
         default: Debug
+      only_test:
+        description: '只跑这一条用例（ZControlUITests 里的方法名，留空则跑整套）'
+        required: false
+        default: ''
 
 concurrency:
   group: ui-verify-${{ github.ref }}
@@ -86,6 +90,12 @@ jobs:
             hvf_ldflags=-weak-lhvf
           fi
           echo "HVF_LDFLAGS=$hvf_ldflags"
+          only="${{ inputs.only_test }}"
+          only_flag="-only-testing:EushullyHubUITests"
+          if [ -n "$only" ]; then
+            only_flag="-only-testing:EushullyHubUITests/ZControlUITests/$only"
+          fi
+          echo "only-testing: $only_flag"
           set -o pipefail
           xcodebuild test \
             -project ios/EushullyHub.xcodeproj \
@@ -94,7 +104,7 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.device.outputs.udid }}" \
             -derivedDataPath ios/build/uitest \
             -resultBundlePath artifacts/ui-verify.xcresult \
-            -only-testing:EushullyHubUITests \
+            "$only_flag" \
             -parallel-testing-enabled NO \
             HVF_LDFLAGS="$hvf_ldflags" \
             2>&1 | tee artifacts/xcodebuild-test.log
