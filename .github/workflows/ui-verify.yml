@@ -4,6 +4,14 @@ name: UI verify (ZControl, iOS Simulator)
 # 触发：`gh workflow run ui-verify.yml --ref <分支>`（本地脚本 run-verify.ps1 负责重试）。
 on:
   workflow_dispatch:
+    inputs:
+      configuration:
+        description: 'Build configuration (Debug keeps the asserts; Release skips them)'
+        type: choice
+        options:
+          - Debug
+          - Release
+        default: Debug
 
 concurrency:
   group: ui-verify-${{ github.ref }}
@@ -69,6 +77,7 @@ jobs:
         continue-on-error: true
         run: |
           rm -rf artifacts/ui-verify.xcresult
+          echo "configuration=${{ inputs.configuration }}"
           # build-app.sh 只给 freetype 的 HVF 后端做弱链接；少了它 xcodebuild 会在 Ld 阶段报
           # 一堆 _HVF_* undefined symbol（这条判断必须和 build-app.sh 保持一致）。
           hvf_ldflags=""
@@ -81,6 +90,7 @@ jobs:
           xcodebuild test \
             -project ios/EushullyHub.xcodeproj \
             -scheme EushullyHub \
+            -configuration "${{ inputs.configuration }}" \
             -destination "platform=iOS Simulator,id=${{ steps.device.outputs.udid }}" \
             -derivedDataPath ios/build/uitest \
             -resultBundlePath artifacts/ui-verify.xcresult \
@@ -88,6 +98,22 @@ jobs:
             -parallel-testing-enabled NO \
             HVF_LDFLAGS="$hvf_ldflags" \
             2>&1 | tee artifacts/xcodebuild-test.log
+
+      # 用例红了最常见的原因是 App 在测试里崩了：把 App 自己的日志和崩溃报告一起收进 artifact，
+      # 这样「红在哪」不用再猜（这条是 2026-12-05 的 Debug assert 崩溃逼出来的）。
+      - name: Collect the app log and crash reports
+        if: always()
+        run: |
+          udid="${{ steps.device.outputs.udid }}"
+          if [ -n "$udid" ]; then
+            xcrun simctl spawn "$udid" log show --last 25m --style compact \
+              --predicate 'process == "EushullyHub"' > artifacts/app.log 2>&1 || true
+          fi
+          mkdir -p artifacts/crash
+          cp -R "$HOME/Library/Logs/DiagnosticReports/." artifacts/crash/ 2>/dev/null || true
+          echo "--- app.log tail ---"
+          tail -40 artifacts/app.log 2>/dev/null || true
+          ls artifacts/crash 2>/dev/null | head -10 || true
 
       - name: Write the report
         if: always()
