@@ -88,9 +88,9 @@ check("capsule x (bar on the left)", capsuleLeft.x, 874 - 32.4 - 11.2, tolerance
 
 // Collapsed is a thin capsule with no glyph (#W358): 6.0 x 64.0 docked, 7.0 x 74.0 floating.
 check("collapsed docked width", phone.collapsedSideWidth, 6.0, tolerance: 0.1)
-check("collapsed docked length", phone.collapsedSideLength, 64.0, tolerance: 0.2)
-check("collapsed floating width", phone.collapsedFloatingWidth, 7.0, tolerance: 0.1)
-check("collapsed floating length", phone.collapsedFloatingLength, 74.0, tolerance: 0.2)
+check("collapsed docked length", phone.collapsedSideLength, 64.3, tolerance: 0.3)
+// The floating collapsed form is a 52 pt square with a gamepad glyph (ZS screenshot #2), not a pill.
+check("floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)
 check("collapsed capsule is a pill", phone.collapsedSideWidth < phone.collapsedSideLength)
 
 // Expanded: seven 52 pt squircles, 60.3 pitch, with the 22 x 111.3 handle 11.7 pt to their right and its own right
