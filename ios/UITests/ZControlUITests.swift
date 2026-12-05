@@ -191,10 +191,11 @@ final class ZControlUITests: XCTestCase {
         }
         captureState("expanded")
 
-        let gear = app.buttons["zcontrol.button.5"]
+        // 双列后序号会变（左列 0-2、右列 3-6），齿轮按 label 找，别按序号。
+        let gear = button(named: "Control menu")
         guard gear.waitForExistence(timeout: 5) else {
             saveHierarchy("no-gear")
-            XCTFail("找不到 zcontrol.button.5（齿轮 = 面板入口）")
+            XCTFail("找不到「Control menu」按钮（齿轮 = 面板入口）")
             return
         }
         gear.tap()
@@ -630,14 +631,16 @@ final class ZControlUITests: XCTestCase {
         pencil.tap()
         Thread.sleep(forTimeInterval: 1.2)
         save("modifier-sheet")
+        // 标题「Modifier」和关闭按钮不算内容：要么有一行修改项，要么有明确的空态文案。
         let texts = app.staticTexts.allElementsBoundByIndex
             .filter { $0.exists }
             .map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        XCTAssertFalse(texts.isEmpty, "修改器打开后一个非空文本都没有（空白页）")
+            .filter { !$0.isEmpty && $0 != "Modifier" && $0 != "×" }
         let hasEmptyState = texts.contains { $0.localizedCaseInsensitiveContains("Open the game menu") }
-        XCTAssertFalse(texts.isEmpty || (!hasEmptyState && texts.count < 2),
-                       "修改器既没有修改项也没有空态文案，文本：\(texts.prefix(8))")
+        print("MODIFIER-TEXTS: \(texts)")
+        XCTAssertFalse(texts.isEmpty, "修改器打开后卡片里是空白（只有标题和关闭按钮）：\(texts)")
+        XCTAssertTrue(hasEmptyState || texts.count >= 2,
+                      "修改器既没有修改项也没有空态文案，文本：\(texts.prefix(8))")
     }
 
     /// 长按菜单：点菜单外应该关闭菜单；顺便量这次点击有没有透传到游戏。

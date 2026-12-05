@@ -188,3 +188,24 @@ guard expanded else {
 松手后白条吸附到**左边缘**：截图里白条的亮色像素 `x=2.0…7.7`（拖动前是 `866.0…871.7`），
 元素 frame 位移 ≥150pt 断言通过。`[ZControl] expanded ready buttons=7` 日志也确认有了。
 （拖动途中的那张 `bar-mid-drag` 截图抓到的是拖动前的帧，时间点不准，别拿它当证据；以松手后的状态 + 元素 frame 为准。）
+
+## run 47491879018 · commit `412071a`（基线 81b2a92）· **Debug** · 17 通过 / 4 失败（21 条）
+
+双列版首跑。**通过的**：双列（左 3 右 4、两簇中心距 **99.7**、右列更贴边）、拖动三条、面板 330.3×357.7、
+按下反馈（52.0 → 47.7，0.92×）、点按钮不漏、点空白透传、长按菜单出现、7 钮都有 label、probe、自检入口。
+
+**失败的 4 条（3 个产品问题 + 1 个我的序号 bug）**：
+
+1. **贴上/下展开是两行（3+4），不是单行横排**：`test_docked_edges_layout` 与 `test_top_edge_horizontal_row`
+   实测 midY `[203.7×3, 104×4]`（差 99.7）——`twoColumnFrames` 对四条边都用了双列，上下边没有改成一行七钮。
+2. **修改器打开是空白页**：截图里只有标题「Modifier」和关闭按钮 ×，卡片正文全空，也没有空态文案
+   （`GameModifier.swift` 里那句 "Open the game menu while playing…" 没显示出来）。
+3. **长按菜单点外面不关**：`test_menu_tap_outside_closes` 实测点菜单外之后 `probe.menu` 仍是 true
+   （`hitTest` 只处理了面板的 outside，没有处理菜单）。
+4. `test_capture_states` 红是我自己的 bug：双列后 `zcontrol.button.5` 已经不是齿轮（是 fast-forward），
+   已改成按 label「Control menu」找。
+
+**两项没法验（缺钩子，不算通过）**：
+- **攻略浮窗持续性**：自检模式里没有攻略文档，`zguide.capsule` 不会出现，开不了「打开 → 收起 → 再展开」；
+  需要 `-ZGuideSelfTest <图片>` 之类的钩子 + probe 里给 `guide` 的内容状态（图片对象非空 / 尺寸 / 是否白屏）。
+- **触感「点一次调一次」**：没有可注入的 haptic mock，探针里也没有计数；需要 probe 加 `haptics` 计数。
