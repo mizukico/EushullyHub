@@ -180,6 +180,33 @@ let clamped = phone.draggedOrigin(start: start, translation: CGPoint(x: 1000, y:
 check("drag clamps at the edge", clamped.x, 874 - 6, tolerance: 0.5)
 check("drag never leaves the screen", clamped.x <= 874 - 6 + 0.5)
 
+// ZS spec (#W511): bar 6 x 64.3 at 2 pt from the edge, 52 pt buttons at radius 22.7, two columns at x 652 / 712 with a
+// 60 pt pitch and the left column 30 pt lower, the handle 22 x 110.7 with its right edge 77 pt in.
+check("ZS bar width", phone.collapsedSideWidth, 6.0, tolerance: 0.5)
+check("ZS bar length", phone.collapsedSideLength, 64.3, tolerance: 0.5)
+check("ZS bar edge inset", phone.barEdgeInset, 2.0, tolerance: 0.5)
+check("ZS button size", phone.expandButton, 52.0, tolerance: 0.5)
+check("ZS button radius", phone.expandRadius, 22.7, tolerance: 0.5)
+check("ZS pitch", phone.expandPitch, 60.0, tolerance: 1.0)
+let zsColumns = phone.twoColumnFrames(screenWidth: 874, screenHeight: 402)
+if let right = zsColumns.right.first, let left = zsColumns.left.first {
+    check("ZS right column x", right.minX, 712.0, tolerance: 1.0)
+    check("ZS left column x", left.minX, 652.0, tolerance: 1.0)
+    check("ZS left column is 30 pt lower", left.minY - right.minY, 30.0, tolerance: 1.0)
+    check("ZS column gap", right.minX - (left.minX + left.width), 8.0, tolerance: 1.0)
+}
+let zsHandle = phone.handleFrame(screenWidth: 874, screenHeight: 402)
+check("ZS handle width", zsHandle.width, 22.0, tolerance: 0.5)
+check("ZS handle height", zsHandle.height, 110.7, tolerance: 0.5)
+check("ZS handle right inset", 874 - zsHandle.maxX, 77.0, tolerance: 0.5)
+let zsRow = phone.floatingRowFrames(screenWidth: 874, screenHeight: 402,
+                                    iconOrigin: phone.floatingDefaultOrigin)
+check("ZS floating row has 8 items", zsRow.count == 8)
+if zsRow.count == 8 {
+    check("ZS floating row spacing", zsRow[1].minX - zsRow[0].minX, 56.5, tolerance: 1.0)
+    check("ZS floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)
+}
+
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)

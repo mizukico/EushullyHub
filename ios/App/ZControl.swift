@@ -139,7 +139,8 @@ struct ZPlacement: Equatable {
     var edge: ZEdge
     var offset: CGFloat
 
-    static let initial = ZPlacement(edge: .right, offset: 0.5)
+    // ZS: default top 90 pt on 874 x 402 -> (90 - 2) / (402 - 64.3 - 4) = 0.264.
+    static let initial = ZPlacement(edge: .right, offset: 0.264)
 
     /// The nearest edge to a dragged bar, by the gap from its centre; a tie goes to the right edge.
     static func snap(centre: CGPoint, safe: CGRect) -> ZPlacement {
@@ -413,7 +414,7 @@ final class ZHitButton: UIButton {
         // Measured: 0.923 scale reached within a frame, and the brightness does not change at all.
         UIView.animate(withDuration: ZControlMetrics.pressDuration, delay: 0,
                        options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
-            self.transform = pressed ? CGAffineTransform(scaleX: 0.92, y: 0.92) : .identity
+            self.transform = pressed ? CGAffineTransform(scaleX: 0.923, y: 0.923) : .identity
             self.alpha = pressed ? 0.80 : 1.0
         }
     }
@@ -920,7 +921,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         }
 
         if expanded {
-            // Docked expanded: the same thick handle, laid out for this edge.
+            // Docked expanded: the ZS handle (22 x 110.7, right edge 77 pt in); the columns are placed by layoutExpanded.
+            let handle = ZControlSpec.metrics.handleFrame(screenWidth: physical.width,
+                                                          screenHeight: physical.height)
+            bar.frame = handle
+            ZGlass.frame(bar, radius: ZControlSpec.metrics.handleRadius)
+            barHit.frame = handle
+            chevron.text = "›"
+            return
             let cluster = clusterForExpandedBar()
             bar.frame = cluster.handle
             ZGlass.frame(bar, radius: ZControlSpec.metrics.handleRadius)
@@ -1010,18 +1018,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         barBand().contains(gestureRecognizer.location(in: self))
     }
 
-    /// Buttons pop in one after another: 25 ms stagger times six plus 120 ms each, so the whole column takes 270 ms.
-    private func animateColumnIn() {
-        for (index, button) in sideRow.arrangedSubviews.enumerated() {
-            button.alpha = 0
-            button.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
-            UIView.animate(withDuration: 0.12, delay: Double(index) * 0.025,
-                           options: [.curveEaseOut, .beginFromCurrentState]) {
-                button.alpha = 1
-                button.transform = .identity
-            }
-        }
-    }
+    // ZS has no expand transition: the column appears within one frame, so there is no animation helper here.
 
     /// Repositions the open column beside the bar without ever recomputing the bar's own frame.
     private func layoutClusterOnly() {
@@ -1123,32 +1120,20 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             return
         }
 
-        // The floating form: one vertical column of seven, the handle beside it (placed by layoutBar).
+        // The floating form: one horizontal row of eight — the `<` handle is the bar itself (ZS screenshot #3).
         leftColumn.isHidden = true
         rightColumn.isHidden = true
         sideRow.isHidden = false
-        sideRow.axis = .vertical
-        // 7 x 52 + 6 x 8.3 = 413.8 does not fit 402, and a stack that cannot fit squashes the first arranged view. Use the
-        // gap that the measured pitch allows on this screen (55.67 - 52 = 3.67 on an 874 x 402 screen).
-        sideRow.spacing = gap
+        sideRow.axis = .horizontal
+        sideRow.spacing = max(0, ZControlSpec.metrics.measured(56.5) - ZControlSpec.metrics.expandButton)
         sideRow.distribution = .fill
         sideRow.layoutIfNeeded()
-        let cluster = clusterForExpandedBar()
-        // The floating form is never horizontal.
-        sideRow.axis = .vertical
-        if horizontalRow {
-            sideRow.spacing = max(0, ZControlSpec.metrics.effectivePitch(screenHeight: physical.height)
-                                  - ZControlSpec.metrics.expandButton)
-        }
-        sideRow.layoutIfNeeded()
-        if let first = cluster.buttons.first, let last = cluster.buttons.last {
-            if horizontalRow {
-                sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                                       width: last.maxX - first.minX, height: first.height)
-            } else {
-                sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                                       width: first.width, height: last.maxY - first.minY)
-            }
+        let row = ZControlSpec.metrics.floatingRowFrames(screenWidth: physical.width,
+                                                         screenHeight: physical.height,
+                                                         iconOrigin: floatingOrigin)
+        if let first = row.first, let last = row.last {
+            sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                                   width: last.maxX - first.minX, height: first.height)
         }
         // Say what was decided: form, edge, axis, and the first two button positions, so a device log settles any
         // "it came out horizontal" report without guessing.
@@ -1160,7 +1145,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
                   NSCoder.string(for: sideRow.arrangedSubviews[0].frame),
                   NSCoder.string(for: sideRow.arrangedSubviews[1].frame))
         }
-        animateColumnIn()
         NSLog("[ZControl] expanded ready buttons=%d", sideRow.arrangedSubviews.count)
         updateProbe()
     }
