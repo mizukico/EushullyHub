@@ -552,6 +552,7 @@ final class ZControlUITests: XCTestCase {
         let keyboardShown = app.keyboards.element.waitForExistence(timeout: 6)
         save("keyboard-shown")
         XCTAssertTrue(keyboardShown, "点 Keyboard 之后系统键盘没有出现")
+        let tapsBefore = (probeJSON()?["passthrough"] as? NSNumber)?.intValue ?? -1
         field.tap()
         Thread.sleep(forTimeInterval: 0.5)
         app.typeText("ab")
@@ -562,7 +563,19 @@ final class ZControlUITests: XCTestCase {
         // 所以 value 永远是空——能断言的是「键盘起来了、输入框拿到焦点、面板没被关」。
         let focused = field.debugDescription.contains("Keyboard Focused")
         XCTAssertTrue(focused, "输入框没有拿到键盘焦点：\(field.debugDescription)")
-        XCTAssertFalse(probeJSON()?["panel"] is NSNull, "输入过程中面板被关掉了")
+
+        // 工具栏上的 Esc / 方向键：点下去之后面板仍要开着、也不能把点击漏给游戏
+        for title in ["Esc", "←"] {
+            let key = app.buttons[title]
+            if key.waitForExistence(timeout: 3) {
+                key.tap()
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+        }
+        save("keyboard-toolbar-keys")
+        XCTAssertFalse(probeJSON()?["panel"] is NSNull, "按 Esc/方向键之后面板被关掉了")
+        let tapsAfter = (probeJSON()?["passthrough"] as? NSNumber)?.intValue ?? -2
+        XCTAssertEqual(tapsAfter, tapsBefore, "打字/按工具栏键的时候点击漏给了游戏：passthrough \(tapsBefore) → \(tapsAfter)")
     }
 
     /// 悬浮展开行：把手 + 7 钮 = 8 格，7 个钮的 label 不重复，排成一行、间距 56.5。
@@ -582,6 +595,11 @@ final class ZControlUITests: XCTestCase {
         guard list.count == 7 else { return }
         let labels = list.map { $0.label }
         XCTAssertEqual(Set(labels).count, 7, "悬浮行 7 个按钮有重复 label（比如重复的 ‹）：\(labels)")
+        // 36ebbb1 的悬浮行顺序（ZControlMetrics.floatingRow）：⏻ ▦ ◀◀ 🖱 sliders 🎮 🐞
+        let expected = ["Exit game", "Open session log", "Keep fast-forward", "Right click",
+                        "Game settings", "Gamepad and touch controls", "Modifier"]
+        let ordered = list.sorted { $0.frame.minX < $1.frame.minX }.map { $0.label }
+        XCTAssertEqual(ordered, expected, "悬浮行 7 个按钮的顺序/文案不对，实际 \(ordered)")
         let handle = element("zcontrol.bar.visual").frame
         var cells = list.map { $0.frame.minX }
         cells.append(handle.minX)
