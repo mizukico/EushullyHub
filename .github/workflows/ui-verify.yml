@@ -41,14 +41,11 @@ jobs:
         id: sha
         run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
-      # 先单独类型检查测试代码：语法/类型错误 3 分钟内就红，不用等 12 分钟的模拟器构建。
-      - name: Type-check the UI tests
-        run: |
-          xcrun swiftc -typecheck \
-            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-            -target arm64-apple-ios15.0-simulator \
-            -F "$(xcode-select -p)/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks" \
-            ios/UITests/ZControlUITests.swift
+      # 先只做语法检查：测试代码的括号/插值/结构错误 1 分钟内就红，不用等 12 分钟的模拟器构建。
+      # （不在这里 -typecheck：XCTest 的 Swift overlay 在 swiftc 直连 framework 时不加载，XCTAssert* 全报找不到；
+      #  真正的类型检查交给下面的 xcodebuild，那才是真实编译。）
+      - name: Parse-check the UI tests
+        run: xcrun swiftc -parse ios/UITests/ZControlUITests.swift
 
       - name: List the available simulators
         run: |
