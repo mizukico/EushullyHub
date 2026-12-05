@@ -106,7 +106,10 @@ jobs:
         run: |
           udid="${{ steps.device.outputs.udid }}"
           if [ -n "$udid" ]; then
-            xcrun simctl spawn "$udid" log show --last 25m --style compact \
+            # xcodebuild 跑完会把设备关掉，日志还留在设备里：先启动再读。
+            xcrun simctl boot "$udid" 2>/dev/null || true
+            xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
+            xcrun simctl spawn "$udid" log show --last 30m --style compact \
               --predicate 'process == "EushullyHub"' > artifacts/app.log 2>&1 || true
           fi
           mkdir -p artifacts/crash

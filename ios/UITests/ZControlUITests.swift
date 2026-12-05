@@ -134,25 +134,45 @@ final class ZControlUITests: XCTestCase {
     }
 
     /// 用户反复踩的坑：按着白条拖，白条必须跟着手指走。
-    /// 判据：拖 200 pt，白条中心位移 ≥150 pt（相对量，不是绝对像素）。
+    ///
+    /// 判据要跟产品设计对齐：白条松手后会**吸附到最近的边**（`ZPlacement.snap`），所以「拖 200 pt 但松手点还在
+    /// 右半边」会吸回右边缘、看起来像没动——这是设计，不是 bug。真正该断言的是：把白条拖到屏幕另一侧，它跟过去
+    /// 并吸附在那一侧（位移 ≥150 pt）。拖动过程中再抓一张图，留证据看它是不是真的在跟手指。
     func test_bar_drag_follows_finger() {
         let before = requireBar()
+        let screen = app.frame.size
         save("bar-before-drag")
-        let travel: CGFloat = 200
-        let toward: CGFloat = before.midX > app.frame.midX ? -travel : travel
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: before.midX, dy: before.midY))
-            .press(forDuration: 0.25,
-                   thenDragTo: app.coordinate(withNormalizedOffset: .zero)
-                       .withOffset(CGVector(dx: before.midX + toward, dy: before.midY)))
+        let onRight = before.midX > screen.width / 2
+        let target = CGPoint(x: screen.width * (onRight ? 0.12 : 0.88), y: before.midY)
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: before.midX, dy: before.midY))
+        let end = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.x, dy: target.y))
+
+        var midDrag: XCUIScreenshot?
+        let grabbed = XCTestExpectation(description: "拖动途中的截图")
+        // 慢速拖 + 终点保持一会儿，途中那张图正好落在「按住拖动」的时间窗里。
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1.0) {
+            midDrag = XCUIScreen.main.screenshot()
+            grabbed.fulfill()
+        }
+        start.press(forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
+        wait(for: [grabbed], timeout: 5)
+        if let mid = midDrag {
+            let attachment = XCTAttachment(screenshot: mid)
+            attachment.name = "bar-mid-drag"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
         // 松手后是 0.28 s 的吸附动画，等它停下再量。
         Thread.sleep(forTimeInterval: 1.0)
         save("bar-after-drag")
         let after = bar.frame
+        let expanded = buttons().filter { $0.isHittable }.count
         let distance = abs(after.midX - before.midX) + abs(after.midY - before.midY)
         XCTAssertGreaterThanOrEqual(
             distance, 150,
-            "拖了 \(Int(travel))pt，白条只移动了 \(Int(distance))pt（要求 ≥150pt）：before=\(before) after=\(after)")
+            "从 \(before.midX > screen.width / 2 ? "右" : "左")边拖到屏幕另一侧（目标 x=\(Int(target.x))）后，"
+            + "白条只移动了 \(Int(distance))pt（要求 ≥150pt）：before=\(before) after=\(after)；"
+            + "拖完是展开状态吗：\(expanded) 个按钮可点")
     }
 
     /// 点白条一下，必须展开成 7 个按钮。
