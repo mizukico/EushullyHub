@@ -733,7 +733,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             button.addTarget(self, action: #selector(sideButtonTapped(_:)), for: .touchUpInside)
             // The identifier is for the acceptance tests only; the action id lives on the button itself, otherwise
         // sideButtonTapped's switch (which matched the identifier) fell through to default and every button was dead.
-        button.actionID = spec.id
+        (button as? ZHitButton)?.actionID = spec.id
         button.accessibilityIdentifier = "zcontrol.button.\(sideButtons.count)"
             stack.addArrangedSubview(button)
             sideButtons.append(button)
