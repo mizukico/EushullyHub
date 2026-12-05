@@ -293,7 +293,7 @@ enum ZKeys {
 /// A dark glass card presented as a sheet: title on the left, close on the right, the content inset below. The same
 /// look as the control panel, so no native form ever appears (#W333 ③).
 final class ZGlassSheetHost: UIViewController {
-    private let card = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    private let card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
     private let titleLabel = UILabel()
     private let content: UIViewController
 
@@ -325,7 +325,7 @@ final class ZGlassSheetHost: UIViewController {
 
         let close = UIButton(type: .system)
         close.setImage(ZControlSpec.symbolImage("xmark", pointSize: 20), for: .normal)
-        close.tintColor = .white
+        close.tintColor = ZGlass.ink
         close.accessibilityLabel = HubLanguage.text("Close")
         close.translatesAutoresizingMaskIntoConstraints = false
         close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
@@ -516,7 +516,7 @@ enum ZGlass {
     /// Text and glyphs on the light glass.
     static let ink = UIColor(white: 0.10, alpha: 1)
     static let inkSecondary = UIColor(white: 0.30, alpha: 1)
-    static let panelTint = UIColor(white: 1, alpha: 0.42)   // ZS light glass (#W514)
+    static let panelTint = UIColor(white: 1, alpha: 0.30)   // material B (#W588): white 30%
     static let rowTint = UIColor(white: 0.55, alpha: 0.22)
     /// Cool white edge on the light glass; a soft shadow instead of a dark one.
     static let border = UIColor(white: 1.0, alpha: 0.55)
@@ -607,7 +607,7 @@ private struct ZGamepadSheet: View {
 
 private struct GlassBackground: UIViewRepresentable {
     func makeUIView(context: Context) -> UIVisualEffectView {
-        let effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+        let effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialLight))
         let fill = UIView()
         fill.backgroundColor = ZGlass.panelTint
         fill.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -681,7 +681,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let menuStack = UIStackView()
 
     // Control panel
-    private let panel = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -1587,7 +1587,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(18), weight: .medium))
             config.title = HubLanguage.text(spec.title)
             config.imagePadding = ZControlSpec.pt(14)
-            config.baseForegroundColor = .white
+            config.baseForegroundColor = ZGlass.ink
             config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                 var outgoing = incoming
                 outgoing.font = .systemFont(ofSize: ZControlSpec.menuTitleSize, weight: .medium)
@@ -1676,7 +1676,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
 
         panelTitle.text = HubLanguage.text("Control")
-        panelTitle.textColor = .white
+        panelTitle.textColor = ZGlass.ink
         panelTitle.font = .systemFont(ofSize: ZControlSpec.metrics.panelTitleFont, weight: .bold)
         panelTitle.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView.addSubview(panelTitle)
@@ -1792,7 +1792,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func sectionTitle(_ text: String) -> UILabel {
         let label = UILabel()
         label.text = text
-        label.textColor = UIColor(white: 1, alpha: 0.62)
+        label.textColor = ZGlass.inkSecondary
         label.font = .systemFont(ofSize: ZControlSpec.metrics.panelSectionFont, weight: .semibold)
         return label
     }

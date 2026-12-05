@@ -104,7 +104,8 @@ final class ZGuideView: UIView {
     var debugImageLoaded: Bool { imageScroll?.subviews.contains { $0 is UIImageView } ?? false }
 
     // Chrome
-    private let guideWindow = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    // The guide keeps the deeper glass on purpose: it is a small window over the picture (#W588 3).
+    private let guideWindow = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.capsuleTint)
     private let titleLabel = UILabel()
     private let body = UIView()
     private let footer = UILabel()
