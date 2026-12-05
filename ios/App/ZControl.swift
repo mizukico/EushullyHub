@@ -529,6 +529,19 @@ private struct GlassBackground: UIViewRepresentable {
 /// holding it opens a six-item menu; the "control menu" opens a panel with the keyboard, the direction pad, game actions,
 /// a key block and the tools (screenshot, modifier, return to title, mouse mode). Everything is drawn from
 /// `ZControlSpec`, and every press goes through the existing `ome_input_*` calls.
+/// The accessibility identifiers the acceptance tests drive. Kept in one table so they are assigned from a single place
+/// (a literal inlined in a setup method kept disappearing from the release binary, #W398 3).
+enum ZProbeID {
+    static let probe = "zcontrol.probe"
+    static let panel = "zcontrol.panel"
+    static let bar = "zcontrol.bar"
+    static let barVisual = "zcontrol.bar.visual"
+    static let buttons = "zcontrol.button."
+    static let mockGame = "zcontrol.mockgame"
+    static let overlay = "zcontrol.overlay"
+    static let all = [probe, panel, bar, barVisual, buttons, mockGame, overlay]
+}
+
 final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     /// `-ZControlTouchTrace 1` on the command line turns touch logging on, so a device log can prove where a tap went.
     private static let touchTrace = ProcessInfo.processInfo.arguments.contains("-ZControlTouchTrace")
@@ -785,6 +798,20 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     /// 72 square when floating.
     /// Publishes the control layer's state as JSON so the simulator acceptance can assert geometry and visibility
     /// without a single extra hook. Points, control-layer coordinates, nil for hidden things.
+    /// Assigned on every layout from the static table, so the identifiers exist regardless of which build path ran.
+    private func applyProbeIdentifiers() {
+        _ = ZProbeID.all.count
+        probe.accessibilityIdentifier = ZProbeID.probe
+        panel.accessibilityIdentifier = ZProbeID.panel
+        bar.accessibilityIdentifier = ZProbeID.barVisual
+        barHit.accessibilityIdentifier = ZProbeID.bar
+        barHit.isAccessibilityElement = true
+        barHit.accessibilityLabel = "bar"
+        for (index, button) in sideButtons.enumerated() {
+            button.accessibilityIdentifier = ZProbeID.buttons + String(index)
+        }
+    }
+
     private func updateProbe() {
         func rect(_ view: UIView?) -> Any {
             guard let view, !view.isHidden, view.alpha > 0.01 else { return NSNull() }
@@ -814,9 +841,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         probe.accessibilityValue = text
     }
 
-    /// The self-test's mock game calls this for every tap it receives.
+    /// The self-test's mock game calls this for every tap it receives. This is also the passthrough count: the overlay
+    /// cannot count hints in hitTest (UIKit calls it more than once per touch), so a tap that reaches the game is the
+    /// only honest signal.
     func noteMockTap() {
         mockTaps += 1
+        passthroughTaps = mockTaps
+        NSLog("[ZControl] passthrough #%d", passthroughTaps)
         updateProbe()
     }
 
@@ -1098,6 +1129,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         let physical = physicalBounds
         switch recognizer.state {
         case .began:
+            NSLog("[ZControl] drag began p=(%.1f,%.1f)", recognizer.location(in: self).x,
+                  recognizer.location(in: self).y)
             dragOrigin = bar.frame.origin
             dragStartPoint = recognizer.location(in: self)
             dragMoved = false
@@ -1111,6 +1144,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             let point = recognizer.location(in: self)
             let dx = point.x - dragStartPoint.x
             let dy = point.y - dragStartPoint.y
+            NSLog("[ZControl] drag changed p=(%.1f,%.1f) d=(%.1f,%.1f)", point.x, point.y, dx, dy)
             if abs(dx) > 1 || abs(dy) > 1 {
                 dragMoved = true
                 holdTimer?.invalidate()
@@ -1130,7 +1164,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             CATransaction.commit()
             if form == .floating { floatingOrigin = target.origin }
             layoutExpanded()
-        case .ended, .cancelled, .failed:
+        case .ended:
+            NSLog("[ZControl] drag ended p=(%.1f,%.1f)", recognizer.location(in: self).x,
+                  recognizer.location(in: self).y)
             holdTimer?.invalidate()
             holdTimer = nil
             endCapsuleGrowth()
@@ -1156,6 +1192,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
                 }
             }
             layoutExpanded()
+        case .cancelled, .failed:
+            NSLog("[ZControl] drag cancelled")
+            holdTimer?.invalidate()
+            holdTimer = nil
+            endCapsuleGrowth()
         default:
             break
         }
@@ -2111,8 +2152,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         // The guide answers for itself: it returns nil outside its own window (or capsule), and that is what lets the
         // touch fall through to the game instead of stopping on this transparent layer.
         if let guide, let hit = guide.hitTest(point, with: event) { return hit }
-        passthroughTaps += 1
-        if ZControlOverlay.touchTrace { NSLog("[ZControl] passthrough #%d", passthroughTaps) }
         return nil
     }
 
@@ -2165,6 +2204,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         if let superview, frame != superview.bounds {
             frame = superview.bounds
         }
+        applyProbeIdentifiers()
         mouseLayer.frame = bounds
         layoutBar()
         layoutExpanded()
