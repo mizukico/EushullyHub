@@ -31,6 +31,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # 钉提交比对需要完整历史：默认 depth=1 时 BASELINE 里的目标提交不在本地，pin 步骤会 fail-fast。
+          fetch-depth: 0
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v5
