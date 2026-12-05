@@ -566,7 +566,8 @@ final class ZControlUITests: XCTestCase {
 
         // 工具栏上的 Esc / 方向键：点下去之后面板仍要开着、也不能把点击漏给游戏
         for title in ["Esc", "←"] {
-            let key = app.buttons[title]
+            // 面板里也有同名按钮，工具栏那个不是唯一匹配，取第一个匹配的
+            let key = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
             if key.waitForExistence(timeout: 3) {
                 key.tap()
                 Thread.sleep(forTimeInterval: 0.3)
