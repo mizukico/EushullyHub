@@ -2093,8 +2093,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     /// `-ZSheetSelfTest modifier|gamepad` opens a secondary page straight away, so the acceptance can scan its pixels
-    /// without driving the whole control layer first (#W1016).
+    /// without driving the whole control layer first (#W1016). It is inert unless the app was started for the self-test.
     func openSheetForSelfTest(_ kind: String) {
+        guard ProcessInfo.processInfo.arguments.contains("-ZControlSelfTest") else {
+            NSLog("[ZControl] sheet selftest ignored: -ZControlSelfTest is not set")
+            return
+        }
         switch kind {
         case "modifier": presentModifier()
         case "gamepad", "settings": presentGamepadSettings()
