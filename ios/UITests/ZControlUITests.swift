@@ -342,6 +342,31 @@ final class ZControlUITests: XCTestCase {
         }
     }
 
+    /// 诊断用：起点离屏幕边缘远一点（仍在 44 pt 触摸带里），看「贴边」是不是拖动没反应的原因。
+    /// 白条本体贴在屏幕最右边缘（x≈866），触摸带 847…891，这里从带的左侧 1/4 处按下去。
+    func test_bar_drag_from_inner_point() {
+        let before = requireBar()
+        let screen = app.frame.size
+        save("inner-before-drag")
+        let startPoint = CGPoint(x: before.minX + 8, y: before.midY)
+        let onRight = startPoint.x > screen.width / 2
+        let target = CGPoint(x: screen.width * (onRight ? 0.12 : 0.88), y: before.midY)
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: startPoint.x, dy: startPoint.y))
+            .press(forDuration: 0.3,
+                   thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                       .withOffset(CGVector(dx: target.x, dy: target.y)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        Thread.sleep(forTimeInterval: 1.0)
+        save("inner-after-drag")
+        let after = bar.frame
+        let distance = abs(after.midX - before.midX) + abs(after.midY - before.midY)
+        XCTAssertGreaterThanOrEqual(
+            distance, 150,
+            "从触摸带内侧 (x=\(Int(startPoint.x))，离屏幕边缘 \(Int(screen.width - startPoint.x))pt) 拖到另一侧，"
+            + "白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
+    }
+
     // MARK: - panel entry
 
     /// 面板的入口：优先 `control-menu`（用户规格里的「控制菜单」），否则试第 6 个按钮。
