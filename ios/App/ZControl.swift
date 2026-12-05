@@ -1549,7 +1549,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             presentGamepadSettings()
         case "exit": askExit()
         case "session": sessionLog()
-        case "fast-forward": runtime?.toggleSkip()
+        case "fast-forward", "auto": runtime?.toggleSkip()   // ZS's running-figure slot drives the same action
         case "right-click": rightClick()
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()

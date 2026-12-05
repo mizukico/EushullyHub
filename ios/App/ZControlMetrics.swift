@@ -321,15 +321,16 @@ struct ZControlMetrics {
         return (bottomRow, topRow)
     }
 
-    /// The floating row after the handle: seven buttons, no duplicate chevron (the handle collapses the row itself).
-    /// Icons follow the ZS set: sliders for the settings menu, the bug for the slot ZS uses for its report.
+    /// The floating row after the handle, in the ZS order: power / rewind / running figure / right click / session /
+    /// sliders / bug. The gamepad slot is gone (#W681). ZS's running figure has no counterpart here yet, so it is bound
+    /// to the keep-fast-forward action for now.
     static let floatingRow: [(id: String, symbol: String, title: String)] = [
         ("exit", "power", "Exit game"),
-        ("session", "square.grid.2x2", "Open session log"),
-        ("fast-forward", "figure.run", "Keep fast-forward"),
+        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
+        ("auto", "figure.run", "Running figure"),
         ("right-click", "cursorarrow.click", "Right click"),
+        ("session", "square.grid.2x2", "Open session log"),
         ("settings", "slider.horizontal.3", "Game settings"),
-        ("gamepad", "gamecontroller", "Gamepad and touch controls"),
         ("modifier", "ladybug.fill", "Modifier")
     ]
 
