@@ -2257,8 +2257,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         for view in stack.arrangedSubviews { view.removeFromSuperview() }
         let titles: [(String, Int32)] = functionRow
             ? (1...12).map { ("F\($0)", Int32(111 + $0)) }
-            : [("Esc", 27), ("Ctrl", 17), ("Alt", 18), ("Shift", 16), ("Tab", 9),
-               ("←", 37), ("↑", 38), ("↓", 40), ("→", 39), ("⌫", 8), (HubLanguage.text("Done"), 13)]
+            : [("Esc", Int32(27)), ("Ctrl", Int32(17)), ("Alt", Int32(18)), ("Shift", Int32(16)),
+               ("Tab", Int32(9)), ("←", Int32(37)), ("↑", Int32(38)), ("↓", Int32(40)), ("→", Int32(39)),
+               ("⌫", Int32(8)), (HubLanguage.text("Done"), Int32(13))]
         for (title, code) in titles {
             let button = UIButton(type: .system)
             button.setTitle(title, for: .normal)
@@ -2351,7 +2352,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Whether a point falls on any overlay that is currently visible. Used by hitTest to decide what "outside" means.
     private func isVisibleChrome(_ point: CGPoint) -> Bool {
         if barBand().contains(point) { return true }
-        let overlays: [UIView] = [panel, keyboard, menu, sideRow, leftColumn, rightColumn]
+        let overlays: [UIView] = [panel, menu, sideRow, leftColumn, rightColumn]
         for view in overlays where !view.isHidden && view.frame.contains(point) { return true }
         if let guide, guide.hitTest(point, with: nil) != nil { return true }
         return false
@@ -2372,7 +2373,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                   NSCoder.string(for: bar.frame), NSCoder.string(for: barBand()))
         }
         if barBand().contains(point) { return self }
-        let chrome: [UIView] = [panel, menu, keyboard, barHit, bar, sideRow, leftColumn, rightColumn]
+        let chrome: [UIView] = [panel, menu, barHit, bar, sideRow, leftColumn, rightColumn]
         if mouseMode, mouseLayer.frame.contains(point) { return super.hitTest(point, with: event) }
         for view in chrome where !view.isHidden && view.frame.contains(point) {
             return super.hitTest(point, with: event)
@@ -2389,7 +2390,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // A portrait first frame must not freeze the layout: the game enters landscape and comes back through here.
         guard bounds.width > bounds.height else { return }
         if chromeBuilt {
-            for view in [bar, barHit, menu, panel, keyboard, sideRow, leftColumn, rightColumn, mouseLayer, cursor] as [UIView] {
+            for view in [bar, barHit, menu, panel, sideRow, leftColumn, rightColumn, mouseLayer, cursor] as [UIView] {
                 view.gestureRecognizers?.forEach(view.removeGestureRecognizer)
                 view.removeFromSuperview()
             }
