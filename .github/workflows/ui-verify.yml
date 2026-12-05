@@ -68,6 +68,14 @@ jobs:
         continue-on-error: true
         run: |
           rm -rf artifacts/ui-verify.xcresult
+          # build-app.sh 只给 freetype 的 HVF 后端做弱链接；少了它 xcodebuild 会在 Ld 阶段报
+          # 一堆 _HVF_* undefined symbol（这条判断必须和 build-app.sh 保持一致）。
+          hvf_ldflags=""
+          if grep -q '^#define FT_CONFIG_OPTION_HVF' \
+              ios/build/iphonesimulator/stage/include/freetype2/freetype/config/ftoption.h; then
+            hvf_ldflags=-weak-lhvf
+          fi
+          echo "HVF_LDFLAGS=$hvf_ldflags"
           set -o pipefail
           xcodebuild test \
             -project ios/EushullyHub.xcodeproj \
@@ -77,6 +85,7 @@ jobs:
             -resultBundlePath artifacts/ui-verify.xcresult \
             -only-testing:EushullyHubUITests \
             -parallel-testing-enabled NO \
+            HVF_LDFLAGS="$hvf_ldflags" \
             2>&1 | tee artifacts/xcodebuild-test.log
 
       - name: Write the report

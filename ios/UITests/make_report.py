@@ -118,6 +118,8 @@ def main():
         error = "没有生成 xcresult：构建或测试在开始之前就失败了（看 xcodebuild-test.log）"
     else:
         cases, error = xcresult_tests(args.xcresult)
+        if not error and not cases:
+            error = "xcresult 里没有任何用例：构建失败，或 -only-testing 选的测试没有跑起来"
 
     attachments = exported_attachments(args.attachments) if args.attachments else {}
     tests = []
