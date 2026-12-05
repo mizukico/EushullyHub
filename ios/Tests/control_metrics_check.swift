@@ -27,7 +27,7 @@ check("bar radius", phone.barRadius, 2.5)
 check("bar margin", phone.barMargin, 8.9)
 check("squircle", phone.roundButton, 40.2)
 check("squircle radius", phone.roundRadius, 11.7)
-check("menu row", phone.menuRowHeight, 40.0)          // ZS screenshot #1: 263 pt card / 6 rows
+check("menu row", phone.menuRowHeight, 41.7)          // ZS review: 246.7 x 263 card, 6 rows
 check("menu radius", phone.menuRadius, 16.0)
 check("menu title", phone.menuTitleSize, 10.1)
 check("panel width", phone.panelWidth, 393.1)
@@ -222,8 +222,7 @@ if let right = mirroredColumns.right.first {
 }
 let mirroredHandle = phone.handleFrame(screenWidth: 874, screenHeight: 402, mirrored: true)
 check("mirrored handle sits at the left edge", mirroredHandle.minX, 77.0, tolerance: 0.5)
-let reviewBarTop = phone.barMargin + phone.barTop(offset: 0.2646, screenHeight: 402) - phone.barMargin
-check("review bar top", reviewBarTop, 90.3, tolerance: 1.0)
+check("review bar top", phone.barTop(offset: 0.2646, screenHeight: 402), 90.3, tolerance: 0.5)
 check("review palette right edge", phone.panelRightEdge, 800.0, tolerance: 0.5)
 check("review menu row height", phone.menuRowHeight, 41.7, tolerance: 0.5)
 check("review floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)

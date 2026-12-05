@@ -116,14 +116,16 @@ struct ZControlMetrics {
     /// Where a vertically docked bar starts: margin + offset x (height - length - 2 x margin). On a 874 x 402 screen the
     /// default offset (0.5) gives 169.4 pt, which is the prototype's bar top.
     func barTop(offset: CGFloat, screenHeight: CGFloat) -> CGFloat {
-        let along = max(0, screenHeight - barLength - barMargin * 2)
-        return barMargin + along * min(1, max(0, offset))
+        // Same geometry the layout uses: 2 pt inset and the 64.3 pt collapsed length, so the default offset 0.2646 gives
+        // exactly ZS's 90.3 pt top (#W513 3).
+        let along = max(0, screenHeight - collapsedSideLength - barEdgeInset * 2)
+        return barEdgeInset + along * min(1, max(0, offset))
     }
 
     /// Where a horizontally docked bar starts (left/top/bottom edges).
     func barLeft(offset: CGFloat, screenWidth: CGFloat) -> CGFloat {
-        let along = max(0, screenWidth - barLength - barMargin * 2)
-        return barMargin + along * min(1, max(0, offset))
+        let along = max(0, screenWidth - collapsedSideLength - barEdgeInset * 2)
+        return barEdgeInset + along * min(1, max(0, offset))
     }
 
     /// Start-snapshot accounting for a drag: the view origin for a finger translation, clamped to the screen. The delta
