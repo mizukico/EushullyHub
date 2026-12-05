@@ -300,21 +300,30 @@ struct ZControlMetrics {
     }
 
     /// The two rows a top/bottom docked bar opens into: the right row (4) nearest the edge, the left row (3) inside it.
-    /// A bar docked on the top or bottom edge opens as **one row of seven** — the *user's* requirement, not ZS evidence
-    /// (ZS never captured a top/bottom expansion); 52 pt each at a 60 pt pitch, the bottom edge mirroring the top.
+    /// A bar docked on the top or bottom edge opens as two horizontal rows, measured from the ZS recording (f1390):
+    /// four buttons at y=75.0 (x 413.5/474.0/534.2/594.8) and three at y=133.2 (x 443.1/504.0/565.5, offset +30).
+    /// The bottom edge mirrors it: four below, three above, arrow pointing down.
     func twoRowFrames(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool)
         -> (left: [CGRect], right: [CGRect]) {
         let size = expandButton
-        let pitch = expandPitch
-        let total = pitch * 6 + size
-        let x = max(measured(8.0), (screenWidth - total) / 2)
-        let y = fromTop ? rowOneY : max(0, screenHeight - rowOneY - size)
-        let row = (0..<7).map { index in
-            CGRect(x: x + CGFloat(index) * pitch, y: y, width: size, height: size)
+        let pitch = rowPitchX
+        let topRow = (0..<4).map { index in
+            CGRect(x: measured(413.5) + CGFloat(index) * pitch, y: rowOneY, width: size, height: size)
         }
-        // One row only: `left` is empty, `right` carries all seven so the layout can treat it as the single stack.
-        return ([], row)
+        let bottomRow = (0..<3).map { index in
+            CGRect(x: measured(443.1) + CGFloat(index) * pitch, y: rowTwoY, width: size, height: size)
+        }
+        guard fromTop else {
+            func flip(_ rect: CGRect) -> CGRect {
+                CGRect(x: rect.minX, y: screenHeight - rect.maxY, width: rect.width, height: rect.height)
+            }
+            return (bottomRow.map(flip), topRow.map(flip))
+        }
+        return (bottomRow, topRow)
     }
+
+    /// The snap's measured remaining distance per frame (133.7 pt over 14 frames at ~31 fps), used by table lookup.
+    static let snapTable: [CGFloat] = [108.0, 83.4, 62.0, 45.0, 31.4, 21.0, 13.7, 8.7, 5.0, 3.0, 1.7, 0.7, 0.4, 0.0]
 
     /// The handle for a bar docked on the top or bottom edge: 112 x 22.3, horizontally centred, 15.3 pt from that edge.
     func horizontalHandleFrame(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool) -> CGRect {

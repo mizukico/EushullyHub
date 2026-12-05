@@ -512,7 +512,7 @@ enum ZGlass {
     /// The guide capsule and its menu stay on the denser glass: they are small and read against a dark picture.
     static let capsuleTint = UIColor(white: 1, alpha: ZControlMetrics.capsuleOpacity)
     /// Panels, menus and sheets: a light base at low opacity so the scene shows through.
-    static let lightPanelTint = UIColor(white: 1, alpha: 0.42)
+    static let lightPanelTint = UIColor(white: 1, alpha: 0.30)
     /// Text and glyphs on the light glass.
     static let ink = UIColor(white: 0.10, alpha: 1)
     static let inkSecondary = UIColor(white: 0.30, alpha: 1)
@@ -704,6 +704,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var snapLink: CADisplayLink?
     private var snapTarget: CGRect = .zero
     private var snapAccumulator: TimeInterval = 0
+    private var snapStartDistance: CGFloat = 0
     /// Whether the docked layout was a single horizontal row last time (buttons are rebuilt when it changes).
     private var lastHorizontalClass = false
     /// The bar's blur, stashed while dragging so the capsule can move as a flat tint.
@@ -857,8 +858,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         sideButtons = []
         let horizontalEdge = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
         if horizontalEdge {
-            // Top/bottom: all seven buttons in one row, in the docked order (right column first, then left).
-            addColumn(ZControlSpec.dockedRight + ZControlSpec.dockedLeft, to: sideRow)
+            // Top/bottom: two rows of 4 + 3, the right column nearer the handle.
+            addColumn(ZControlSpec.dockedRight, to: rightColumn)
+            addColumn(ZControlSpec.dockedLeft, to: leftColumn)
         } else if form == .sideBar {
             // Two columns, as in the approved prototype: left = collapse / settings (the control palette) / modifier,
             // right = exit / session log / fast-forward / right click, with the right column nearest the handle.
@@ -905,7 +907,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             button.backgroundColor = UIColor(red: 0.75, green: 0.24, blue: 0.24, alpha: 0.55)
         } else {
             // Light glass with a dark glyph, matching the ZS buttons.
-            button.backgroundColor = UIColor(white: 1, alpha: 0.34)
+            button.backgroundColor = UIColor(white: 1, alpha: 0.30)
             button.tintColor = ZGlass.ink
         }
         button.accessibilityLabel = label
@@ -1238,23 +1240,29 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let horizontalGap = max(0, ZControlSpec.metrics.rowPitchX - ZControlSpec.metrics.expandButton)
         let gap = verticalGap
         if horizontalRow {
-            // Top/bottom: one horizontal row of seven.
-            leftColumn.isHidden = true
-            rightColumn.isHidden = true
-            sideRow.isHidden = false
-            sideRow.axis = .horizontal
-            sideRow.spacing = horizontalGap
-            sideRow.distribution = .fill
-            sideRow.layoutIfNeeded()
-            let row = ZControlSpec.metrics.twoRowFrames(screenWidth: physical.width,
-                                                        screenHeight: physical.height,
-                                                        fromTop: placement.edge == .top).right
-            if let first = row.first, let last = row.last {
-                sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                                       width: last.maxX - first.minX, height: first.height)
+            // Top/bottom: two rows of 4 + 3.
+            sideRow.isHidden = true
+            leftColumn.isHidden = false
+            rightColumn.isHidden = false
+            for stack in [leftColumn, rightColumn] {
+                stack.axis = .horizontal
+                stack.spacing = horizontalGap
+                stack.distribution = .fill
+                stack.layoutIfNeeded()
             }
-            animateExpansion(sideRow.arrangedSubviews)
-            NSLog("[ZControl] expanded ready buttons=%d row=1", sideRow.arrangedSubviews.count)
+            let rows = ZControlSpec.metrics.twoRowFrames(screenWidth: physical.width,
+                                                         screenHeight: physical.height,
+                                                         fromTop: placement.edge == .top)
+            func place(_ stack: UIStackView, _ rects: [CGRect]) {
+                guard let first = rects.first, let last = rects.last else { return }
+                stack.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                                     width: last.maxX - first.minX, height: first.height)
+            }
+            place(rightColumn, rows.right)
+            place(leftColumn, rows.left)
+            animateExpansion(leftColumn.arrangedSubviews + rightColumn.arrangedSubviews)
+            NSLog("[ZControl] expanded ready buttons=%d rows=2", leftColumn.arrangedSubviews.count
+                  + rightColumn.arrangedSubviews.count)
             updateProbe()
             return
         }
@@ -1373,6 +1381,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         stopSnap()
         snapTarget = target
         snapAccumulator = 0
+        snapStartDistance = max(abs(target.minX - bar.frame.minX), abs(target.minY - bar.frame.minY))
         let link = CADisplayLink(target: self, selector: #selector(stepSnap))
         link.add(to: .main, forMode: .common)
         snapLink = link
@@ -1385,14 +1394,15 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     @objc private func stepSnap() {
-        // ZS's ratios are per frame of a 31 fps recording, so the step runs at that rate: 14 steps ≈ 438 ms, matching
-        // both the measured sequence and its duration.
+        // The measured remaining-distance table is followed step by step (133.7 pt over 14 frames ≈ 438 ms at 31 fps);
+        // a shorter snap scales the table, so it converges earlier on the same curve (#W600 B).
         snapAccumulator += snapLink?.duration ?? (1.0 / 60.0)
         guard snapAccumulator >= (1.0 / 31.0) else { return }
         snapAccumulator = 0
         let dx = snapTarget.minX - bar.frame.minX
         let dy = snapTarget.minY - bar.frame.minY
-        if abs(dx) < 0.4 && abs(dy) < 0.4 {
+        let remaining = max(abs(dx), abs(dy))
+        if remaining < 0.4 {
             bar.frame = snapTarget
             barHit.frame = snapTarget
             stopSnap()
@@ -1400,9 +1410,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             NSLog("[ZControl] snap done at %@", NSCoder.string(for: bar.frame))
             return
         }
+        let table = ZControlMetrics.snapTable
+        let start = snapStartDistance > 0 ? snapStartDistance : remaining
+        let fraction = min(1, max(0, remaining / start))
+        // Take the first table entry below the current fraction: the curve is followed step by step, never overshooting.
+        let fractions = table.map {  / table[0] }
+        let stepFraction = fractions.first {  < fraction - 0.0001 } ?? 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        bar.frame = CGRect(x: bar.frame.minX + dx * 0.27, y: bar.frame.minY + dy * 0.27,
+        bar.frame = CGRect(x: snapTarget.minX - dx * stepFraction,
+                           y: snapTarget.minY - dy * stepFraction,
                            width: bar.frame.width, height: bar.frame.height)
         barHit.frame = bar.frame
         CATransaction.commit()

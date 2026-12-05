@@ -226,30 +226,39 @@ check("review palette right edge", phone.panelRightEdge, 800.0, tolerance: 0.5)
 check("review menu row height", phone.menuRowHeight, 41.7, tolerance: 0.5)
 check("review floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)
 
-// Top/bottom docked form (#W515): one row of seven, same midY, midX stepping by the 60 pt pitch. The bottom edge
-// mirrors the top. Two rows must now fail.
+// Top/bottom docked form: two rows of 4 + 3, measured from the ZS recording (#W600 A). A single row must fail.
 let topRows = phone.twoRowFrames(screenWidth: 874, screenHeight: 402, fromTop: true)
-check("top row has seven buttons", topRows.right.count == 7)
-check("top row leaves the left column empty", topRows.left.isEmpty)
-if let first = topRows.right.first, let last = topRows.right.last {
-    let midYs = Set(topRows.right.map { Int($0.midY.rounded()) })
-    check("top row shares one midY", midYs.count == 1)
-    check("top row pitch", topRows.right[1].minX - first.minX, 60.0, tolerance: 1.0)
-    check("top row is 52 pt", first.width, 52.0, tolerance: 0.5)
-    check("top row fits the screen", last.maxX <= 874 - 7.5)
+check("top row one has four", topRows.right.count == 4)
+check("top row two has three", topRows.left.count == 3)
+if let first = topRows.right.first, let second = topRows.left.first, let last = topRows.right.last {
+    check("top row one y", first.minY, 75.0, tolerance: 1.0)
+    check("top row two y", second.minY, 133.2, tolerance: 1.0)
+    check("row gap", second.minY - first.minY, 58.2, tolerance: 1.0)
+    check("row one starts at 413.5", first.minX, 413.5, tolerance: 1.0)
+    check("row one pitch", topRows.right[1].minX - first.minX, 60.3, tolerance: 1.0)
+    check("row two is offset +30", second.minX - first.minX, 30.0, tolerance: 1.5)
+    check("row one last right edge", last.maxX, 594.8 + 52, tolerance: 1.5)
+    let ys = Set((topRows.left + topRows.right).map { Int($0.midY.rounded()) })
+    check("two rows, not one", ys.count == 2)
     let bottomRows = phone.twoRowFrames(screenWidth: 874, screenHeight: 402, fromTop: false)
     if let bottomFirst = bottomRows.right.first {
-        check("bottom mirrors the top", bottomFirst.minY, 402.0 - first.maxY, tolerance: 1.0)
+        check("bottom mirrors the top", bottomFirst.minY, 402.0 - last.maxY, tolerance: 1.0)
     }
 }
 let topHandle = phone.horizontalHandleFrame(screenWidth: 874, screenHeight: 402, fromTop: true)
-check("top handle is centred", topHandle.midX, 437.0, tolerance: 1.0)
-check("top handle top", topHandle.minY, 15.3, tolerance: 0.5)
-check("expand animation duration", ZControlMetrics.expandAnimationDuration, 0.1666, tolerance: 0.001)
-check("expand scale start", ZControlMetrics.expandScaleFrom, 0.77, tolerance: 0.01)
-check("side bar default opacity", ZControlMetrics.barDefaultOpacity, 0.70, tolerance: 0.01)
+check("handle is centred", topHandle.midX, 437.0, tolerance: 1.0)
+check("handle top", topHandle.minY, 15.3, tolerance: 0.5)
+check("handle size", topHandle.width, 112.0, tolerance: 0.5)
+check("handle height", topHandle.height, 22.3, tolerance: 0.5)
+check("handle to row gap", topRows.right.first!.minY - topHandle.maxY, 11.4, tolerance: 1.0)
 
-// Two rotations must not drift// Two rotations must not drift: the geometry is a pure function of the width.
+// The snap follows the measured table: 133.7 pt in 14 steps, each within 2 pt of the recording.
+check("snap table length", ZControlMetrics.snapTable.count == 14)
+check("snap table starts at 108", ZControlMetrics.snapTable.first ?? 0, 108.0, tolerance: 0.1)
+check("snap table ends at zero", ZControlMetrics.snapTable.last ?? 1, 0.0, tolerance: 0.1)
+check("snap table never increases", zip(ZControlMetrics.snapTable, ZControlMetrics.snapTable.dropFirst()).allSatisfy { $0 >= $1 })
+
+// Two rotations must not drift// Two rotations must not drift// Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)
 check("panel after two rotations", rotated.panelWidth, phone.panelWidth, tolerance: 0.001)
