@@ -85,7 +85,6 @@ struct ZControlMetrics {
     var menuRadius: CGFloat { measured(16.0) }
     var menuPadding: CGFloat { measured(10.0) }
     var menuTitleSize: CGFloat { measured(20.0) }
-    var menuTitleSize: CGFloat { pt(18) }           // 10.1
 
     // Control panel
     var panelWidth: CGFloat { pt(704) }             // 393.1
