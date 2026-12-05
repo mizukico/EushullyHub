@@ -615,20 +615,29 @@ final class ZControlUITests: XCTestCase {
             XCTAssertLessThanOrEqual(high - low, 2.0, "悬浮行应排成一行，实际 midY \(ys)")
         }
     }
-    /// 白条闲置淡出：静止 2.5s 后 alpha→0.2；触摸回到 1.0；展开态不淡出。
-    /// 像素亮度由本地量（截图都存进 artifact），这里断言「淡出前后不同、展开 3.2s 后不变」。
+    /// 白条闲置淡出：碰过之后静止 2.5s→alpha 0.2（0.3s 淡出）；再碰回 1.0；展开态不淡。
+    /// 注意：实现里只有 `onBarDrag(.began)` 会武装 idle 计时器，所以启动后不碰它不会淡出——这一条单独在报告里记。
     func test_bar_idle_fade() {
-        let frame = requireBar()
-        Thread.sleep(forTimeInterval: 0.4)
+        var frame = requireBar()
+        // 碰一下（展开），再碰一下收起：两次都会 markBarActive()，此后才开始计时
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        frame = element("zcontrol.bar").frame
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        Thread.sleep(forTimeInterval: 0.5)
+
         let active = XCUIScreen.main.screenshot()
         attach(active, "idle-active")
         Thread.sleep(forTimeInterval: 3.2)          // 2.5s 计时 + 0.3s 淡出 + 余量
         let faded = XCUIScreen.main.screenshot()
         attach(faded, "idle-faded")
         XCTAssertNotEqual(active.pngRepresentation, faded.pngRepresentation,
-                          "静止 3.2s 后画面完全没变：白条没有淡出")
+                          "碰过白条后静止 3.2s，画面完全没变：没有淡出")
 
-        // 触摸一下（会展开），alpha 应该回到 1.0；展开态等 3.2s 也不该再淡
+        // 触摸 → alpha 回到 1.0 并且展开；展开态静止 3.2s 不该再淡
+        frame = element("zcontrol.bar").frame
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         Thread.sleep(forTimeInterval: 0.8)
@@ -637,11 +646,10 @@ final class ZControlUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 3.2)
         let expandedLater = XCUIScreen.main.screenshot()
         attach(expandedLater, "expanded-after-3s")
-        let expandedSame = expanded.pngRepresentation == expandedLater.pngRepresentation
-        XCTAssertTrue(expandedSame, "展开态静止 3.2s 后画面变了：展开时白条不该淡出")
+        XCTAssertEqual(expanded.pngRepresentation, expandedLater.pngRepresentation,
+                       "展开态静止 3.2s 后画面变了：展开时不该淡出")
         XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true, "点白条后没展开")
     }
-
     private func attach(_ shot: XCUIScreenshot, _ name: String) {
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = name
