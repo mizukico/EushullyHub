@@ -625,6 +625,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     private var dragArmed = false
     private var dragMoved = false
     private var dragStartPoint: CGPoint = .zero
+    /// The bar's blur, stashed while dragging so the capsule can move as a flat tint.
+    private var dragEffect: UIVisualEffect?
     private var holdTimer: Timer?
     private var menuOpenedByLongPress = false
     private var twoFingerMoved = false
@@ -1033,7 +1035,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
                      width: last.maxX - first.minX, height: first.height)
             : CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
                      width: first.width, height: last.maxY - first.minY)
-        updateProbe()
     }
 
     /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.
@@ -1199,6 +1200,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
 
     /// The capsule grows to 1.16x while it is held, reaching full size exactly at the long-press threshold.
+    /// Puts the blur back after a drag (it was swapped for a flat tint to keep the drag at 60 fps).
+    private func restoreBarBlur() {
+        bar.effect = dragEffect ?? ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
+        bar.backgroundColor = .clear
+        dragEffect = nil
+        updateProbe()
+    }
+
     private func beginCapsuleGrowth() {
         UIView.animate(withDuration: ZControlMetrics.longPressDuration - 0.02, delay: 0,
                        options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
@@ -1223,6 +1232,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             dragStartPoint = recognizer.location(in: self)
             dragMoved = false
             menuOpenedByLongPress = false
+            // A UIVisualEffectView re-renders its blur whenever it moves; on a per-frame drag that is the frame drop.
+            // A flat tint of the same colour is visually equivalent while the finger is down.
+            dragEffect = bar.effect
+            bar.effect = nil
+            bar.backgroundColor = ZGlass.capsuleTint
             beginCapsuleGrowth()
             holdTimer?.invalidate()
             holdTimer = Timer.scheduledTimer(timeInterval: ZControlMetrics.longPressDuration,
@@ -1232,17 +1246,23 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             let point = recognizer.location(in: self)
             let dx = point.x - dragStartPoint.x
             let dy = point.y - dragStartPoint.y
-            NSLog("[ZControl] drag changed p=(%.1f,%.1f) d=(%.1f,%.1f)", point.x, point.y, dx, dy)
+            // Per-frame logging and the probe JSON are only emitted on request: an NSLog to stderr plus a JSON
+            // serialisation every frame is enough to miss the 16.7 ms budget and makes the bar trail the finger.
+            if ZControlOverlay.touchTrace {
+                NSLog("[ZControl] drag frame d=(%.1f,%.1f) view=%@", dx, dy, NSCoder.string(for: bar.frame))
+            }
             if abs(dx) > 1 || abs(dy) > 1 {
                 dragMoved = true
                 holdTimer?.invalidate()
                 holdTimer = nil
             }
             guard dragMoved else { break }
-            let moved = CGPoint(x: dragOrigin.x + dx, y: dragOrigin.y + dy)
-            let target = CGRect(x: min(max(physical.minX, moved.x), max(physical.minX, physical.maxX - bar.frame.width)),
-                                y: min(max(physical.minY, moved.y), max(physical.minY, physical.maxY - bar.frame.height)),
-                                width: bar.frame.width, height: bar.frame.height)
+            // Start snapshot + incremental translation, clamped to the screen: 1:1 with the finger.
+            let moved = ZControlSpec.metrics.draggedOrigin(start: dragOrigin,
+                                                           translation: CGPoint(x: dx, y: dy),
+                                                           size: bar.frame.size,
+                                                           screen: physical)
+            let target = CGRect(origin: moved, size: bar.frame.size)
             // Following the finger must be frame-exact: no implicit animation on every frame (the cause of the "hard to
             // drag" feel).
             CATransaction.begin()
@@ -1256,11 +1276,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             // open column follows the drag, and that path never touches bar.frame.
             layoutClusterOnly()
         case .ended:
-            NSLog("[ZControl] drag ended p=(%.1f,%.1f)", recognizer.location(in: self).x,
-                  recognizer.location(in: self).y)
+            NSLog("[ZControl] drag ended p=(%.1f,%.1f) view=%@", recognizer.location(in: self).x,
+                  recognizer.location(in: self).y, NSCoder.string(for: bar.frame))
             holdTimer?.invalidate()
             holdTimer = nil
             endCapsuleGrowth()
+            restoreBarBlur()
             guard dragMoved else {
                 // A press that never travelled is the tap — unless the 1.06 s long press already took it.
                 if !menuOpenedByLongPress { onBarTap() }
@@ -1291,6 +1312,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             holdTimer?.invalidate()
             holdTimer = nil
             endCapsuleGrowth()
+            restoreBarBlur()
         default:
             break
         }

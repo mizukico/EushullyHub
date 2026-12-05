@@ -168,6 +168,18 @@ if let left = dock.left.first, let right = dock.right.first {
     check("right column is nearer the edge", right.minX > left.minX)
 }
 
+// Dragging is 1:1 with the finger (#W484): a 100 pt translation moves the view 100 pt, no scale and no offset.
+let screen = CGRect(x: 0, y: 0, width: 874, height: 402)
+let start = CGPoint(x: 500, y: 150)
+let moved = phone.draggedOrigin(start: start, translation: CGPoint(x: 100, y: -40),
+                                size: CGSize(width: 6, height: 64), screen: screen)
+check("drag x follows the finger", moved.x - start.x, 100, tolerance: 0.5)
+check("drag y follows the finger", moved.y - start.y, -40, tolerance: 0.5)
+let clamped = phone.draggedOrigin(start: start, translation: CGPoint(x: 1000, y: 0),
+                                  size: CGSize(width: 6, height: 64), screen: screen)
+check("drag clamps at the edge", clamped.x, 874 - 6, tolerance: 0.5)
+check("drag never leaves the screen", clamped.x <= 874 - 6 + 0.5)
+
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)

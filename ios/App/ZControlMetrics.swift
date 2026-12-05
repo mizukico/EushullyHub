@@ -125,6 +125,14 @@ struct ZControlMetrics {
         return barMargin + along * min(1, max(0, offset))
     }
 
+    /// Start-snapshot accounting for a drag: the view origin for a finger translation, clamped to the screen. The delta
+    /// is 1:1 with the finger — no scale, no offset — so a 100 pt drag moves the view 100 pt (#W484).
+    func draggedOrigin(start: CGPoint, translation: CGPoint, size: CGSize, screen: CGRect) -> CGPoint {
+        let raw = CGPoint(x: start.x + translation.x, y: start.y + translation.y)
+        return CGPoint(x: min(max(screen.minX, raw.x), max(screen.minX, screen.maxX - size.width)),
+                       y: min(max(screen.minY, raw.y), max(screen.minY, screen.maxY - size.height)))
+    }
+
     /// The 44 pt touch band around a hairline bar, whichever way it lies.
     func hitBand(barFrame: CGRect, horizontal: Bool) -> CGRect {
         let band = ZControlMetrics.minimumHit
