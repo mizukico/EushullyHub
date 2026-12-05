@@ -200,6 +200,10 @@ final class ZControlUITests: XCTestCase {
         }
         if !opened { saveHierarchy("panel-not-opened") }
         XCTAssertTrue(opened, "点齿轮之后 probe.panel 还是 null：面板没打开")
+        if let probe = probeJSON() {
+            XCTAssertEqual(probe["expanded"] as? Bool, true,
+                           "打开面板之后 expanded 变成了 false：面板把按钮列收起了（应该并存）")
+        }
         captureState("panel")
     }
 

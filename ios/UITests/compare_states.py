@@ -37,11 +37,13 @@ EXPECTED = {
     "collapsed": [
         ("bar.width", 9 * SCALE, "设计 9 × 0.5585（视觉条）"),
         ("bar.height", 113 * SCALE, "设计 113 × 0.5585（视觉条）"),
+        ("bar.rightMargin", 2.0, "ZS 实测：白条距右边缘 2pt"),
     ],
     "expanded": [
-        ("button.width", 52.0, "用户定稿 52×52"),
-        ("button.height", 52.0, "用户定稿 52×52（取中位数）"),
-        ("button.pitch", 60.33, "用户定稿 纵向间距 60.3（取中位数）"),
+        ("button.width", 52.0, "用户定稿 52×52（取 7 个里的最小值）"),
+        ("button.height", 52.0, "用户定稿 52×52（取 7 个里的最小值）"),
+        ("button.sizeSpread", 0.5, "7 个按钮必须一样大（最大-最小 ≤0.5）"),
+        ("button.pitch", 55.67, "aa340ed effectivePitch(874×402)：gap 3.67 / pitch 55.67"),
         ("column.rightMargin", 78.0, "用户：整簇距屏幕右边约 78pt"),
         ("handle.width", 22.0, "用户定稿手柄 22.0"),
         ("handle.height", 111.3, "用户定稿手柄 111.3"),
@@ -49,6 +51,7 @@ EXPECTED = {
     "panel": [
         ("panel.width", 330.3, "IOS移植给定 330.3"),
         ("panel.height", 357.7, "IOS移植给定 357.7"),
+        ("panel.coexist", 1.0, "面板打开时钮列仍在场（expanded=true 且 panel!=null）"),
     ],
 }
 
@@ -167,10 +170,14 @@ def main():
             first = buttonFrames[0]
             measured["button"] = first
             heights = sorted(f[3] for f in buttonFrames)
+            widths = sorted(f[2] for f in buttonFrames)
             pitches = sorted(buttonFrames[index][1] - buttonFrames[index - 1][1]
                              for index in range(1, len(buttonFrames)))
-            measured["buttonHeightMedian"] = heights[len(heights) // 2]
+            measured["buttonWidthMin"] = widths[0]
+            measured["buttonWidthMax"] = widths[-1]
             measured["buttonHeightMin"] = heights[0]
+            measured["buttonHeightMax"] = heights[-1]
+            measured["buttonSizeSpread"] = max(widths[-1] - widths[0], heights[-1] - heights[0])
             measured["buttonPitchMedian"] = pitches[len(pitches) // 2] if pitches else None
         # 「整簇距屏幕右边」按簇的最右边缘算（钮列 + 手柄），不是按钮列自己的 x
         rights = [f[0] + f[2] for f in buttonFrames] + ([visual[0] + visual[2]] if visual else [])
@@ -187,12 +194,19 @@ def main():
                 actual = (visual or bar or [0, 0, None])[2]
             elif item == "bar.height":
                 actual = (visual or bar or [0, 0, 0, None])[3]
-            elif item == "button.width" and measured.get("button"):
-                actual = measured["button"][2]
+            elif item == "button.width":
+                actual = measured.get("buttonWidthMin")
             elif item == "button.height":
-                actual = measured.get("buttonHeightMedian")
+                actual = measured.get("buttonHeightMin")
+            elif item == "button.sizeSpread":
+                actual = measured.get("buttonSizeSpread")
             elif item == "button.pitch":
                 actual = measured.get("buttonPitchMedian")
+            elif item == "bar.rightMargin":
+                actual = CANVAS[0] - (visual[0] + visual[2]) if visual else None
+            elif item == "panel.coexist":
+                panel_open = not isinstance(probe.get("panel"), type(None))
+                actual = 1.0 if (panel_open and probe.get("expanded") is True) else 0.0
             elif item == "column.rightMargin":
                 actual = measured.get("columnRight")
             elif item == "handle.width" and measured.get("handle"):
