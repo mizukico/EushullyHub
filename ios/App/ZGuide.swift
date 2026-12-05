@@ -358,7 +358,7 @@ final class ZGuideView: UIView {
         }
         let button = ZGlassButton(symbol: "book.closed.fill", label: HubLanguage.text("Guide"))
         button.hitBand = 44
-        button.accessibilityIdentifier = "guide-capsule"
+        button.accessibilityIdentifier = "zguide.capsule"
         // Default on the side the control bar is not on (the overlay hands its docked edge in through `barEdge`), at the
         // prototype's place: (11.2, 215) pt on a 874 x 402 screen.
         let physical = physicalBounds

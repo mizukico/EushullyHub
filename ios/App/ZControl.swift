@@ -528,6 +528,10 @@ private struct GlassBackground: UIViewRepresentable {
 /// a key block and the tools (screenshot, modifier, return to title, mouse mode). Everything is drawn from
 /// `ZControlSpec`, and every press goes through the existing `ome_input_*` calls.
 final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
+    /// `-ZControlTouchTrace 1` on the command line turns touch logging on, so a device log can prove where a tap went.
+    private static let touchTrace = ProcessInfo.processInfo.arguments.contains("-ZControlTouchTrace")
+    /// Taps that fell outside every overlay and were handed to the game (used by the self-test).
+    private(set) var passthroughTaps = 0
     private weak var host: UIViewController?
     private weak var runtime: RuntimeGamepad?
     private let game: InstalledGame
@@ -715,6 +719,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             let button = roundButton(spec.symbol, label: HubLanguage.text(spec.title))
             button.accessibilityIdentifier = spec.id
             button.addTarget(self, action: #selector(sideButtonTapped(_:)), for: .touchUpInside)
+            button.accessibilityIdentifier = "zcontrol.button.\(sideButtons.count)"
             stack.addArrangedSubview(button)
             sideButtons.append(button)
         }
@@ -809,6 +814,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         // The band is 44 pt across and runs the whole length of the bar, whichever way it lies.
         barHit.frame = ZControlSpec.metrics.hitBand(barFrame: geometry.frame, horizontal: geometry.horizontal)
         barHit.backgroundColor = .clear
+        bar.accessibilityIdentifier = "zcontrol.bar"
+        barHit.accessibilityIdentifier = "zcontrol.bar.hit"
         chevron.text = ""
     }
 
@@ -951,8 +958,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         sideRow.spacing = ZControlSpec.metrics.expandGap
         sideRow.layoutIfNeeded()
         let cluster = clusterForExpandedBar()
-        let horizontalRow = form == .sideBar
-            && (placement.edge == .top || placement.edge == .bottom)
+        let horizontalRow = ZControlSpec.metrics.columnIsHorizontal(
+            form: form == .sideBar ? "sidebar" : "floating",
+            edge: String(describing: placement.edge))
         sideRow.axis = horizontalRow ? .horizontal : .vertical
         if horizontalRow {
             sideRow.spacing = ZControlSpec.metrics.expandGap
@@ -966,6 +974,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
                 sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
                                        width: first.width, height: last.maxY - first.minY)
             }
+        }
+        // Say what was decided: form, edge, axis, and the first two button positions, so a device log settles any
+        // "it came out horizontal" report without guessing.
+        if sideRow.arrangedSubviews.count > 1 {
+            NSLog("[ZControl] expand form=%@ edge=%@ horizontal=%@ first=%@ second=%@",
+                  form == .sideBar ? "sidebar" : "floating",
+                  String(describing: placement.edge),
+                  horizontalRow ? "yes" : "no",
+                  NSCoder.string(for: sideRow.arrangedSubviews[0].frame),
+                  NSCoder.string(for: sideRow.arrangedSubviews[1].frame))
         }
         animateColumnIn()
     }
@@ -1210,6 +1228,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
     private func buildPanel() {
         panel.isHidden = true
+        panel.accessibilityIdentifier = "zcontrol.panel"
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         ZGlass.frame(panel, radius: ZControlSpec.panelRadius)
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
@@ -2000,6 +2019,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             DispatchQueue.main.async { [weak self] in self?.closePanel() }
             return nil
         }
+        if ZControlOverlay.touchTrace {
+            NSLog("[ZControl] hitTest point=(%.0f,%.0f) frame=%@ bar=%@ band=%@",
+                  point.x, point.y, NSCoder.string(for: frame),
+                  NSCoder.string(for: bar.frame), NSCoder.string(for: barBand()))
+        }
         if barBand().contains(point) { return self }
         let chrome: [UIView] = [panel, menu, keyboard, barHit, bar, sideRow, leftColumn, rightColumn]
         if mouseMode, mouseLayer.frame.contains(point) { return super.hitTest(point, with: event) }
@@ -2009,6 +2033,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         // The guide answers for itself: it returns nil outside its own window (or capsule), and that is what lets the
         // touch fall through to the game instead of stopping on this transparent layer.
         if let guide, let hit = guide.hitTest(point, with: event) { return hit }
+        passthroughTaps += 1
+        if ZControlOverlay.touchTrace { NSLog("[ZControl] passthrough #%d", passthroughTaps) }
         return nil
     }
 
@@ -2054,6 +2080,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         }
         if let window, superview === window, window.subviews.last !== self {
             window.bringSubviewToFront(self)
+        }
+        // A view only receives touches inside its own bounds. When this overlay was added to the window while sized to the
+        // (letterboxed) game view, the bar sat outside its own frame: visible, but untouchable. Fill the container.
+        if let superview, frame != superview.bounds {
+            frame = superview.bounds
         }
         mouseLayer.frame = bounds
         layoutBar()

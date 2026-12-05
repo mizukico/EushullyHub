@@ -185,6 +185,12 @@ struct ZControlMetrics {
         return min(expandPitch, fit)
     }
 
+    /// The expanded column is horizontal only when a docked bar sits on the top or bottom edge. Everything else — a
+    /// right/left dock and every floating form — is a vertical column. Pure so the unit test can assert it.
+    func columnIsHorizontal(form: String, edge: String) -> Bool {
+        form == "sidebar" && (edge == "top" || edge == "bottom")
+    }
+
     /// The seven frames, top to bottom, in one vertical column inset from the right edge: the function the layout uses.
     /// The expanded cluster as measured: the button column, and the 22 x 111.3 handle 11.7 pt to its right with its own
     /// right edge 76.7 pt in from the screen edge. Both are vertically centred on each other.

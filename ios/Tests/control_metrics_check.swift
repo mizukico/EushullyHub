@@ -125,6 +125,21 @@ check("long press threshold", ZControlMetrics.longPressDuration, 1.06, tolerance
 check("long press growth", ZControlMetrics.longPressScale, 1.16, tolerance: 0.001)
 check("long press slide", phone.longPressSlide, 56.0, tolerance: 0.3)
 
+// The expanded column is vertical unless a docked bar sits on the top or bottom edge (#W376 1).
+check("docked right is vertical", phone.columnIsHorizontal(form: "sidebar", edge: "right") == false)
+check("docked left is vertical", phone.columnIsHorizontal(form: "sidebar", edge: "left") == false)
+check("docked top is horizontal", phone.columnIsHorizontal(form: "sidebar", edge: "top") == true)
+check("docked bottom is horizontal", phone.columnIsHorizontal(form: "sidebar", edge: "bottom") == true)
+check("floating is vertical", phone.columnIsHorizontal(form: "floating", edge: "right") == false)
+check("floating top stays vertical", phone.columnIsHorizontal(form: "floating", edge: "top") == false)
+
+// And the docked-right frames really do stack vertically: same x, increasing y.
+let dockedRight = phone.expandedCluster(screenWidth: 874, screenHeight: 402)
+if let a = dockedRight.buttons.first, let b = dockedRight.buttons.dropFirst().first {
+    check("docked right buttons share x", abs(a.minX - b.minX) < 0.01)
+    check("docked right buttons step down", b.minY > a.minY)
+}
+
 // Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)
