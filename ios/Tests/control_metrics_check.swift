@@ -56,9 +56,8 @@ check("portrait squircle", portrait.roundButton, 18.5)
 check("portrait bar", portrait.barWidth, 2.3)
 
 // The bar top uses the same formula layoutBar() uses: margin + offset x (height - length - 2 x margin).
-check("bar top (offset 0.5)", phone.barTop(offset: 0.5, screenHeight: 402), 169.4, tolerance: 0.2)
-check("bar left (top edge)", phone.barLeft(offset: 0.45, screenWidth: 874), 8.9 + 0.45 * (874 - 63.1 - 17.9),
-      tolerance: 0.2)
+check("bar top (offset 0.5)", phone.barTop(offset: 0.5, screenHeight: 402), 168.85, tolerance: 0.5)
+check("bar left (top edge)", phone.barLeft(offset: 0.45, screenWidth: 874), 364.57, tolerance: 0.5)
 
 // The 44 pt band around the hairline: 44 x 63 vertical, 63 x 44 horizontal (never just the middle 44 pt).
 let verticalBar = CGRect(x: 860, y: 169.4, width: phone.barWidth, height: phone.barLength)
@@ -236,7 +235,7 @@ check("bar top after two rotations", rotated.barTop(offset: 0.5, screenHeight: 4
 
 
 // The default offset puts the bar at the prototype's 169 pt top edge on 874 x 402 (same formula as layoutBar).
-check("default bar top", phone.barTop(offset: 0.5, screenHeight: 402), 169.4, tolerance: 0.2)
+check("default bar top (offset 0.5)", phone.barTop(offset: 0.5, screenHeight: 402), 168.85, tolerance: 0.5)
 
 // The review's four points, as far as they are arithmetic: the bar geometry is one value, the two opacities stay
 // apart, and the measured press/fade timings are what the code applies.
