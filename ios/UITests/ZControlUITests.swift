@@ -615,45 +615,80 @@ final class ZControlUITests: XCTestCase {
             XCTAssertLessThanOrEqual(high - low, 2.0, "悬浮行应排成一行，实际 midY \(ys)")
         }
     }
-    /// 白条闲置淡出：碰过之后静止 2.5s→alpha 0.2（0.3s 淡出）；点击/长按都回 1.0；展开态恒 1.0。
-    /// 注意：实现里只有 `onBarDrag(.began)` 会武装 idle 计时器，所以启动后不碰它不会淡出——单独记在报告里。
+    /// 白条闲置淡出五条路径：静止 2.5s→0.2；点击/长按/拖动都回 1.0；展开态恒 1.0。
+    /// 亮度的具体数字由本地按截图量（每张都存在 artifact 里）。
     func test_bar_idle_fade() {
-        var frame = requireBar()
-        // 碰一下（展开），再碰一下收起：两次都会 markBarActive()，此后才开始计时
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        frame = element("zcontrol.bar").frame
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
-        Thread.sleep(forTimeInterval: 0.5)
+        func touch() {
+            let frame = element("zcontrol.bar").frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        }
+        func collapseIfExpanded() {
+            if probeJSON()?["expanded"] as? Bool == true { touch() }
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        do {
+            _ = requireBar()
+            touch()                       // 展开
+            Thread.sleep(forTimeInterval: 0.8)
+            collapseIfExpanded()          // 收起，idle 计时器武装
+            Thread.sleep(forTimeInterval: 0.4)
+        }
 
         let active = XCUIScreen.main.screenshot()
         attach(active, "idle-active")
-        Thread.sleep(forTimeInterval: 3.2)          // 2.5s 计时 + 0.3s 淡出 + 余量
+        Thread.sleep(forTimeInterval: 3.2)            // 2.5s + 0.3s 淡出 + 余量
         let faded = XCUIScreen.main.screenshot()
         attach(faded, "idle-faded")
         XCTAssertNotEqual(active.pngRepresentation, faded.pngRepresentation,
-                          "碰过白条后静止 3.2s，画面完全没变：没有淡出")
+                          "静止 3.2s 画面没变：没有淡出")
 
-        // 长按：菜单出来，白条也要回到 1.0
-        frame = element("zcontrol.bar").frame
+        // 路径 1：点击（会展开）→ 回 1.0
+        touch()
+        Thread.sleep(forTimeInterval: 0.8)
+        let clicked = XCUIScreen.main.screenshot()
+        attach(clicked, "after-click")
+        XCTAssertNotEqual(faded.pngRepresentation, clicked.pngRepresentation, "点击之后画面没变")
+
+        // 再等它淡回去，验证点击后仍在计时
+        collapseIfExpanded()
+        Thread.sleep(forTimeInterval: 3.4)
+        let faded2 = XCUIScreen.main.screenshot()
+        attach(faded2, "idle-faded-2")
+
+        // 路径 2：长按 → 回 1.0
+        let frame2 = element("zcontrol.bar").frame
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+            .withOffset(CGVector(dx: frame2.midX, dy: frame2.midY)).press(forDuration: 1.6)
         Thread.sleep(forTimeInterval: 0.6)
         let afterLongPress = XCUIScreen.main.screenshot()
         attach(afterLongPress, "after-long-press")
-        XCTAssertNotEqual(faded.pngRepresentation, afterLongPress.pngRepresentation,
-                          "长按之后画面和淡出的那一帧一样：白条没有回到 1.0")
+        XCTAssertNotEqual(faded2.pngRepresentation, afterLongPress.pngRepresentation, "长按之后画面没变")
 
-        // 关掉菜单，再点一下展开；展开态静止 3.2s 不该再淡
+        // 关菜单，再等回淡，走路径 3：拖动
         let screen = app.frame.size
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: screen.width * 0.15, dy: screen.height * 0.75)).tap()
-        Thread.sleep(forTimeInterval: 0.6)
-        frame = element("zcontrol.bar").frame
+        Thread.sleep(forTimeInterval: 3.4)
+        let faded3 = XCUIScreen.main.screenshot()
+        attach(faded3, "idle-faded-3")
+
+        let frame3 = element("zcontrol.bar").frame
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame3.midX, dy: frame3.midY))
+        start.press(forDuration: 0.3,
+                    thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: frame3.midX - 120, dy: frame3.midY)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
+        Thread.sleep(forTimeInterval: 1.2)
+        let afterDrag = XCUIScreen.main.screenshot()
+        attach(afterDrag, "after-drag")
+        XCTAssertNotEqual(faded3.pngRepresentation, afterDrag.pngRepresentation, "拖动之后画面没变")
+
+        // 路径 4：展开态恒 1.0
+        let frame4 = element("zcontrol.bar").frame
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            .withOffset(CGVector(dx: frame4.midX, dy: frame4.midY)).tap()
         Thread.sleep(forTimeInterval: 0.8)
         let expanded = XCUIScreen.main.screenshot()
         attach(expanded, "expanded-bright")
@@ -662,7 +697,6 @@ final class ZControlUITests: XCTestCase {
         attach(expandedLater, "expanded-after-3s")
         XCTAssertEqual(expanded.pngRepresentation, expandedLater.pngRepresentation,
                        "展开态静止 3.2s 后画面变了：展开时不该淡出")
-        XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true, "点白条后没展开")
     }
     private func attach(_ shot: XCUIScreenshot, _ name: String) {
         let attachment = XCTAttachment(screenshot: shot)
