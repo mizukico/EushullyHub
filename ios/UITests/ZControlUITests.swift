@@ -266,7 +266,11 @@ final class ZControlUITests: XCTestCase {
         print("ZC-PROBE-FOUND: \(found)")
         saveHierarchy("probe-check")
         XCTAssertTrue(found, "找不到 zcontrol.probe；当前无障碍树里的 zcontrol.* id：\(ids)")
-        let value = (probeElement.value as? String) ?? ""
+        var value = (probeElement.value as? String) ?? ""
+        for _ in 0..<20 where value.isEmpty {
+            Thread.sleep(forTimeInterval: 0.25)
+            value = (probeElement.value as? String) ?? ""
+        }
         print("ZC-PROBE-VALUE: \(value)")
         let data = value.data(using: .utf8) ?? Data()
         let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
