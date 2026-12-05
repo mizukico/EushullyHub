@@ -98,6 +98,17 @@ final class ZControlUITests: XCTestCase {
         return frame
     }
 
+    /// 表单内容在折叠线以下时，往下滚直到目标元素可点（事件驱动，最多 8 次）。
+    private func scrollToButton(_ name: String) -> XCUIElement? {
+        let target = app.buttons[name]
+        for _ in 0..<8 {
+            if target.exists && target.isHittable { return target }
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        return target.exists ? target : nil
+    }
+
     /// 按 accessibilityLabel 找按钮（双列后序号会变，label 稳定）。
     private func button(named label: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
@@ -647,9 +658,12 @@ final class ZControlUITests: XCTestCase {
         // 2) 手柄设置 + 3) 槽位 → ActionEditor
         relaunch(sheet: "gamepad")
         save("sheet-gamepad")
-        let slot = app.buttons["A"]
-        XCTAssertTrue(slot.waitForExistence(timeout: 5),
-                      "手柄卡片里找不到槽位 A（AX = \(app.buttons.allElementsBoundByIndex.map { $0.identifier }.prefix(10))）")
+        guard let slot = scrollToButton("A") else {
+            saveHierarchy("selftest-no-slot-a")
+            XCTFail("滚到底也找不到槽位 A（AX = \(app.buttons.allElementsBoundByIndex.map { $0.identifier }.prefix(10))）")
+            return
+        }
+        save("sheet-gamepad-slots")
         slot.tap()
         Thread.sleep(forTimeInterval: 1.2)
         save("action-editor")
