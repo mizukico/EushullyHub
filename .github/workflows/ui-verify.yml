@@ -1,14 +1,9 @@
 name: UI verify (ZControl, iOS Simulator)
 
 # 在 macOS runner 的 iOS 模拟器里真跑一遍控制层：XCUITest 断言基础交互，产出报告与截图。
-# 触发：`gh workflow run ui-verify.yml --ref <分支>`，或推送 simverify/** 分支（只在 ios/ 变时跑）。
+# 触发：`gh workflow run ui-verify.yml --ref <分支>`（本地脚本 run-verify.ps1 负责重试）。
 on:
   workflow_dispatch:
-  push:
-    branches: ['simverify/**']
-    paths:
-      - 'ios/**'
-      - '.github/workflows/ui-verify.yml'
 
 concurrency:
   group: ui-verify-${{ github.ref }}
@@ -45,6 +40,15 @@ jobs:
       - name: Short SHA
         id: sha
         run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      # 先单独类型检查测试代码：语法/类型错误 3 分钟内就红，不用等 12 分钟的模拟器构建。
+      - name: Type-check the UI tests
+        run: |
+          xcrun swiftc -typecheck \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            -target arm64-apple-ios15.0-simulator \
+            -F "$(xcode-select -p)/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks" \
+            ios/UITests/ZControlUITests.swift
 
       - name: List the available simulators
         run: |
