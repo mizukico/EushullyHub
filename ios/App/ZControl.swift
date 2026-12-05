@@ -814,8 +814,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         // The band is 44 pt across and runs the whole length of the bar, whichever way it lies.
         barHit.frame = ZControlSpec.metrics.hitBand(barFrame: geometry.frame, horizontal: geometry.horizontal)
         barHit.backgroundColor = .clear
-        bar.accessibilityIdentifier = "zcontrol.bar"
-        barHit.accessibilityIdentifier = "zcontrol.bar.hit"
+        // The visual bar does not take touches, so the 44 pt band is the element XCUITest has to drive.
+        bar.accessibilityIdentifier = "zcontrol.bar.visual"
+        barHit.accessibilityIdentifier = "zcontrol.bar"
+        barHit.isAccessibilityElement = true
+        barHit.accessibilityLabel = "bar"
         chevron.text = ""
     }
 

@@ -1,0 +1,68 @@
+import SwiftUI
+import UIKit
+
+/// The `-ZControlSelfTest 1` screen (#W382): a solid mock game with the normal `ZControlOverlay` on top, so the
+/// simulator acceptance can drive the real control layer without a game. Nothing here is a special case inside the
+/// overlay — it is initialised, laid out and hit-tested exactly like in a real session.
+final class ZSelfTestViewController: UIViewController {
+    private let mockGame = UIView()
+    private var overlay: ZControlOverlay?
+    private var ready = false
+
+    /// A minimal game: the overlay only reads `id` (for user defaults keys) and passes `profile` around.
+    static var fakeGame: InstalledGame {
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zcontrol-selftest")
+        let profile = GameProfile(ProfileId: "selftest", DisplayTitle: "Self test", EngineBuild: "SYS4438",
+                                 CatalogTitle: "Self test", IdentityMatched: false, SaveSubdirectory: nil)
+        return InstalledGame(folder: folder, root: folder, profile: profile)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor(white: 0.18, alpha: 1)
+
+        mockGame.backgroundColor = UIColor(white: 0.32, alpha: 1)
+        mockGame.accessibilityIdentifier = "zcontrol.mockgame"
+        mockGame.accessibilityLabel = "passthrough=0"
+        mockGame.isUserInteractionEnabled = true
+        mockGame.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(mockGame)
+        NSLayoutConstraint.activate([
+            mockGame.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            mockGame.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            mockGame.topAnchor.constraint(equalTo: view.topAnchor),
+            mockGame.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        // Every tap that reaches the mock game means the overlay let it through.
+        mockGame.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(mockTapped)))
+
+        let control = ZControlOverlay(host: self, game: Self.fakeGame, runtime: nil)
+        control.accessibilityIdentifier = "zcontrol.overlay"
+        view.addSubview(control)
+        control.frame = view.bounds
+        overlay = control
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        overlay?.frame = view.bounds
+        if !ready, view.bounds.width > view.bounds.height {
+            ready = true
+            NSLog("[ZControl] selftest ready bounds=%@", NSCoder.string(for: view.bounds))
+        }
+    }
+
+    @objc private func mockTapped() {
+        // The overlay counts what it handed through; mirror it into something XCUITest can read.
+        let count = overlay?.passthroughTaps ?? 0
+        mockGame.accessibilityValue = "passthrough=\(count)"
+        mockGame.accessibilityLabel = "passthrough=\(count)"
+        NSLog("[ZControl] selftest mock tapped passthrough=%d", count)
+    }
+}
+
+/// Hosts `ZSelfTestViewController` inside the SwiftUI app.
+struct ZSelfTestView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> ZSelfTestViewController { ZSelfTestViewController() }
+    func updateUIViewController(_ controller: ZSelfTestViewController, context: Context) {}
+}

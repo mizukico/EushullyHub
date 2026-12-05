@@ -9,7 +9,10 @@ struct EushullyHubApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("--openmaid-selftest") {
+            if ProcessInfo.processInfo.arguments.contains("-ZControlSelfTest") {
+                // The simulator acceptance starts here: a mock game with the real control layer on top (#W382).
+                ZSelfTestView().ignoresSafeArea()
+            } else if ProcessInfo.processInfo.arguments.contains("--openmaid-selftest") {
                 Text("OpenMaid self-test")
                     .task {
                         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
