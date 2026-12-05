@@ -141,6 +141,32 @@ struct GamepadSettingsView: View {
     @State private var editingSlot: SlotEdit?
 
     var body: some View {
+        if let editing = editingSlot {
+            // The editor replaces the list inside the same card: no second presentation layer, so it cannot be swallowed
+            // by the page sheet that hosts the card (#W1036 A).
+            Form {
+                Section {
+                    Button {
+                        editingSlot = nil
+                    } label: {
+                        Label(HubLanguage.text("Back"), systemImage: "chevron.left")
+                    }
+                    .accessibilityIdentifier("action-editor-back")
+                }
+                Section(editing.id) {
+                    ActionEditor(action: Binding(
+                        get: { profile.binding(for: editing.id) },
+                        set: { profile.bindings[editing.id] = $0 }
+                    ))
+                }
+            }
+            .accessibilityIdentifier("action-editor")
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         Form {
             if let gameID {
                 Toggle("Use per-game profile", isOn: $usesOverride)
@@ -156,23 +182,7 @@ struct GamepadSettingsView: View {
             }
             configuration.disabled(gameID != nil && !usesOverride)
         }
-        .sheet(item: $editingSlot) { item in
-            NavigationView {
-                Form {
-                    ActionEditor(action: Binding(
-                        get: { profile.binding(for: item.id) },
-                        set: { profile.bindings[item.id] = $0 }
-                    ))
-                }
-                .navigationTitle(item.id)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { editingSlot = nil }
-                    }
-                }
-            }
-            .navigationViewStyle(.stack)
-        }
+
         .onAppear {
             guard !loaded else { return }
             loaded = true

@@ -110,6 +110,17 @@ def main() -> int:
     if "sheet host card=%@" not in text:
         problems.append("sheet frames are logged: no [ZControl] sheet host log line")
 
+
+    # 7. the slot editor is a page inside the card, not a presented sheet
+    pad = (SOURCE.parent / "GamepadProfile.swift").read_text(encoding="utf-8")
+    for needle, label in (('accessibilityIdentifier("action-editor")', "slot editor is in the card"),
+                          ('accessibilityIdentifier("action-editor-back")', "slot editor can go back"),
+                          ("editingSlot = SlotEdit(id: slot)", "slot row opens the editor")):
+        if needle not in pad:
+            problems.append(f"{label}: missing {needle}")
+    if ".sheet(item: $editingSlot)" in pad:
+        problems.append("slot editor is in the card: it still presents a sheet")
+
     for problem in problems:
         print("VIOLATION", problem)
     print(f"{'FAIL' if problems else 'PASS'} ({len(problems)} problem(s))")
