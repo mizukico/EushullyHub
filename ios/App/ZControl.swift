@@ -1072,6 +1072,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         barHit.isAccessibilityElement = true
         barHit.accessibilityLabel = "bar"
         chevron.text = ""
+        markBarActive()
         updateProbe()
     }
 
@@ -1333,6 +1334,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     // MARK: - Tap, hold, drag
 
     @objc private func onBarTap() {
+        markBarActive()
         controlsHidden = false
         barHit.isHidden = false
         expanded.toggle()
@@ -1349,6 +1351,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Scheduled by the drag recogniser: a still finger for 1.06 s opens the menu after stepping the capsule aside.
     @objc private func holdTimerFired() {
+        markBarActive()
         holdTimer = nil
         guard !dragMoved, !controlsHidden, !menuOpenedByLongPress else { return }
         menuOpenedByLongPress = true
@@ -1426,7 +1429,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// ZS keeps the bar at 20% while idle and brightens it on interaction.
     private func markBarActive() {
         idleTimer?.invalidate()
+        idleTimer = nil
         bar.alpha = 1
+        // While the column is open the bar stays fully visible and no fade is scheduled (#W692 2).
+        guard !expanded else { return }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
             guard let self, !self.expanded else { return }
             UIView.animate(withDuration: 0.3) { self.bar.alpha = ZControlMetrics.barIdleOpacity }
@@ -1596,7 +1602,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(18), weight: .medium))
             config.title = HubLanguage.text(spec.title)
             config.imagePadding = ZControlSpec.pt(14)
-            config.baseForegroundColor = .white
+            config.baseForegroundColor = ZGlass.ink
             config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                 var outgoing = incoming
                 outgoing.font = .systemFont(ofSize: ZControlSpec.menuTitleSize, weight: .medium)
@@ -1872,6 +1878,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(17), weight: .medium))
         config.title = title
         config.imagePadding = ZControlSpec.pt(8)
+        // The long-press menu sits on light glass, so its rows use the dark ink (#W692 1).
         config.baseForegroundColor = .white
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
