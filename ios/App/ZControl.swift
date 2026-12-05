@@ -1748,6 +1748,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         }
         x = min(max(physical.minX + margin, x), max(physical.minX + margin, physical.maxX - margin - width))
         y = min(max(physical.minY + margin, y), max(physical.minY + margin, physical.maxY - margin - height))
+        // Never larger than the measured card, whatever the maths produced.
+        let safeWidth = min(width, ZControlSpec.metrics.panelWidthMeasured + 1)
+        let safeHeight = min(height, ZControlSpec.metrics.panelHeightMeasured + 1)
         panel.frame = CGRect(x: x, y: y, width: safeWidth, height: safeHeight)
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                      .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
