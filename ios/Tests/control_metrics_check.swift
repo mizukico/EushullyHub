@@ -269,6 +269,18 @@ check("floating row settings uses sliders", ZControlMetrics.floatingRow.first { 
 check("floating row modifier uses the bug", ZControlMetrics.floatingRow.first { $0.id == "modifier" }?.symbol == "ladybug.fill")
 check("floating row has eight cells with the handle", ZControlMetrics.floatingRow.count + 1 == 8)
 
+// The floating row: eight cells with the handle, no repeated glyph, ZS order (#W658 2).
+check("floating cells are eight", ZControlMetrics.floatingRow.count + 1 == 8)
+let floatingIds = ZControlMetrics.floatingRow.map { $0.id }
+check("floating order", floatingIds == ["exit", "session", "fast-forward", "right-click",
+                                        "settings", "gamepad", "modifier"])
+check("no collapse button in the row", !floatingIds.contains("collapse"))
+let floatingSymbols = ZControlMetrics.floatingRow.map { $0.symbol }
+check("no repeated glyph", Set(floatingSymbols).count == floatingSymbols.count)
+check("settings is sliders", floatingSymbols.contains("slider.horizontal.3"))
+check("modifier is the bug", floatingSymbols.contains("ladybug.fill"))
+check("fast-forward is the running figure", floatingSymbols.contains("figure.run"))
+
 // Two rotations must not drift// Two rotations must not drift// Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)
