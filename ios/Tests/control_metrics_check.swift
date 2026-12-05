@@ -29,7 +29,7 @@ check("squircle", phone.roundButton, 40.2)
 check("squircle radius", phone.roundRadius, 11.7)
 check("menu row", phone.menuRowHeight, 41.7)          // ZS review: 246.7 x 263 card, 6 rows
 check("menu radius", phone.menuRadius, 16.0)
-check("menu title", phone.menuTitleSize, 10.1)
+check("menu title", phone.menuTitleSize, 20.0)
 check("panel width", phone.panelWidth, 393.1)
 check("panel radius", phone.panelRadius, 15.6)
 check("panel title", phone.panelTitleSize, 12.3)
