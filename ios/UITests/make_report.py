@@ -16,7 +16,10 @@ EXPECTATIONS = {
     "test_bar_drag_follows_finger": "按住白条拖到屏幕另一侧，白条中心位移 ≥150pt（松手会吸附最近的边）",
     "test_bar_drag_from_inner_point": "从触摸带内侧（离屏幕边缘约 20pt）拖到另一侧 → 白条位移 ≥150pt",
     "test_bar_drag_from_left_edge": "移到左边缘后从屏幕内起拖回中央 → 白条吸附到右边，位移 ≥150pt",
-    "test_docked_right_column_is_vertical": "贴右边展开 → 7 个按钮 midX 相同、midY 递增（竖排一列，不是并排）",
+    "test_docked_two_columns": "贴边展开：7 钮、左 3 右 4、两簇中心距 99.7±1.5、右列更贴边（全同 x 即 FAIL）",
+    "test_docked_edges_layout": "贴右/左双列竖排，贴上/下单行横排",
+    "test_modifier_sheet_has_content": "点铅笔打开修改器：至少一行非空文本；无修改项时有空态文案",
+    "test_menu_tap_outside_closes": "长按菜单开着时点外面 → 菜单关闭；passthrough 不倒退",
 
     "test_bar_tap_expands_buttons": "点白条 → 展开出现 7 个 zcontrol.button.N",
     "test_buttons_have_icons": "7 个按钮都有 label、都可点；逐个存图",

@@ -1,4 +1,4 @@
-import XCTest
+﻿import XCTest
 
 /// 模拟器验收：控制层的基础交互。
 ///
@@ -93,6 +93,11 @@ final class ZControlUITests: XCTestCase {
             return .zero
         }
         return frame
+    }
+
+    /// 按 accessibilityLabel 找按钮（双列后序号会变，label 稳定）。
+    private func button(named label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
     /// 点白条展开，等按钮列长出来。第一次点击可能落在控制层还没就绪的那一帧上，最多重试三下。
@@ -221,7 +226,7 @@ final class ZControlUITests: XCTestCase {
 
         list = expand()
         guard list.count == 7 else { return }
-        list[4].tap()
+        button(named: "Open session log").tap()
         Thread.sleep(forTimeInterval: 0.6)
         XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true,
                        "点 zcontrol.button.4（会话记录）之后按钮列没了：按钮回调出问题")
@@ -229,7 +234,7 @@ final class ZControlUITests: XCTestCase {
 
         list = expand()
         guard list.count == 7 else { return }
-        list[5].tap()
+        button(named: "Control menu").tap()
         var opened = false
         for _ in 0..<20 {
             if let probe = probeJSON(), !(probe["panel"] is NSNull) { opened = true; break }
@@ -360,7 +365,7 @@ final class ZControlUITests: XCTestCase {
     func test_press_feedback_changes() {
         let list = expand()
         guard list.count == 7 else { return }
-        let button = list[3]
+        let button = button(named: "Right click")
         let resting = XCUIScreen.main.screenshot()
         var pressed: XCUIScreenshot?
         let grabbed = XCTestExpectation(description: "按住期间的截图")
@@ -440,10 +445,10 @@ final class ZControlUITests: XCTestCase {
     func test_button_tap_does_not_pass_through() {
         let list = expand()
         guard list.count == 7, let before = passthrough() else { return }
-        list[3].tap()
+        button(named: "Right click").tap()
         Thread.sleep(forTimeInterval: 0.5)
         guard let after = passthrough() else { return }
-        XCTAssertEqual(after, before, "点 \(list[3].identifier) 漏到了游戏上：passthrough \(before) → \(after)")
+        XCTAssertEqual(after, before, "点 Right click 漏到了游戏上：passthrough \(before) → \(after)")
     }
 
     /// 按住白条 1.2 s（长按阈值 1.06 s）→ 长按菜单出现（菜单行本身是有 id 的按钮）。
@@ -550,21 +555,114 @@ final class ZControlUITests: XCTestCase {
                                     "从左边（x=\(Int(start.x))）拖到屏幕中央（x=\(Int(target.x))），白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
     }
 
-    /// 贴右边展开时必须是**竖排一列**（用户报过「按钮变并排」的回归）：7 个按钮 midX 相同、midY 递增。
-    func test_docked_right_column_is_vertical() {
+    /// 贴边展开必须是**双列**（左 3 右 4，两簇中心距 ≈99.7±1.5，右列更贴边）；
+    /// 负向断言：7 个按钮全在同一 x（单列）即 FAIL。
+    func test_docked_two_columns() {
         let barBefore = requireBar()
         XCTAssertGreaterThan(barBefore.midX, app.frame.width / 2, "白条默认应该在右半边，实际 \(barBefore)")
         let list = expand()
-        save("docked-right-column")
+        save("docked-two-columns")
         guard list.count == 7 else { return }
-        let midX = list.map { $0.frame.midX }
-        let midY = list.map { $0.frame.midY }
-        XCTAssertLessThanOrEqual((midX.max() ?? 0) - (midX.min() ?? 0), 2,
-                                 "贴右边展开：7 个按钮的 midX 应该一样（竖排一列），实际 \(midX)")
-        for index in 1..<midY.count where midY[index] <= midY[index - 1] {
-            XCTFail("贴右边展开：midY 应该递增（从上到下），实际 \(midY)")
+        let xs = list.map { $0.frame.midX }
+        let groups = Dictionary(grouping: xs) { (value: CGFloat) in (value / 1.0).rounded() }
+        let sortedX = groups.keys.sorted()
+        XCTAssertEqual(sortedX.count, 2,
+                       "7 个按钮的 x 应该恰好分成两簇，实际 \(xs)（\(sortedX.count) 簇）")
+        guard sortedX.count == 2 else { return }
+        let leftCount = groups[sortedX[0]]?.count ?? 0
+        let rightCount = groups[sortedX[1]]?.count ?? 0
+        XCTAssertEqual(leftCount, 3, "左列应该有 3 个按钮，实际 \(leftCount)（xs=\(xs)）")
+        XCTAssertEqual(rightCount, 4, "右列应该有 4 个按钮，实际 \(rightCount)（xs=\(xs)）")
+        let centreDistance = sortedX[1] - sortedX[0]
+        XCTAssertEqual(centreDistance, 99.7, accuracy: 1.5,
+                       "两列中心距应为 99.7±1.5pt，实际 \(centreDistance)")
+        let rightEdgeOfRightColumn = list.map { $0.frame.maxX }.max() ?? 0
+        XCTAssertGreaterThan(rightEdgeOfRightColumn, app.frame.width * 0.85,
+                             "右列应该更贴屏幕右边，实际最右边缘 \(rightEdgeOfRightColumn)")
+    }
+
+    /// 四条边：左右是双列竖排，上下是单行横排。
+    func test_docked_edges_layout() {
+        for (rowID, edge, horizontal) in [("move-right", "右", false), ("move-left", "左", false),
+                                          ("move-top", "上", true), ("move-bottom", "下", true)] {
+            let frame = requireBar()
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+            Thread.sleep(forTimeInterval: 0.6)
+            let row = app.buttons[rowID]
+            guard row.waitForExistence(timeout: 5) else {
+                saveHierarchy("no-\(rowID)")
+                XCTFail("长按菜单里没有 \(rowID)")
+                return
+            }
+            row.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+            let list = expand()
+            save("edge-\(rowID)")
+            guard list.count == 7 else { return }
+            let midX = list.map { $0.frame.midX }
+            let midY = list.map { $0.frame.midY }
+            if horizontal {
+                let spread = (midY.max() ?? 0) - (midY.min() ?? 0)
+                XCTAssertLessThanOrEqual(spread, 2, "贴\(edge)边展开应该横排（midY 一致），实际 \(midY)")
+                for index in 1..<midX.count where midX[index] <= midX[index - 1] {
+                    XCTFail("贴\(edge)边展开：midX 应该递增，实际 \(midX)")
+                    return
+                }
+            } else {
+                let groups = Set(midX.map { ($0 / 1.0).rounded() })
+                XCTAssertEqual(groups.count, 2, "贴\(edge)边展开应该是双列，实际 x=\(midX)")
+            }
+            button(named: "Collapse").tap()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+    }
+
+    /// 修改器：点铅笔后必须看到内容——至少一行可见且非空白；没有修改项时要有明确空态文案。
+    func test_modifier_sheet_has_content() {
+        _ = expand()
+        let pencil = button(named: "Modifier")
+        guard pencil.waitForExistence(timeout: 5) else {
+            saveHierarchy("no-modifier-button")
+            XCTFail("找不到 Modifier 按钮")
             return
         }
+        pencil.tap()
+        Thread.sleep(forTimeInterval: 1.2)
+        save("modifier-sheet")
+        let texts = app.staticTexts.allElementsBoundByIndex
+            .filter { $0.exists }
+            .map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        XCTAssertFalse(texts.isEmpty, "修改器打开后一个非空文本都没有（空白页）")
+        let hasEmptyState = texts.contains { $0.localizedCaseInsensitiveContains("Open the game menu") }
+        XCTAssertFalse(texts.isEmpty || (!hasEmptyState && texts.count < 2),
+                       "修改器既没有修改项也没有空态文案，文本：\(texts.prefix(8))")
+    }
+
+    /// 长按菜单：点菜单外应该关闭菜单；顺便量这次点击有没有透传到游戏。
+    func test_menu_tap_outside_closes() {
+        let frame = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 0.6)
+        guard let opened = probeJSON(), opened["menu"] as? Bool == true else {
+            saveHierarchy("menu-not-open")
+            XCTFail("长按之后 probe.menu 不是 true：\(probeJSON() ?? [:])")
+            return
+        }
+        let tapsBefore = (opened["passthrough"] as? NSNumber)?.intValue ?? -1
+        save("menu-open")
+        let screen = app.frame.size
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: screen.width * 0.15, dy: screen.height * 0.75)).tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        save("menu-after-outside-tap")
+        let after = probeJSON() ?? [:]
+        XCTAssertEqual(after["menu"] as? Bool, false, "点了菜单外，菜单还开着")
+        let tapsAfter = (after["passthrough"] as? NSNumber)?.intValue ?? -1
+        print("MENU-OUTSIDE passthrough \(tapsBefore) → \(tapsAfter)")
+        XCTAssertGreaterThanOrEqual(tapsAfter, tapsBefore, "passthrough 计数倒退")
     }
 
     // MARK: - panel entry
@@ -576,7 +674,7 @@ final class ZControlUITests: XCTestCase {
             named.tap()
         } else {
             let list = buttons()
-            if list.count >= 6 { list[5].tap() }
+            if list.count >= 2 { button(named: "Control menu").tap() }
         }
         for _ in 0..<20 {
             if panel.exists && panel.isHittable { return panel.frame }
