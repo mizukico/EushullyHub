@@ -355,8 +355,9 @@ final class ZControlUITests: XCTestCase {
         let frame = requireBar()
         _ = expand()
         XCTAssertEqual(probeJSON()?["expanded"] as? Bool, true, "第一次点白条之后 expanded 不是 true")
+        let current = element("zcontrol.bar").frame   // 展开后把手已经挪了位置，重新读
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            .withOffset(CGVector(dx: current.midX, dy: current.midY)).tap()
         Thread.sleep(forTimeInterval: 0.8)
         save("after-second-tap")
         XCTAssertEqual(probeJSON()?["expanded"] as? Bool, false,
@@ -561,18 +562,19 @@ final class ZControlUITests: XCTestCase {
         save("right-edge-two-columns")
         guard list.count == 7 else { return }
         let frames = buttonFrames()
-        let xs = distinct(frames.map { $0.midX })
-        XCTAssertEqual(xs.count, 2, "贴右展开 x 应该只有两个值（双列），实际 \(frames.map { $0.midX })")
+        // 规格里的 652/712 是按钮左边缘（minX），不是中心
+        let xs = distinct(frames.map { $0.minX })
+        XCTAssertEqual(xs.count, 2, "贴右展开 x 应该只有两个值（双列），实际 \(frames.map { $0.minX })")
         guard xs.count == 2 else { return }
-        XCTAssertEqual(xs[1] - xs[0], 60.0, accuracy: 1.5, "两列中心距应为 60±1.5，实际 \(xs[1] - xs[0])")
-        XCTAssertEqual(xs[0], 652.0, accuracy: 1.5, "左列中心应 652±1.5，实际 \(xs[0])")
-        XCTAssertEqual(xs[1], 712.0, accuracy: 1.5, "右列中心应 712±1.5，实际 \(xs[1])")
-        let rightCount = frames.filter { abs($0.midX - xs[1]) <= 1 }.count
-        let leftCount = frames.filter { abs($0.midX - xs[0]) <= 1 }.count
+        XCTAssertEqual(xs[1] - xs[0], 60.0, accuracy: 1.5, "两列间距应为 60±1.5，实际 \(xs[1] - xs[0])")
+        XCTAssertEqual(xs[0], 652.0, accuracy: 1.5, "左列 x 应 652±1.5，实际 \(xs[0])")
+        XCTAssertEqual(xs[1], 712.0, accuracy: 1.5, "右列 x 应 712±1.5，实际 \(xs[1])")
+        let rightCount = frames.filter { abs($0.minX - xs[1]) <= 1 }.count
+        let leftCount = frames.filter { abs($0.minX - xs[0]) <= 1 }.count
         XCTAssertEqual(rightCount, 4, "右列（贴边侧）应有 4 个按钮，实际 \(rightCount)")
         XCTAssertEqual(leftCount, 3, "左列应有 3 个按钮，实际 \(leftCount)")
-        let rightTop = frames.filter { abs($0.midX - xs[1]) <= 1 }.map { $0.minY }.min() ?? 0
-        let leftTop = frames.filter { abs($0.midX - xs[0]) <= 1 }.map { $0.minY }.min() ?? 0
+        let rightTop = frames.filter { abs($0.minX - xs[1]) <= 1 }.map { $0.minY }.min() ?? 0
+        let leftTop = frames.filter { abs($0.minX - xs[0]) <= 1 }.map { $0.minY }.min() ?? 0
         XCTAssertEqual(leftTop - rightTop, 30.0, accuracy: 1.0, "第二列 y 应偏 30±1，实际 \(leftTop - rightTop)")
     }
 
@@ -591,14 +593,14 @@ final class ZControlUITests: XCTestCase {
         save("left-edge-mirror")
         guard list.count == 7 else { return }
         let frames = buttonFrames()
-        let xs = distinct(frames.map { $0.midX })
-        XCTAssertEqual(xs.count, 2, "贴左展开 x 应该只有两个值，实际 \(frames.map { $0.midX })")
+        let xs = distinct(frames.map { $0.minX })
+        XCTAssertEqual(xs.count, 2, "贴左展开 x 应该只有两个值，实际 \(frames.map { $0.minX })")
         guard xs.count == 2 else { return }
         let handle = element("zcontrol.bar.visual").frame
         XCTAssertLessThan(handle.midX, app.frame.width / 2, "贴左时把手应该在左半边，实际 \(handle)")
-        let mirrored = xs.map { app.frame.width - $0 }.sorted()
-        XCTAssertEqual(mirrored[0], 162.0, accuracy: 2.0, "贴左镜像位置应约 162，实际 \(mirrored)")
-        XCTAssertEqual(mirrored[1], 222.0, accuracy: 2.0, "贴左镜像位置应约 222，实际 \(mirrored)")
+        // 贴右两列左边缘 652/712、钮宽 52 → 镜像左边缘应为 110/170
+        XCTAssertEqual(xs[0], 110.0, accuracy: 2.0, "贴左镜像 x 应约 110，实际 \(xs)")
+        XCTAssertEqual(xs[1], 170.0, accuracy: 2.0, "贴左镜像 x 应约 170，实际 \(xs)")
     }
 
     /// 贴顶：两行 4+3（y=75.0 / 133.2），第二行 x 偏 30，pitch 60.3，把手 112×22.3、居中、上距 15.3。
