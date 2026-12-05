@@ -48,7 +48,7 @@ addSubview(probe)
 ```
 
 - `bar`：白条 frame；`panel` / `menu` / `guide`：隐藏时 `null`，显示时 frame（`[x, y, w, h]`）。
-- `buttons`：展开时 7 个按钮的 frame 数组，收起时 `[]`。
+- `buttons`：展开时 7 个按钮，每项 `{"id": "collapse", "frame": [x, y, w, h]}`；收起时 `[]`。
 - `taps`：mock 游戏画面收到的点击次数。
 
 ## 3. 现有按钮 id 不要改
