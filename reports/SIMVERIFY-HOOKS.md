@@ -62,7 +62,24 @@ mock 视图上挂一个 `UITapGestureRecognizer`：每收到一次点击 `taps +
 用途：断言「点面板外 → 面板消失，且这次点击落到游戏上」。控制层 `hitTest` 已经把 outside 处理好了，
 这里只要统计真正落到 mock 视图上的点击。
 
+## 5. 顺手请确认：自检模式里别留无限动画
+
+XCUITest 每个动作前都要等 App idle，实测启动页那一次的 `Wait for ... to idle` 用了 **87 s**。
+自检模式跳过启动页、mock 画面是静态的，应该就没这个问题；保险起见自检模式里加一句
+`UIView.setAnimationsEnabled(false)`（按钮按下的高亮不是动画，`test_press_feedback_changes` 仍然有像素差）。
+
 ## 我这边已经能断言的东西
 
 - 白条拖动：拖 200 pt，白条中心位移 ≥150 pt。
 - 后续用例（面板尺寸、7 个按钮、按下反馈、点外关闭 + 透传、长按菜单、顶部横排）都只依赖上面这个探针，不需要再加钩子。
+
+## 另外发现的问题（不是钩子，是产品）
+
+1. **控制面板现在没有任何入口**：`openPanel()` 只由 `sideButtonTapped` 里 `id == "control-menu"` 的分支触发，
+   而展开的 7 个按钮（`ZControlSpec.floatingRow`）里没有这个 id（是 collapse/exit/fast-forward/right-click/
+   session/settings/modifier）。规格 §3/§4 里「控制菜单」这一项没有对应按钮，所以面板打不开。
+   要不要把它加回 7 个按钮里（替换哪一个），由你定；`test_panel_size_and_no_fullscreen` 和
+   `test_tap_outside_closes_panel_and_passes_through` 会一直红在「没有 control-menu」这条上。
+2. **面板宽度的口径要确认**：`ZControlMetrics.panelWidth` 在 874×402 横屏上是 **393.2 pt**（设计 704 × 0.5585），
+   而用户给的上限是 **≤340 pt**。如果 340 是按 402 pt 那一维（屏幕短边）算的，那现在的面板是超的；
+   如果用户是想要「不超过屏宽 45%」，那现在正好。等真机/用户口径确认，我再把阈值定死。
