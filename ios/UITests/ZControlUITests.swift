@@ -397,7 +397,8 @@ final class ZControlUITests: XCTestCase {
         guard let during else {
             XCTFail("按住 \(button.identifier) 1.2s 期间没有任何一帧与常态不同：没有按下反馈")
             return
-        }        for (name, shot) in [("press-resting", resting), ("press-held", during)] {
+        }
+        for (name, shot) in [("press-resting", resting), ("press-held", during)] {
             let attachment = XCTAttachment(screenshot: shot)
             attachment.name = name
             attachment.lifetime = .keepAlways
