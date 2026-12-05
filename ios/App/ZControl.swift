@@ -896,26 +896,26 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         if form == .floating {
             let metrics = ZControlSpec.metrics
             if expanded {
-                // Expanded: the thick handle at the far right of the column (#W358 4).
-                let cluster = metrics.expandedCluster(screenWidth: physical.width,
-                                                      screenHeight: physical.height)
-                bar.frame = cluster.handle
-                ZGlass.frame(bar, radius: metrics.handleRadius)
-                barHit.frame = cluster.handle
-                chevron.text = "›"
+                // Expanded: the `<` handle is the first item of the horizontal row (ZS screenshot #3).
+                let row = metrics.floatingRowFrames(screenWidth: physical.width, screenHeight: physical.height,
+                                                    iconOrigin: floatingOrigin)
+                if let handle = row.first {
+                    bar.frame = handle
+                    ZGlass.frame(bar, radius: metrics.expandRadius)
+                    barHit.frame = handle
+                    chevron.text = "‹"
+                }
                 return
             }
-            // Collapsed: a thin capsule, no glyph at all (7.0 x 74.0 while floating).
-            let size = CGSize(width: metrics.collapsedFloatingWidth,
-                              height: metrics.collapsedFloatingLength)
+            // Collapsed: a 52 pt rounded square with the gamepad glyph (ZS screenshot #2), not a pill.
+            let side = metrics.floatingSquareSize
             if floatingOrigin == .zero {
-                floatingOrigin = CGPoint(x: physical.minX + metrics.floatingLeading,
-                                         y: physical.maxY - metrics.floatingBottomInset - size.height)
+                floatingOrigin = CGPoint(x: physical.minX + metrics.floatingDefaultOrigin.x,
+                                         y: physical.minY + metrics.floatingDefaultOrigin.y)
             }
-            bar.frame = CGRect(origin: floatingOrigin, size: size)
-            ZGlass.frame(bar, radius: size.width / 2)
-            let grow = max(0, (ZControlMetrics.minimumHit - size.width) / 2)
-            barHit.frame = bar.frame.insetBy(dx: -grow, dy: 0)
+            bar.frame = CGRect(origin: floatingOrigin, size: CGSize(width: side, height: side))
+            ZGlass.frame(bar, radius: metrics.expandRadius)
+            barHit.frame = bar.frame
             chevron.text = ""
             return
         }
