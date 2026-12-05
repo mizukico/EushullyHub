@@ -143,7 +143,7 @@ jobs:
           # 基线 = 最后一个改动产品源码的提交（我的测试提交只动 ios/UITests 与 ios/project.yml），
           # 写进报告，避免"验的到底是哪个包"再靠嘴说。
           # 基线写在 ios/UITests/BASELINE（我 rebase 时更新），这样报告不依赖远端 ref
-          baseline="$(head -2 ios/UITests/BASELINE 2>/dev/null | tail -1 | tr -d '[:space:]')"
+          baseline="$(grep -v '^#' ios/UITests/BASELINE 2>/dev/null | tail -1 | tr -d '[:space:]')"
           [ -z "$baseline" ] && baseline="unknown"
           echo "baseline=$baseline"
           python3 ios/UITests/make_report.py \
