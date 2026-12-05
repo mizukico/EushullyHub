@@ -17,6 +17,9 @@ final class ZControlUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-ZControlSelfTest", "1", "-ZControlTouchTrace", "1"]
+        // 形态会存进 UserDefaults（zcontrol.form），上一条用例切到悬浮会把后面全带偏；
+        // 用 NSArgumentDomain 强制每条用例从贴边侧栏开始。
+        app.launchArguments += ["-zcontrol.form", "sidebar"]
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
     }
