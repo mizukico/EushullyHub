@@ -136,6 +136,10 @@ jobs:
             --path artifacts/ui-verify.xcresult \
             --output-path artifacts/screenshots \
             > artifacts/attachments.log 2>&1 || true
+          python3 ios/UITests/collect_states.py \
+            --manifest artifacts/screenshots/manifest.json \
+            --source artifacts/screenshots \
+            --out artifacts/ours || true
           python3 ios/UITests/make_report.py \
             --xcresult artifacts/ui-verify.xcresult \
             --attachments artifacts/screenshots \
