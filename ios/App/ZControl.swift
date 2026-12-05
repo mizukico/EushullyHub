@@ -549,8 +549,17 @@ private struct ZModifierSheet: View {
     /// instead of rendering an empty Form (#W515 2).
     private var hasData: Bool { game.catalog != nil }
 
-    /// No NavigationView and no Done toolbar: the glass host draws the single title and the close button (#W715 2).
+    /// The content pushes its own editors, so it needs a navigation container; the native bar stays hidden and the
+    /// host draws the single title and the close button (#W715 2, #W736 1).
     var body: some View {
+        NavigationView {
+            content
+                .navigationBarHidden(true)
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             if !hasData {
                 VStack(alignment: .leading, spacing: 6) {
@@ -574,9 +583,15 @@ private struct ZGamepadSheet: View {
     let onSave: () -> Void
 
     var body: some View {
-        GamepadSettingsView(gameID: gameID, onSave: onSave)
-            .modifier(GlassReadable())
-            .background(GlassBackground())
+        // A navigation container is required for the slot NavigationLink to push the ActionEditor; the native bar is
+        // hidden so the host's single white title stays the only one (#W736 1).
+        NavigationView {
+            GamepadSettingsView(gameID: gameID, onSave: onSave)
+                .modifier(GlassReadable())
+                .navigationBarHidden(true)
+        }
+        .navigationViewStyle(.stack)
+        .background(GlassBackground())
     }
 }
 

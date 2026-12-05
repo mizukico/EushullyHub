@@ -82,14 +82,20 @@ def main() -> int:
         problems.append("sheet title is white: the glass host title is not white")
     if "overrideUserInterfaceStyle = .dark" not in host:
         problems.append("sheet uses dark appearance: the glass host does not force the dark style")
+    # A sheet that pushes anything needs a navigation container, and that container must hide the native bar so the
+    # host's white title stays the only one (#W736 2). A sheet with no NavigationLink must not add a container.
     for signature, name in (("private struct ZModifierSheet: View", "modifier"),
                             ("private struct ZGamepadSheet: View", "gamepad")):
         body = struct_body(text, signature)
         code = "\n".join(line for line in body.splitlines() if not line.strip().startswith("//"))
-        if "NavigationView" in code:
-            problems.append(f"no nested navigation view: the {name} sheet still wraps a NavigationView")
+        has_container = "NavigationStack" in code or "NavigationView" in code
+        hides_bar = "navigationBarHidden" in code or ".toolbar(.hidden, for: .navigationBar)" in code
         if "GlassReadable()" not in code:
-            problems.append(f"no nested navigation view: the {name} sheet lost GlassReadable()")
+            problems.append(f"sheet content readable: the {name} sheet lost GlassReadable()")
+        if "NavigationLink" in code and not has_container:
+            problems.append(f"navigation container present: the {name} sheet pushes but has no NavigationStack/View")
+        if has_container and not hides_bar:
+            problems.append(f"native bar hidden: the {name} sheet shows the system navigation bar")
 
     for problem in problems:
         print("VIOLATION", problem)
