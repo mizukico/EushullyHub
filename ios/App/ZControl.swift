@@ -985,6 +985,21 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    /// Repositions the open column beside the bar without ever recomputing the bar's own frame.
+    private func layoutClusterOnly() {
+        guard expanded else { return }
+        let physical = physicalBounds
+        let cluster = clusterForExpandedBar()
+        guard let first = cluster.buttons.first, let last = cluster.buttons.last else { return }
+        let horizontalRow = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
+        sideRow.frame = horizontalRow
+            ? CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                     width: last.maxX - first.minX, height: first.height)
+            : CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                     width: first.width, height: last.maxY - first.minY)
+        updateProbe()
+    }
+
     /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.
     private enum ExpandSide { case left, right, down, up }
 
@@ -1078,6 +1093,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
                   NSCoder.string(for: sideRow.arrangedSubviews[1].frame))
         }
         animateColumnIn()
+        NSLog("[ZControl] expanded ready buttons=%d", sideRow.arrangedSubviews.count)
         updateProbe()
     }
 
@@ -1168,7 +1184,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             barHit.frame = target
             CATransaction.commit()
             if form == .floating { floatingOrigin = target.origin }
-            layoutExpanded()
+            // Do NOT run layoutExpanded() here: its collapsed branch calls layoutBar(), which recomputes the bar from
+            // placement and snapped every dragged frame straight back to the edge (the "it never moves" bug). Only the
+            // open column follows the drag, and that path never touches bar.frame.
+            layoutClusterOnly()
         case .ended:
             NSLog("[ZControl] drag ended p=(%.1f,%.1f)", recognizer.location(in: self).x,
                   recognizer.location(in: self).y)
@@ -1183,9 +1202,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             if form == .floating {
                 floatingOrigin = bar.frame.origin
             } else {
-                // Work out the snapped frame first, then animate *to* it: calling layoutBar() first would jump the frame
-                // and leave the spring animating nothing.
-                placement = ZPlacement.snap(centre: CGPoint(x: bar.frame.midX, y: bar.frame.midY), safe: physical)
+                // Snap from the bar's real centre (it has actually moved now) — not from the old placement value.
+                let endPoint = recognizer.location(in: self)
+                let centre = bar.frame.contains(endPoint)
+                    ? CGPoint(x: bar.frame.midX, y: bar.frame.midY)
+                    : CGPoint(x: endPoint.x, y: endPoint.y)
+                placement = ZPlacement.snap(centre: centre, safe: physical)
                 let target = snappedBarFrame()
                 UIView.animate(withDuration: 0.28, delay: 0,
                                usingSpringWithDamping: 0.82, initialSpringVelocity: 0.4,
