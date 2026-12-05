@@ -99,14 +99,16 @@ enum ZControlSpec {
         ("float", "arrow.up.and.down.and.arrow.left.and.right", "Switch to floating bar")
     ]
     /// The floating row, left to right (#W316): collapse, exit, fast-forward, right click, keyboard, settings, modifier.
+    /// The floating row after the handle: seven buttons, no duplicate chevron (the handle collapses the row itself).
+    /// Icons follow the ZS set: sliders for the settings menu, the bug for the slot ZS uses for its report (#W635 2).
     static let floatingRow: [(id: String, symbol: String, title: String)] = [
-        ("collapse", "chevron.left", "Collapse"),
         ("exit", "power", "Exit game"),
+        ("session", "square.grid.2x2", "Open session log"),
         ("fast-forward", "figure.run", "Keep fast-forward"),
         ("right-click", "cursorarrow.click", "Right click"),
-        ("session", "square.grid.2x2", "Open session log"),
-        ("settings", "gearshape", "Game settings"),
-        ("modifier", "pencil", "Modifier")
+        ("settings", "slider.horizontal.3", "Game settings"),
+        ("gamepad", "gamecontroller", "Gamepad and touch controls"),
+        ("modifier", "ladybug.fill", "Modifier")
     ]
 
     /// The docked expanded form, two columns (prototype 874-02 / ZScripter).
@@ -983,6 +985,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             "passthrough": passthroughTaps,
             "haptics": ZHitButton.hapticsCount,
             "keyboard": ["visible": keyboardField.isFirstResponder,
+                         "overlap": keyboardOverlap,
                          "items": keyboardToolbarStack?.arrangedSubviews.count ?? 0,
                          "page": functionRow ? "F1-F12" : "keys"] as [String: Any]
         ]
@@ -2496,6 +2499,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         if barBand().contains(point) { return true }
         let overlays: [UIView] = [panel, menu, sideRow, leftColumn, rightColumn]
         for view in overlays where !view.isHidden && view.frame.contains(point) { return true }
+        // The system keyboard is chrome too: it lives in another window, so a tap on it used to look "outside" and
+        // closed the palette while swallowing the character (#W635 P0).
+        if keyboardOverlap > 0 && point.y > bounds.maxY - keyboardOverlap { return true }
         if let guide, guide.hitTest(point, with: nil) != nil { return true }
         return false
     }

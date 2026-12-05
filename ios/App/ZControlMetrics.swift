@@ -193,7 +193,6 @@ struct ZControlMetrics {
     var handleHorizontalWidth: CGFloat { measured(112.0) }
     var handleHorizontalHeight: CGFloat { measured(22.3) }
     var handleEdgeInset: CGFloat { measured(15.3) }
-    var handleRowGap: CGFloat { measured(11.4) }
     var rowOneY: CGFloat { measured(75.0) }
     var rowTwoY: CGFloat { measured(133.2) }
     var rowPitchX: CGFloat { measured(60.3) }

@@ -260,6 +260,15 @@ check("snap table starts at 108", ZControlMetrics.snapTable.first ?? 0, 108.0, t
 check("snap table ends at zero", ZControlMetrics.snapTable.last ?? 1, 0.0, tolerance: 0.1)
 check("snap table never increases", zip(ZControlMetrics.snapTable, ZControlMetrics.snapTable.dropFirst()).allSatisfy { $0 >= $1 })
 
+// The floating row after the handle: seven buttons, no duplicate chevron (#W635 2).
+check("floating row has seven", ZControlSpec.floatingRow.count == 7)
+check("floating row starts with exit", ZControlSpec.floatingRow.first?.id == "exit")
+check("floating row has no collapse", !ZControlSpec.floatingRow.contains { $0.id == "collapse" })
+check("floating row keeps fast-forward", ZControlSpec.floatingRow.contains { $0.id == "fast-forward" })
+check("floating row settings uses sliders", ZControlSpec.floatingRow.first { $0.id == "settings" }?.symbol == "slider.horizontal.3")
+check("floating row modifier uses the bug", ZControlSpec.floatingRow.first { $0.id == "modifier" }?.symbol == "ladybug.fill")
+check("floating row has eight cells with the handle", ZControlSpec.floatingRow.count + 1 == 8)
+
 // Two rotations must not drift// Two rotations must not drift// Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
 check("squircle after two rotations", rotated.roundButton, phone.roundButton, tolerance: 0.001)
