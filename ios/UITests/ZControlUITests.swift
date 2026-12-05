@@ -551,6 +551,35 @@ final class ZControlUITests: XCTestCase {
                                     "从左边（x=\(Int(start.x))）拖到屏幕中央（x=\(Int(target.x))），白条只移动了 \(Int(distance))pt：before=\(before) after=\(after)")
     }
 
+    /// 二级页（修改器 / 手柄设置）：只有标题 + ✕，没有原生导航栏、没有 Done；内容可见。
+    func test_sheets_have_no_navbar() {
+        for (label, shot) in [("Modifier", "modifier-sheet"), ("Gamepad and touch controls", "gamepad-sheet")] {
+            _ = expand()
+            let opener = button(named: label)
+            guard opener.waitForExistence(timeout: 5) else {
+                saveHierarchy("no-\(shot)")
+                XCTFail("找不到「\(label)」按钮")
+                return
+            }
+            opener.tap()
+            Thread.sleep(forTimeInterval: 1.2)
+            save(shot)
+            XCTAssertEqual(app.navigationBars.count, 0, "「\(label)」出现了原生导航栏")
+            for title in ["Done", "完成", "关闭", "Close", "Back", "返回"] {
+                XCTAssertFalse(app.buttons[title].exists, "「\(label)」出现了不该有的按钮：\(title)")
+            }
+            XCTAssertTrue(app.buttons["×"].exists || app.buttons["xmark"].exists || app.buttons["Close"].exists,
+                          "「\(label)」没有关闭按钮（✕）")
+            let texts = app.staticTexts.allElementsBoundByIndex
+                .map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty && $0 != label && $0 != "×" }
+            print("SHEET-TEXTS \(label): \(texts.prefix(8))")
+            XCTAssertFalse(texts.isEmpty, "「\(label)」卡片里是空白")
+            // 关掉这张卡
+            if app.buttons["×"].exists { app.buttons["×"].tap() } else { app.swipeDown() }
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+    }
     /// P0 键盘：面板打开时点「Keyboard」，面板不能关，而且键盘要真收到输入。
     func test_keyboard_keeps_panel_open_and_types() {
         _ = expand()
