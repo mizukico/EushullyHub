@@ -25,6 +25,8 @@ EXPECTATIONS = {
     "test_top_edge_two_rows": "贴顶：两行 4+3（y=75/133.2）、第二行 x 偏 30、pitch 60.3、把手 112×22.3 居中上距 15.3",
     "test_bottom_edge_two_rows": "贴底：贴顶的镜像，4 个贴近底边、把手下距 15.3",
     "test_expanded_buttons_full_size": "展开后 7 个按钮都是 52×52 且可点（动画终点回到 1.0）",
+    "test_gamepad_slot_opens_action_editor": "手柄设置点槽位 A → ActionEditor 弹出（有 Action/None），无系统导航栏、标题只一行",
+    "test_modifier_links_or_empty_state": "修改器：无系统导航栏；有空态文案，有导航行则点进去不空白",
     "test_sheets_have_no_navbar": "修改器/手柄设置：无原生导航栏、无 Done，只有标题+✕，卡片内容可见",
     "test_modifier_sheet_has_content": "点铅笔打开修改器：至少一行非空文本；无修改项时有空态文案",
     "test_menu_tap_outside_closes": "长按菜单开着时点外面 → 菜单关闭；passthrough 不倒退",
