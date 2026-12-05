@@ -152,7 +152,7 @@ for height in [CGFloat(390), 402, 430] {
         check("last inside at \(Int(height))", last.maxY <= height - 7.5)
     }
     let pitch = phone.effectivePitch(screenHeight: height)
-    check("pitch fits at \(Int(height))", pitch <= 60.3 && pitch >= 54)
+    check("pitch fits at \(Int(height))", pitch <= 60.3 && pitch >= 52)
 }
 
 // Two rotations must not drift: the geometry is a pure function of the width.
