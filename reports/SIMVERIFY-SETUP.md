@@ -47,6 +47,17 @@ pwsh -File D:\Open-work\bots\simverify\run-verify.ps1 -Ref simverify/ui-verify
 脚本内置：托管 runner 抢不到（`The job was not acquired by Runner of type hosted`，表现为秒失败、零 step）
 时退避重试，最多 3 次、间隔 10 分钟，仍失败就报「挂起」。
 
-## 第一次跑通的记录
+## 第一次跑通（链路）的记录
 
-> 待填：run id、机型、每条用例 PASS/FAIL、artifact 路径。
+| run | 提交 | 结果 | 说明 |
+| --- | --- | --- | --- |
+| [47458613932](https://github.com/mizukico/EushullyHub/actions/runs/47458613932) | f196766 | 红 | `Ld` 阶段 `_HVF_*` undefined symbol：`xcodebuild test` 少了 `build-app.sh` 里的 `-weak-lhvf`（已修，判断与 build-app.sh 保持一致） |
+| [47459649438](https://github.com/mizukico/EushullyHub/actions/runs/47459649438) | 445076b | 红（用例） | **链路全通**：构建 OK → iPhone 17 模拟器 → XCUITest 真的跑起来 → 报告与 artifact 都在；用例红的原因就是 App 侧钩子还没实现（`zcontrol.probe` 不存在，探针缺失） |
+
+- 机型：`iPhone 17`，iOS 26.2，UDID `AF1084DD-B9A3-4B27-9DA0-D24495E71629`（runner 上 iPhone 17 是有的）
+- 报告：`ui-verify-report.json`（用例名 / 期望 / 实际 / PASS|FAIL）、`ui-verify-summary.md`
+- artifact：`ui-verify-<短SHA>`，内含 `ui-verify.xcresult`、`screenshots/`、`xcodebuild-test.log`、`simulators.txt`
+- 已知开销：`Wait for io.github.eushullyhub to idle` 单次 **87 s**（启动页有持续的动画），8 条用例会因此很慢；
+  自检模式跳过启动页后应该会好，若仍慢就让 App 在自检模式里 `UIView.setAnimationsEnabled(false)`。
+
+下一步：等 `reports/SIMVERIFY-HOOKS.md` 里的钩子落地，再跑一次拿第一条绿色记录。
