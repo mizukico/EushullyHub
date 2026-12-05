@@ -40,6 +40,8 @@ final class ZSelfTestViewController: UIViewController {
         // Every tap that reaches the mock game means the overlay let it through.
         mockGame.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(mockTapped)))
 
+        // The acceptance cannot feel a vibration, so the self-test counts them instead (#W486 2d).
+        ZHitButton.haptics = ZHapticsSpy()
         let control = ZControlOverlay(host: self, game: Self.fakeGame, runtime: nil)
         control.accessibilityIdentifier = "zcontrol.overlay"
         view.addSubview(control)

@@ -354,6 +354,49 @@ final class ZGlassSheetHost: UIViewController {
     @objc private func closeTapped() { dismiss(animated: true) }
 }
 
+/// Character → virtual key code, for the text the system keyboard commits (#W486 1c).
+enum ZKeyMap {
+    static func virtualKey(for scalar: Unicode.Scalar) -> Int32? {
+        switch scalar {
+        case "a"..."z": return 65 + Int32(scalar.value - Unicode.Scalar("a").value)
+        case "A"..."Z": return 65 + Int32(scalar.value - Unicode.Scalar("A").value)
+        case "0"..."9": return 48 + Int32(scalar.value - Unicode.Scalar("0").value)
+        case " ": return 32
+        case ".": return 190
+        case ",": return 188
+        case "-": return 189
+        case "=": return 187
+        case "/": return 191
+        case ";": return 186
+        case "'": return 222
+        case "[": return 219
+        case "]": return 221
+        case "\\": return 220
+        case "`": return 192
+        default: return nil
+        }
+    }
+}
+
+/// Haptics behind a protocol so the acceptance can inject a spy and count calls (#W486 2d).
+protocol ZHaptics {
+    func prepare()
+    func tap()
+}
+
+final class ZSystemHaptics: ZHaptics {
+    private let generator = UIImpactFeedbackGenerator(style: .light)
+    func prepare() { generator.prepare() }
+    func tap() { generator.impactOccurred() }
+}
+
+/// Counts calls instead of buzzing: used by the self-test and the acceptance.
+final class ZHapticsSpy: ZHaptics {
+    private(set) var taps = 0
+    func prepare() {}
+    func tap() { taps += 1 }
+}
+
 /// A button whose touch target can be larger than its frame (the row buttons are 40.2 pt, the target is 44), with the
 /// pressed look the review asked for: a brighter glass and a slight scale, 0.1 s, for both a tap and a hold.
 final class ZHitButton: UIButton {
@@ -403,12 +446,15 @@ final class ZHitButton: UIButton {
         }
     }
 
-    private static let impact = UIImpactFeedbackGenerator(style: .light)
+    /// Injected by the overlay; the spy makes the acceptance able to count taps.
+    static var haptics: ZHaptics = ZSystemHaptics()
+    /// How many taps the current haptics object has produced (0 unless a spy is installed).
+    static var hapticsCount: Int { (haptics as? ZHapticsSpy)?.taps ?? 0 }
 
     private func setPressed(_ pressed: Bool) {
         if pressed {
-            ZHitButton.impact.prepare()
-            ZHitButton.impact.impactOccurred()
+            ZHitButton.haptics.prepare()
+            ZHitButton.haptics.tap()
         }
         // Measured: 0.923 scale reached within a frame, and the brightness does not change at all.
         UIView.animate(withDuration: ZControlMetrics.pressDuration, delay: 0,
@@ -568,7 +614,7 @@ enum ZProbeID {
     static let all = [probe, panel, bar, barVisual, buttons, mockGame, overlay]
 }
 
-final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
+final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDelegate {
     /// `-ZControlTouchTrace 1` on the command line turns touch logging on, so a device log can prove where a tap went.
     private static let touchTrace = ProcessInfo.processInfo.arguments.contains("-ZControlTouchTrace")
     /// Taps that fell outside every overlay and were handed to the game (used by the self-test).
@@ -577,6 +623,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     private(set) var mockTaps = 0
     /// One 1x1 accessibility element whose value is the state of the control layer as JSON (#W386).
     private let probe = UIView()
+    /// The system keyboard is driven by a real (invisible) text field, exactly like ZScripter (#W486 1).
+    private let keyboardField = UITextField()
+    /// How far the keyboard pushes the control layer up.
+    private var keyboardOverlap: CGFloat = 0
     private weak var host: UIViewController?
     private weak var runtime: RuntimeGamepad?
     private let game: InstalledGame
@@ -872,7 +922,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
             "guide": rect(guide),
             "buttons": buttons,
             "taps": mockTaps,
-            "passthrough": passthroughTaps
+            "passthrough": passthroughTaps,
+            "haptics": ZHitButton.hapticsCount
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let text = String(data: data, encoding: .utf8) else { return }
@@ -1634,12 +1685,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     /// Press feedback for buttons that are not ZHitButton: an immediate scale and dim, restored on release. The user
     /// could not feel 0.923 alone on a dark panel, so the dimming is added here.
     private func attachPressFeedback(_ button: UIButton) {
+        defer {
+            // No button may be added without the shared press feedback (#W486 2c).
+            assert(button.allTargets.contains(self), "button \(button.accessibilityIdentifier ?? "?") has no feedback")
+        }
         button.addTarget(self, action: #selector(pressDown(_:)), for: [.touchDown, .touchDragEnter])
         button.addTarget(self, action: #selector(pressUp(_:)),
                          for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
     }
 
     @objc private func pressDown(_ button: UIButton) {
+        ZHitButton.haptics.prepare()
+        ZHitButton.haptics.tap()
         UIView.animate(withDuration: 0.05, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             button.transform = CGAffineTransform(scaleX: 0.923, y: 0.923)
             button.alpha = 0.72
@@ -1776,6 +1833,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         }
         x = min(max(physical.minX + margin, x), max(physical.minX + margin, physical.maxX - margin - width))
         y = min(max(physical.minY + margin, y), max(physical.minY + margin, physical.maxY - margin - height))
+        // Keep the palette above the system keyboard (#W486 1b).
+        if keyboardOverlap > 0 {
+            y = max(physical.minY + margin, y - keyboardOverlap)
+        }
         // Never larger than the measured card, whatever the maths produced.
         let safeWidth = min(width, ZControlSpec.metrics.panelWidthMeasured + 1)
         let safeHeight = min(height, ZControlSpec.metrics.panelHeightMeasured + 1)
@@ -1800,7 +1861,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
     @objc private func panelButtonTapped(_ sender: UIButton) {
         switch sender.accessibilityIdentifier {
-        case "keyboard": toggleKeyboard()
+        case "keyboard": toggleSystemKeyboard()
         case "advance": leftClick()
         case "cancel": rightClick()
         case "left-click": leftClick()
@@ -2138,6 +2199,63 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
 
     // MARK: - Character keyboard (kept; opened from the panel's Keyboard button)
 
+    private func buildSystemKeyboardField() {
+        keyboardField.frame = CGRect(x: 0, y: bounds.height - 1, width: 1, height: 1)
+        keyboardField.alpha = 0.01
+        keyboardField.autocorrectionType = .no
+        keyboardField.autocapitalizationType = .none
+        keyboardField.spellCheckingType = .no
+        keyboardField.smartQuotesType = .no
+        keyboardField.smartDashesType = .no
+        keyboardField.keyboardType = .asciiCapable
+        keyboardField.returnKeyType = .done
+        keyboardField.delegate = self
+        keyboardField.accessibilityIdentifier = "zcontrol.keyboard.field"
+        addSubview(keyboardField)
+
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChange(_:)),
+                                               name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)),
+                                               name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
+    /// Shows the system keyboard (the panel's Keyboard button) or dismisses it.
+    @objc private func toggleSystemKeyboard() {
+        if keyboardField.isFirstResponder {
+            keyboardField.resignFirstResponder()
+        } else {
+            keyboardField.becomeFirstResponder()
+        }
+    }
+
+    @objc private func keyboardWillChange(_ notification: Notification) {
+        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let overlap = max(0, bounds.maxY - frame.minY)
+        applyKeyboardOverlap(overlap, notification: notification)
+    }
+
+    @objc private func keyboardWillHide(_ notification: Notification) {
+        applyKeyboardOverlap(0, notification: notification)
+    }
+
+    /// Lifts the palette and the bar above the keyboard, and says where they were and where they went (#W486 1b).
+    private func applyKeyboardOverlap(_ overlap: CGFloat, notification: Notification) {
+        guard abs(overlap - keyboardOverlap) > 0.5 else { return }
+        let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let before = "panel=%@ bar=%@"
+        keyboardOverlap = overlap
+        NSLog("[ZControl] keyboard overlap=%.1f before " + before,
+              overlap, NSCoder.string(for: panel.frame), NSCoder.string(for: bar.frame))
+        UIView.animate(withDuration: duration, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+            if !self.panel.isHidden { self.layoutPanelCard() }
+            self.layoutBar()
+            self.layoutExpanded()
+        } completion: { _ in
+            NSLog("[ZControl] keyboard overlap=%.1f after panel=%@ bar=%@", overlap,
+                  NSCoder.string(for: self.panel.frame), NSCoder.string(for: self.bar.frame))
+        }
+    }
+
     private func buildKeyboard() {
         keyboard.isHidden = true
         ZGlass.frame(keyboard, radius: ZControlSpec.panelRadius)
@@ -2307,6 +2425,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
         buildPanel()
         buildKeyboard()
         buildMouseLayer()
+        buildSystemKeyboardField()
         applyForm()
         applyMouseMode(mouseMode)
         chromeBuilt = true
@@ -2368,4 +2487,38 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate {
     }
 
     private var movieVisible = false
+}
+
+extension ZControlOverlay {
+    /// The system keyboard commits text here. Composing text (a Chinese IME's marked range) never reaches the game: only
+    /// a committed character is forwarded, as its virtual key code (#W486 1c).
+    func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange,
+                   replacementString string: String) -> Bool {
+        if textField.markedTextRange != nil { return false }
+        if string.isEmpty {
+            sendKeyCode(8)                       // backspace
+            return false
+        }
+        if string == "\n" {
+            sendKeyCode(13)
+            return false
+        }
+        for scalar in string.unicodeScalars {
+            if let code = ZKeyMap.virtualKey(for: scalar) {
+                sendKeyCode(code)
+            }
+        }
+        return false
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        sendKeyCode(13)
+        return false
+    }
+
+    /// One press-and-release of a virtual key.
+    fileprivate func sendKeyCode(_ code: Int32) {
+        ome_input_key(code, 1)
+        ome_input_key(code, 0)
+    }
 }
