@@ -324,14 +324,26 @@ struct ZControlMetrics {
     /// The floating row after the handle, in the ZS order: power / rewind / running figure / right click / session /
     /// sliders / bug. The gamepad slot is gone (#W681). ZS's running figure has no counterpart here yet, so it is bound
     /// to the keep-fast-forward action for now.
+    /// The ZS glyph for every slot, used by both the side column and the floating row so the two look the same (#W1165 1).
+    static let icons: [String: String] = [
+        "exit": "power",
+        "session": "square.grid.2x2",
+        "fast-forward": "backward.end.fill",
+        "right-click": "cursorarrow.click",
+        "settings": "slider.horizontal.3",
+        "gamepad": "gamecontroller",
+        "modifier": "ladybug.fill"
+    ]
+
+    /// The floating row: exactly the seven slots of the docked columns, same icons and same order (#W1165 1).
     static let floatingRow: [(id: String, symbol: String, title: String)] = [
-        ("exit", "power", "Exit game"),
-        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
-        ("auto", "figure.run", "Running figure"),
-        ("right-click", "cursorarrow.click", "Right click"),
-        ("session", "square.grid.2x2", "Open session log"),
-        ("settings", "slider.horizontal.3", "Game settings"),
-        ("modifier", "ladybug.fill", "Modifier")
+        ("exit", icons["exit"] ?? "power", "Exit game"),
+        ("session", icons["session"] ?? "square.grid.2x2", "Open session log"),
+        ("fast-forward", icons["fast-forward"] ?? "backward.end.fill", "Keep fast-forward"),
+        ("right-click", icons["right-click"] ?? "cursorarrow.click", "Right click"),
+        ("settings", icons["settings"] ?? "slider.horizontal.3", "Game settings"),
+        ("gamepad", icons["gamepad"] ?? "gamecontroller", "Gamepad and touch controls"),
+        ("modifier", icons["modifier"] ?? "ladybug.fill", "Modifier")
     ]
 
     /// The snap's measured remaining distance per frame (133.7 pt over 14 frames at ~31 fps), used by table lookup.

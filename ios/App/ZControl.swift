@@ -102,17 +102,17 @@ enum ZControlSpec {
     /// The floating row after the handle: seven buttons (the handle collapses the row itself).
     static let floatingRow = ZControlMetrics.floatingRow
 
-    /// The docked expanded form, two columns (prototype 874-02 / ZScripter).
+    /// The docked expanded form, two columns, ZS icons from the one table (#W1165 1).
     static let dockedLeft: [(id: String, symbol: String, title: String)] = [
-        ("settings", "gearshape", "Control menu"),
-        ("gamepad", "gamecontroller", "Game settings"),
-        ("modifier", "pencil", "Modifier")
+        ("settings", ZControlMetrics.icons["settings"] ?? "slider.horizontal.3", "Control menu"),
+        ("gamepad", ZControlMetrics.icons["gamepad"] ?? "gamecontroller", "Game settings"),
+        ("modifier", ZControlMetrics.icons["modifier"] ?? "ladybug.fill", "Modifier")
     ]
     static let dockedRight: [(id: String, symbol: String, title: String)] = [
-        ("exit", "power", "Exit game"),
-        ("session", "square.grid.2x2", "Open session log"),
-        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
-        ("right-click", "computermouse", "Right click")
+        ("exit", ZControlMetrics.icons["exit"] ?? "power", "Exit game"),
+        ("session", ZControlMetrics.icons["session"] ?? "square.grid.2x2", "Open session log"),
+        ("fast-forward", ZControlMetrics.icons["fast-forward"] ?? "backward.end.fill", "Keep fast-forward"),
+        ("right-click", ZControlMetrics.icons["right-click"] ?? "cursorarrow.click", "Right click")
     ]
 
     static let floatingMenu: [(id: String, symbol: String, title: String)] = [
@@ -1748,9 +1748,15 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
     }
 
-    /// "Open session log": the game's own backlog — scrolling back through the text history.
+    /// "Open session log": the game's own backlog, reached by scrolling up over the play area. The pointer is moved to
+    /// the middle first — without that the engine ignores the wheel, which is why this button looked dead (#W1165 2).
     private func sessionLog() {
-        for _ in 0..<3 { ome_input_mouse_wheel(-120) }
+        let size = canvas()
+        let (x, y) = (size.width / 2, size.height / 2)
+        ome_input_pointer_move(x, y)
+        for _ in 0..<6 { ome_input_mouse_wheel(-120) }
+        UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Session log"))
+        NSLog("[ZControl] session log wheel x=%d y=%d steps=6", x, y)
     }
 
     // MARK: - Long-press menu

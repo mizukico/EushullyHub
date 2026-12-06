@@ -272,15 +272,17 @@ check("floating row has eight cells with the handle", ZControlMetrics.floatingRo
 // The floating row: eight cells with the handle, no repeated glyph, ZS order (#W658 2).
 check("floating cells are eight", ZControlMetrics.floatingRow.count + 1 == 8)
 let floatingIds = ZControlMetrics.floatingRow.map { $0.id }
-check("floating order", floatingIds == ["exit", "fast-forward", "auto", "right-click",
-                                        "session", "settings", "modifier"])
-check("no gamepad slot", !floatingIds.contains("gamepad"))
+check("floating order", floatingIds == ["exit", "session", "fast-forward", "right-click",
+                                        "settings", "gamepad", "modifier"])
+check("gamepad slot restored", floatingIds.contains("gamepad"))
 check("no collapse button in the row", !floatingIds.contains("collapse"))
 let floatingSymbols = ZControlMetrics.floatingRow.map { $0.symbol }
 check("no repeated glyph", Set(floatingSymbols).count == floatingSymbols.count)
 check("settings is sliders", floatingSymbols.contains("slider.horizontal.3"))
 check("modifier is the bug", floatingSymbols.contains("ladybug.fill"))
-check("fast-forward is the running figure", floatingSymbols.contains("figure.run"))
+check("fast-forward is the rewind glyph", floatingSymbols.contains("backward.end.fill"))
+check("settings is sliders", floatingSymbols.contains("slider.horizontal.3"))
+check("modifier is the bug", floatingSymbols.contains("ladybug.fill"))
 
 // Two rotations must not drift// Two rotations must not drift// Two rotations must not drift: the geometry is a pure function of the width.
 let rotated = ZControlMetrics(screenWidth: 874)
