@@ -864,7 +864,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // mouse layer behind and the next case's blank tap became a synthesised click instead of reaching the game
         // (#passthrough 0->0). The state is still written, it is only never restored under -ZControlSelfTest.
         let selfTesting = ProcessInfo.processInfo.arguments.contains("-ZControlSelfTest")
-        mouseMode = !selfTesting && UserDefaults.standard.bool(forKey: mouseKey)
+        let storedMouseMode = UserDefaults.standard.bool(forKey: mouseKey)
+        mouseMode = !selfTesting && storedMouseMode
+        // The acceptance greps this line to tell "the state was clean" from "the state was polluted and is now ignored".
+        NSLog("[ZControl] mouse mode restore=%@ selftest=%@ stored=%@",
+              mouseMode ? "on" : "off", selfTesting ? "yes" : "no", storedMouseMode ? "on" : "off")
         ZControlSpec.scale = ZControlMetrics.scale(forScreenWidth:
             host.view.window?.bounds.width ?? UIScreen.main.bounds.width)
         // Nothing is built here: the first landscape layout builds the chrome exactly once (see rebuildChrome).
