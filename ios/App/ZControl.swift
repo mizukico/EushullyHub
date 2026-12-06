@@ -1752,7 +1752,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// the middle first — without that the engine ignores the wheel, which is why this button looked dead (#W1165 2).
     private func sessionLog() {
         let size = canvas()
-        let (x, y) = (size.width / 2, size.height / 2)
+        let x = Int32(size.width / 2)
+        let y = Int32(size.height / 2)
         ome_input_pointer_move(x, y)
         for _ in 0..<6 { ome_input_mouse_wheel(-120) }
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Session log"))
