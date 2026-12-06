@@ -2389,7 +2389,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // The bridge presses now and releases on the engine's own tick, which is the rule the Switch build follows
         // (main_sdl.c:1568); a timer here cannot know where the tick boundary is (#W1179).
         eushully_ios_click(button, x, y)
-        NSLog("[ZControl] mouse click engine xy=(%d,%d) releaseAfterTick=1 button=%d label=%@",
+        // The release tick count is the bridge's business: it logs `click btn=… releaseAfterTick=…` itself, so a number
+        // written here would contradict it whenever the bridge changes (#W1241).
+        NSLog("[ZControl] mouse click engine xy=(%d,%d) button=%d label=%@",
               x, y, button, label)
     }
 
@@ -2593,10 +2595,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         mouseLayer.onHoldStart = { [weak self] point in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
-            // A held drag owns the button now; drop any click release still pending.
-            self.pendingClickUp?.cancel()
-            self.pendingClickUp = nil
+            // A held drag owns the button now. A click that fired just before still has its release pending inside the
+            // bridge; cancel it so that release cannot come up under the hold. The cancel never sends the up itself
+            // (#W1241), so the button the hold presses stays down on the engine side.
+            let canceled = eushully_ios_click_cancel()
             self.holdButtonDown = true
+            NSLog("[ZControl] mouse hold cancel pending up=%d", canceled)
             self.moveCursor(to: point)
             let (x, y) = self.cursorPixels()
             ome_input_pointer_move(x, y)
