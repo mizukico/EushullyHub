@@ -369,6 +369,14 @@ final class ZGlassSheetHost: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // The warm-up solved the card's frames against the container it was loaded into (the screen, 402 pt); this
+        // appearance lays out against the sheet's own height (381.8 pt), so those frames are 20 pt stale. Dropping them
+        // here — once the presentation controller has sized this view — makes the first layout below solve at the
+        // sheet's size instead of reusing the screen result and stepping 347 -> 327 after the card is already visible.
+        // The warm-up's render is already done, so nothing is lost by dropping the frames.
+        card.frame = .zero
+        card.setNeedsLayout()
+        view.setNeedsLayout()
         // Where the present stopped spending time: the UIKit transition ends here, the SwiftUI content lays out after.
         if ZControlOverlay.perfTrace, presentAnchor > 0 {
             let now = CACurrentMediaTime()
@@ -2028,15 +2036,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1))
         _ = renderer.image { context in
             card.view.layer.render(in: context.cgContext)
-        }
-        // The warm-up lays the card out against the container it was loaded into (the screen, 402 pt), while the sheet
-        // gives it a 20.2 pt shorter view (381.8 pt). The frames left behind by the warm-up were reused for the first
-        // layout passes of the present, so the content height stepped 347 -> 327 after the card had already appeared.
-        // Clearing them makes the first present layout solve at the real sheet height. A card that is already on
-        // screen (the warm-up after the first appear) keeps its frames.
-        if card.view.window == nil {
-            card.view.frame = .zero
-            card.view.setNeedsLayout()
         }
     }
 
