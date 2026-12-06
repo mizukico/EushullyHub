@@ -1,7 +1,6 @@
 import Foundation
-#if os(iOS)
+// Unconditional: a type in this file conforms to `View`, so the import must not sit behind a platform check (#W1073).
 import SwiftUI
-#endif
 
 struct PadAction: Codable, Hashable {
     enum Kind: String, Codable, CaseIterable {
@@ -125,6 +124,12 @@ enum GamepadProfiles {
     static func reset(_ game: String?) { UserDefaults.standard.removeObject(forKey: key(game)) }
 }
 
+/// Identifies the slot being edited.
+struct SlotEdit: Identifiable {
+    let id: String
+}
+
+#if os(iOS)
 /// One slot's editor, as a page of its own: a distinct type forces SwiftUI to build a new view when the page switches
 /// (#W1051 2).
 struct SlotEditorPage: View {
@@ -152,12 +157,6 @@ struct SlotEditorPage: View {
     }
 }
 
-/// Identifies the slot being edited.
-struct SlotEdit: Identifiable {
-    let id: String
-}
-
-#if os(iOS)
 struct GamepadSettingsView: View {
     let gameID: String?
     var onSave: (() -> Void)? = nil
