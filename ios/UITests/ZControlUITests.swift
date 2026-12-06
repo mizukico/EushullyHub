@@ -344,6 +344,78 @@ final class ZControlUITests: XCTestCase {
         XCTAssertEqual(after.midX > screen.width / 2, !onRight,
                        "拖动后应吸附到屏幕另一侧，实际 midX=\(after.midX)（屏幕宽 \(screen.width)）")
     }
+    /// 拖动跟手（逐段采样）：切到悬浮形态（松手不吸附），每段 45pt，段后读白条 frame，
+    /// 要求每段 |手指位移 − 白条位移| ≤ 12pt，且不允许连续两段白条都不动。
+    func test_bar_drag_follow_error_stepwise() {
+        // 1) 切悬浮：长按 → 菜单里点 float
+        var frame = requireBar()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
+        Thread.sleep(forTimeInterval: 0.6)
+        let float = app.buttons["float"]
+        XCTAssertTrue(float.waitForExistence(timeout: 5), "长按菜单里没有 float，无法切到悬浮形态")
+        float.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        save("floating-before-steps")
+
+        let stepSize: CGFloat = 45
+        var errors: [CGFloat] = []
+        var previous = element("zcontrol.bar").frame
+        for step in 0..<6 {
+            let from = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: previous.midX, dy: previous.midY))
+            let to = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: previous.midX - stepSize, dy: previous.midY))
+            from.press(forDuration: 0.1, thenDragTo: to)
+            Thread.sleep(forTimeInterval: 0.15)
+            let now = element("zcontrol.bar").frame
+            let moved = abs(now.midX - previous.midX) + abs(now.midY - previous.midY)
+            errors.append(abs(moved - stepSize))
+            print("DRAG-STEP \(step) finger=\(Int(stepSize))pt bar=\(Int(moved))pt error=\(Int(abs(moved - stepSize)))pt")
+            previous = now
+        }
+        save("floating-after-steps")
+        guard let worst = errors.max() else { return }
+        print("DRAG-FOLLOW worst=\(Int(worst))pt errors=\(errors.map { Int($0) })")
+        XCTAssertLessThanOrEqual(worst, 12, "跟手误差最大 \(Int(worst))pt > 12pt：\(errors.map { Int($0) })")
+        for index in 1..<errors.count where errors[index] > 40 && errors[index - 1] > 40 {
+            XCTFail("连续两段白条几乎没动（第 \(index-1)/\(index) 段）：\(errors.map { Int($0) })")
+            return
+        }
+    }
+
+    /// 展开首帧耗时：点白条 → probe.expanded 变 true 的时间，连测 3 次取最差，要求 ≤250ms。
+    func test_bar_expand_first_frame_latency() {
+        var worst: Double = 0
+        for attempt in 0..<3 {
+            var frame = element("zcontrol.bar").frame
+            if probeJSON()?["expanded"] as? Bool == true {          // 先确保收起
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+                Thread.sleep(forTimeInterval: 0.8)
+                frame = element("zcontrol.bar").frame
+            }
+            let start = Date()
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            var latency: Double = -1
+            while Date().timeIntervalSince(start) < 1.5 {
+                if probeJSON()?["expanded"] as? Bool == true {
+                    latency = Date().timeIntervalSince(start)
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            print("EXPAND-LATENCY attempt \(attempt): \(latency < 0 ? ">1500" : String(Int(latency * 1000)))ms")
+            XCTAssertGreaterThan(latency, 0, "第 \(attempt + 1) 次点击后 1.5s 内 expanded 没变 true")
+            worst = max(worst, latency)
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()   // 收起
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        print("EXPAND-LATENCY worst=\(Int(worst * 1000))ms")
+        XCTAssertLessThanOrEqual(worst, 0.250, "展开首帧耗时 \(Int(worst * 1000))ms > 250ms")
+    }
     /// 点白条一下，必须展开成 7 个按钮。
     func test_bar_tap_expands_buttons() {
         _ = requireBar()

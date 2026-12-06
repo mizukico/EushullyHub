@@ -14,6 +14,8 @@ import sys
 EXPECTATIONS = {
     "test_self_test_mode_exposes_control_layer": "`-ZControlSelfTest 1` 进 mock 画面，控制层挂上来（zcontrol.mockgame / zcontrol.bar 都在，白条几何非零）",
     "test_bar_drag_follows_finger": "按住白条拖到屏幕另一侧，白条中心位移 ≥150pt（松手会吸附最近的边）",
+    "test_bar_drag_follow_error_stepwise": "悬浮形态逐段拖 45pt：每段 |手指位移−白条位移| ≤12pt，不允许连续两段不动",
+    "test_bar_expand_first_frame_latency": "点白条 → expanded=true 的耗时，连测 3 次取最差 ≤250ms",
     "test_bar_drag_from_inner_point": "从触摸带内侧（离屏幕边缘约 20pt）拖到另一侧 → 白条位移 ≥150pt",
     "test_bar_drag_from_left_edge": "移到左边缘后从屏幕内起拖回中央 → 白条吸附到右边，位移 ≥150pt",
     "test_right_edge_two_columns": "贴右：竖排两列 4+3、x 两值（中心距 60±1.5）、第二列 y 偏 30±1",
