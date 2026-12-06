@@ -2034,7 +2034,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let card = ZGlassSheetHost(title: title, content: content)
         card.modalPresentationStyle = .pageSheet
         if let presentation = card.sheetPresentationController {
-            presentation.detents = [.medium(), .large()]
+            // One detent only, and it is the largest, so the card's size is the warmed one (see presentGlassSheet).
+            presentation.detents = [.large()]
             presentation.prefersGrabberVisible = false
             presentation.preferredCornerRadius = ZControlSpec.pt(18)
         }
@@ -2506,7 +2507,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         card.modalPresentationStyle = .pageSheet
         if let presentation = card.sheetPresentationController {
-            presentation.detents = [.medium(), .large()]
+            // The card is warmed at the presenting view's bounds, which is exactly the maximum-detent geometry. With
+            // [.medium(), .large()] the sheet laid out at the max height first and then shrank to medium, so the first
+            // present logged two card sizes (384 -> 364, content 347 -> 327) and the content visibly jumped ~20 pt
+            // after the card had already appeared. One large detent is the final height from the first layout on; in
+            // landscape the two detents differ by 20 pt, so nothing visible is lost.
+            presentation.detents = [.large()]
             presentation.prefersGrabberVisible = false
             presentation.preferredCornerRadius = ZControlSpec.pt(18)
         }
