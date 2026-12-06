@@ -30,7 +30,7 @@ Debug 那几轮的数只作对照，不作结论。
 | 4 | **展开首帧** | `probe.expandMs`（App 侧 tap→expanded 发布）+ `probe.expandAnimMs`（动画时长） | **App**（可信） | **expandMs ≤50ms、expandAnimMs ≤250ms** | NODATA（旧字段不存在） | NODATA（`8b7f3fd` 无此字段） | ⏳ 待新冻结点（含 `1f6df84`） |
 | 4b | ~~展开首帧（旧量法）~~ | 外部：tap → 读 probe 变 true | XCUITest（不可信） | —— | 593/558/453ms | 417/381/671ms | ⛔️ **作废**：含定位/打断检查/合成/idle；671ms 里 270ms 是 `Check for interrupting elements` |
 | 5a | 攻略胶囊尺寸 | `zguide.capsule` 的 AX frame（收起后） | App（AX） | 52×52 | NODATA | **52.0 × 52.0**（x=11.169, y=215.010，run `47682022439`） | ✅ 通过 |
-| 5b | 攻略胶囊左右钳制 | 拖到最左/最右松手后 `minX` / 右边距 | App（AX） | 2pt | NODATA | **驱动不可达**：合成拖拽两次后 x 仍是 11.169；`isHittable` 前置断言已加 | ⚠️ 测试侧，修驱动后重判 |
+| 5b | 攻略胶囊左右钳制 | 拖到最左/最右松手后 `minX` / 右边距 | App（AX） | 2pt | NODATA | **驱动待复验（NODATA）**：已确认是坐标空间问题（请求 (37.17,241.01) → app 收到 (161,37) = `(H−y, x)`）；`559a803` 改用元素归一化坐标 + 逆变换，等下次全量 | ⏳ 驱动待复验 |
 | 5b | 悬浮图标几何/钳制 | `zcontrol.bar` AX frame + 拖到边后 `minX` | App（AX） | 52×52；2pt | 52×52；x=2.00 | **52×52；x=2.00** | ✅ 通过 |
 | 6 | PDF 打开/渲染/横向 | `[ZGuide] open kind=pdf … pageCount=`、`pdf renderer=…`、`pdfScroll … hScroll=` | App 日志 | kind=pdf、pageCount≥1、zoom=1.00 时 hScroll=no | 通过 | **通过** | ✅ 通过 |
 | 7 | PDF 滚动帧间隔 | 需 `refreshFrameStats()` 滚动期间发布（现只在白条拖动结束，ZControl.swift:1776） | App | max ≤33ms、p99 ≤17ms | NODATA | **缺钩子，NODATA** | 🕳 缺钩子，不判产品掉帧 |
