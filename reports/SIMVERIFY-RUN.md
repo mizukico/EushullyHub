@@ -268,3 +268,21 @@ App 这版把日志补齐了（`sheet first frame ms=` / `sheet present ms=… c
 另外两条：
 - `test_bar_expand_first_frame_latency`：点白条到 `probe.expanded=true` 用了 **988ms**（>250ms）。可能是 probe 更新滞后，也可能是展开真的慢，待查。
 - `test_bar_drag_follow_error_stepwise`：逐段误差 `[0, 10, 41, 41, 41, 41]`（沿用上一轮）。
+
+## run 47640671385 · baseline `0f80e96` · 38 条 32 通过 / 6 失败
+
+**鼠标单击（本轮主项）✅**
+```
+11:19:40.059 [ZControl] mouse click -> engine xy=(799,300) dt=67ms travel=0.0 tap=1
+11:19:40.060 [ZControl] mouse up dt=67ms travel=0.0pt tap=1
+```
+轻点 travel = **0.0pt < 2pt**、tap=1、引擎收到坐标 → 识别器竞争那套问题在本版不复现。
+
+**玻璃卡缓存 ✅**：整份 app.log 里 `glass asset rendered` 只出现 **1 次**（`key=dark-10-3.0`），之后全部走缓存。
+
+**顺带量到的三项（都还没达标，供前端参考）**
+- `sheet first frame ms` = **311.4 / 311.4 / 311.4**（三次相同，可能没按次重置）——比 `7a03aa4` 的 488ms 有改善，但离 120ms 还远。
+- 帧间隔：`frameMaxMs/frameP1LowMs` 只在带 **`-ZPerfTrace 1`** 时才统计，我的用例没带 → NODATA；下轮补上。
+- **`frameP1LowMs` 取错了分位**：代码是 `index = Int(count * 0.01)` 取升序第 1% —— 那是**最快**的帧；"1% low" 要取 **99% 分位**（`Int(count * 0.99)`），否则永远偏乐观。
+- PDF：`[ZGuide] selftest open …/EushullyHub.app/sample.pdf` 说明**文件找到了也开了**，但 `zguide.capsule` 始终不在 AX 里 → 攻略窗口没进无障碍树/没显示，需要前端看。
+- **新回归**：`test_tap_outside_passes_through_game` 点击空白 `passthrough 0 → 0`（之前是 +1），鼠标面/遮罩可能吃掉了外部点击，要查。
