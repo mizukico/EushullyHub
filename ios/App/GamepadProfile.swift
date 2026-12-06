@@ -201,6 +201,9 @@ struct GamepadSettingsView: View {
                     }
             }
             configuration.disabled(gameID != nil && !usesOverride)
+            // Bindings stay editable even when the per-game override is off (they then edit the shared profile):
+            // a disabled row is indistinguishable from a broken tap (#W1062).
+            Section("Bindings") { slotRows }
         }
 
         .onAppear {
@@ -208,6 +211,31 @@ struct GamepadSettingsView: View {
             loaded = true
             profile = GamepadProfiles.load(gameID)
             usesOverride = gameID.map(GamepadProfiles.hasOverride) ?? false
+        }
+    }
+
+    /// The slot rows. The whole row is the hit area and the tap logs before anything else happens, so a run can tell
+    /// "the tap never arrived" from "the page never switched" (#W1062 1).
+    private var slotRows: some View {
+        ForEach(GamepadProfile.slots, id: \.self) { slot in
+            Button {
+                NSLog("[ZControl] slot tap id=%@", slot)
+                editingSlot = SlotEdit(id: slot)
+            } label: {
+                HStack {
+                    Text(slot)
+                    Spacer()
+                    Text(slotSummary(slot)).foregroundColor(.secondary)
+                    Image(systemName: "chevron.right").font(.footnote).foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier(slot)
+            .accessibilityLabel(slot)
+            .accessibilityAddTraits(.isButton)
         }
     }
 
@@ -259,23 +287,6 @@ struct GamepadSettingsView: View {
                 }
                 Slider(value: $profile.deadZone, in: 0...0.85) { Text("Dead zone") }
                 Slider(value: $profile.cursorSpeed, in: 0.2...3) { Text("Cursor speed") }
-                ForEach(GamepadProfile.slots, id: \.self) { slot in
-                    // A plain button that opens the editor as a sheet: no NavigationLink, so the settings view needs no
-                    // navigation container (the container collapsed the hosting view to zero height, #W1019). The row is
-                    // tappable by its own name for the acceptance (#W1016 4).
-                    Button {
-                        editingSlot = SlotEdit(id: slot)
-                    } label: {
-                        HStack {
-                            Text(slot)
-                            Spacer()
-                            Text(slotSummary(slot)).foregroundColor(.secondary)
-                            Image(systemName: "chevron.right").font(.footnote).foregroundColor(.secondary)
-                        }
-                    }
-                    .accessibilityIdentifier(slot)
-                    .accessibilityLabel(slot)
-                }
             }
             Section {
                 Button("Save profile") {
