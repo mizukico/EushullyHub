@@ -23,10 +23,10 @@ Debug 那几轮的数只作对照，不作结论。
 | 2b | **样本间隔折算**：lag ≤1.5×(速度×16.7ms) | 需 `.changed` 样本到达间隔日志 | App | 不超 1.5 帧位移 | NODATA | **NODATA**（不得拿 lag 反推） | ⏳ 待钩子 |
 | 2c | 参考：每次拖拽峰值 `followMaxError` | `drag ended … followMaxError=` | App | 不作判据 | free p50 0.00 / p95 18.67 / max 28.67 | free p50 9.33 / p95 28.33 / max 28.33 | 🔎 仅记录 |
 | 2d | 净位移（sanity） | 测试自己量 | XCUITest | 不作判据 | 45/45/45/29→钳 | 45/45/45/29→钳 | —— |
-| 3a | **卡片首帧** | App 侧 `[ZPerf] sheet firstLayout t=… dt=`（present → 首次 viewDidLayoutSubviews），`check_sheet_layout.py` 判 | **App 日志**（可信） | ≤120ms | 无该钩子 | **74.5ms**（run `47684866911`，环境异常，见第六节） | ✅ 数值达标 |
+| 3a | **卡片首帧** | App 侧 `[ZPerf] sheet firstLayout t=… dt=`（present → 首次 viewDidLayoutSubviews），`check_sheet_layout.py` 判 | **App 日志**（可信） | ≤120ms；**本批例外**：进程内第一次 present 的 ~195ms 是「零跳变」换来的**已知取舍**（产品裁决，见 RUN.md），不判红；第 2/3 次 present 应**无 layout** | 无该钩子 | 首次 195.6ms（已知取舍）、第 2/3 次无 layout（run `47689420101`） | ⚠️ 按已知取舍记，不判红 |
 | 3d | **转场 vs 内容首排** | 每 run 必报 `[ZPerf] sheet willAppear dt=`、`[ZPerf] sheet firstLayout dt=` 及两者差（content-arrange-gap） | **App 日志** | gap 越小越好；缺日志＝缺钩子 | 无该钩子 | 42.7/74.5（gap 31.8）、10.8/71.6（60.8）、8.1/73.2（65.1） | 🔎 已入库，缺则报缺钩子 |
 | 3b | 内容稳定（旧 `sheetFirstFrameMs`） | `probe.sheetFirstFrameMs` / `sheet first frame ms=` | **App**（可信） | 参考值，不判红 | 229.3（陈旧读数） | **204.5ms** | 🔎 仅参考 |
-| 3c | **卡片不得跳变** | 同一次 present 内**内容高序列只有一种值**（`sheet host … content=` 的 h）；layout 条数只报不判（同尺寸重复布局无害） | **App 日志** | 内容高恒定 | 347/347/327（两种） | **347/347/327（两种）** | ❌ 未达标（产品侧 `.large()`/custom detent 修，须先用日志证明内容高恒定） |
+| 3c | **卡片不得跳变** | 同一次 present 内**内容高序列只有一种值**（`sheet host … content=` 的 h）；layout 条数只报不判（同尺寸重复布局无害） | **App 日志** | 内容高恒定（本批预热按 sheet 高度摆，恒为 **347**；判据是「单值」，不是 327） | 347/347/327（两种） | **326.667 单值**（`a2933e6`/`47689420101`，B 方案后） | ⏳ 待 `5df2273` 全量复核（预期单值 347） |
 | 4 | **展开首帧** | `probe.expandMs`（App 侧 tap→expanded 发布）+ `probe.expandAnimMs`（动画时长） | **App**（可信） | **expandMs ≤50ms、expandAnimMs ≤250ms** | NODATA（旧字段不存在） | NODATA（`8b7f3fd` 无此字段） | ⏳ 待新冻结点（含 `1f6df84`） |
 | 4b | ~~展开首帧（旧量法）~~ | 外部：tap → 读 probe 变 true | XCUITest（不可信） | —— | 593/558/453ms | 417/381/671ms | ⛔️ **作废**：含定位/打断检查/合成/idle；671ms 里 270ms 是 `Check for interrupting elements` |
 | 5a | 攻略胶囊尺寸 | `zguide.capsule` 的 AX frame（收起后） | App（AX） | 52×52 | NODATA | **52.0 × 52.0**（x=11.169, y=215.010，run `47682022439`） | ✅ 通过 |
