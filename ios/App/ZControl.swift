@@ -360,6 +360,8 @@ final class ZGlassSheetHost: UIViewController {
     /// Set by the overlay right before each present; the zero point for the two `-ZPerfTrace` timing lines below.
     var presentAnchor: CFTimeInterval = 0
     private var loggedFirstLayout = false
+    /// The first present of a process is the only one whose warmed frames are stale; it forces one solve (see below).
+    private var didFirstPresentLayout = false
 
     /// A reused card has to report its first frame again on the next present (#W1172 follow-up).
     func resetFirstAppear() {
@@ -369,10 +371,28 @@ final class ZGlassSheetHost: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // Only the first present in a process is dirty: the warm-up solved the card against the screen (402 pt), so the
+        // first layout of the first present reused that solution and the content showed 347 before stepping to 327.
+        // The 2nd/3rd presents were already single-pass and clean, so they are left alone.
+        // Writing `card.frame` here would be pointless — the card is laid out by constraints
+        // (translatesAutoresizingMaskIntoConstraints = false), so the next pass overwrites any frame — which is why the
+        // warm-up-side fix never worked. Force the constraint solve instead, before the first visible frame, so the
+        // card and its content are computed once at whatever size the sheet has by now.
+        let forced = !didFirstPresentLayout
+        if forced {
+            didFirstPresentLayout = true
+            view.setNeedsUpdateConstraints()
+            view.updateConstraintsIfNeeded()
+            view.layoutIfNeeded()
+        }
         // Where the present stopped spending time: the UIKit transition ends here, the SwiftUI content lays out after.
+        // `bounds` and `forced` are logged so one run settles whether the sheet's own size was known this early: if the
+        // forced solve ran on a 402 pt bounds, this approach cannot work and the next step is the fixed-height detent.
         if ZControlOverlay.perfTrace, presentAnchor > 0 {
             let now = CACurrentMediaTime()
-            NSLog("[ZPerf] sheet willAppear t=%.3f dt=%.1fms", now, (now - presentAnchor) * 1000)
+            NSLog("[ZPerf] sheet willAppear t=%.3f dt=%.1fms bounds=%@ forced=%@",
+                  now, (now - presentAnchor) * 1000, NSCoder.string(for: view.bounds),
+                  forced ? "yes" : "no")
         }
     }
 
@@ -2028,15 +2048,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1))
         _ = renderer.image { context in
             card.view.layer.render(in: context.cgContext)
-        }
-        // The warm-up lays the card out against the container it was loaded into (the screen, 402 pt), while the sheet
-        // gives it a 20.2 pt shorter view (381.8 pt). The frames left behind by the warm-up were reused for the first
-        // layout passes of the present, so the content height stepped 347 -> 327 after the card had already appeared.
-        // Clearing them makes the first present layout solve at the real sheet height. A card that is already on
-        // screen (the warm-up after the first appear) keeps its frames.
-        if card.view.window == nil {
-            card.view.frame = .zero
-            card.view.setNeedsLayout()
         }
     }
 
