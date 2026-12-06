@@ -1120,7 +1120,15 @@ final class ZGlassButton: UIButton {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard hitBand > 0 else { return super.point(inside: point, with: event) }
         let band = max(hitBand, max(bounds.width, bounds.height))
-        return bounds.insetBy(dx: (bounds.width - band) / 2, dy: (bounds.height - band) / 2).contains(point)
+        let inside = bounds.insetBy(dx: (bounds.width - band) / 2, dy: (bounds.height - band) / 2).contains(point)
+        // The capsule is the only ZGlassButton with a hit band, and this is the last place a touch can be turned away:
+        // logging the answer shows whether a synthetic touch ever reached the capsule at all, which the overlay's own
+        // hitTest cannot tell when the point misses it (2026-12-07: a drag that never arrived left no gesture log).
+        if ZControlOverlay.perfTrace {
+            NSLog("[ZGuide] capsule point inside=%@ p=(%.1f,%.1f) bounds=%@",
+                  inside ? "yes" : "no", point.x, point.y, NSCoder.string(for: bounds))
+        }
+        return inside
     }
 
     init(symbol: String, label: String) {

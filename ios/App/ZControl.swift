@@ -812,6 +812,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     // Long-press menu
     private let menu = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
     private let menuStack = UIStackView()
+    /// The form the menu rows were built for, and the height their first layout measured: both let a long press re-place
+    /// an already-built menu instead of rebuilding six buttons inside the frame that opens it (2026-12-07).
+    private var menuRowsForm: ZForm?
+    private var cachedMenuHeight: CGFloat?
 
     // Control panel
     private let panel = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
@@ -1687,8 +1691,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             let dt = link.timestamp - dragTickTimestamp
             dragFrameIntervals.append(dt)
             // A gap this long is a hitch, not a frame: it is logged with the clock it happened at, so a later run can
-            // line it up with a touch-sample gap or a menu appearing rather than guessing which frame it was.
-            if ZControlOverlay.perfTrace && dt > 0.05 {
+            // line it up with a touch-sample gap or a menu appearing rather than guessing which frame it was. 20 ms is
+            // the threshold that catches the ~36 ms menu-open frame the 50 ms gate used to miss.
+            if ZControlOverlay.perfTrace && dt > 0.02 {
                 NSLog("[ZControl] drag hitch dt=%.1fms", dt * 1000)
             }
         }
@@ -1951,6 +1956,19 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             menuStack.bottomAnchor.constraint(equalTo: menu.contentView.bottomAnchor, constant: -ZControlSpec.menuPadding)
         ])
         addSubview(menu)
+        // The rows depend on the form and their sizes on the design scale, so they are built with the chrome — never
+        // inside the long press, where six configured buttons cost a frame.
+        menuRowsForm = nil
+        cachedMenuHeight = nil
+        ensureMenuRows()
+    }
+
+    /// Builds the rows only when the form changed. A new form (side bar vs floating) is the one thing that changes them.
+    private func ensureMenuRows() {
+        guard menuRowsForm != form else { return }
+        menuRowsForm = form
+        rebuildMenu()
+        cachedMenuHeight = nil
     }
 
     private func rebuildMenu() {
@@ -1986,7 +2004,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     private func openMenu() {
         if !menu.isHidden { closeMenu(); return }
-        rebuildMenu()
+        ensureMenuRows()
         placeMenu()
         menu.alpha = 1          // a warm frame that is still running must not leave the menu at 1 % alpha
         menu.isHidden = false
@@ -2006,9 +2024,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let safe = physicalBounds
         let width = min(max(ZControlSpec.menuWidthMin, safe.width * ZControlSpec.menuWidthShare),
                         ZControlSpec.menuWidthMax)
-        menuStack.layoutIfNeeded()
-        let height = menuStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
-            + ZControlSpec.menuPadding * 2
+        // The rows do not change between long presses, so their fitting height is measured once. Measuring it again in
+        // every open was the other half of the frame that took 36.1 ms.
+        if cachedMenuHeight == nil {
+            menuStack.layoutIfNeeded()
+            cachedMenuHeight = menuStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
+                + ZControlSpec.menuPadding * 2
+        }
+        let height = cachedMenuHeight ?? 0
         var x = bar.frame.minX - width - ZControlSpec.expandedGap
         if x < safe.minX { x = bar.frame.maxX + ZControlSpec.expandedGap }
         if x + width > safe.maxX { x = safe.maxX - width }
