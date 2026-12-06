@@ -1584,6 +1584,29 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         dragLink?.isPaused = false
     }
 
+    /// Whether the menu's glass has been through its first composite; the warm-up runs once per process.
+    private var menuGlassWarmed = false
+
+    /// The long-press menu is a live `UIVisualEffectView`, and its first on-screen composite is what cost 44-156 ms on
+    /// 27 of 45 first long presses: the blur pipeline of that material is built then. Warming it here, on the chrome
+    /// build's quiet path, moves that cost to the launch; the menu goes on screen for a few frames at 1 % alpha, which
+    /// over the game is not visible. Hiding it in this same runloop turn would leave nothing for the render server to
+    /// composite, so the pipeline would stay cold — the hide follows one turn later, and the alpha is restored with it.
+    private func warmMenuGlass() {
+        guard !menuGlassWarmed else { return }
+        menuGlassWarmed = true
+        rebuildMenu()
+        placeMenu()
+        menu.alpha = 0.01
+        menu.isHidden = false
+        NSLog("[ZControl] menu glass warm frame")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.menu.alpha = 1
+            self.menu.isHidden = true
+        }
+    }
+
     private func stopDragLink() {
         // Keep the clock alive (paused) so the next drag starts immediately.
         dragLink?.isPaused = true
@@ -1913,6 +1936,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         if !menu.isHidden { closeMenu(); return }
         rebuildMenu()
         placeMenu()
+        menu.alpha = 1          // a warm frame that is still running must not leave the menu at 1 % alpha
         menu.isHidden = false
         // The first frame that has to composite the menu's live blur: logs the moment so a later run can line a
         // `drag hitch` line up with it instead of guessing which frame the long press cost.
@@ -2010,6 +2034,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         prebuildSheets()
         startFrameSampler()
         prepareDragChrome()
+        warmMenuGlass()
     }
 
     private func setForm(_ next: ZForm) {
