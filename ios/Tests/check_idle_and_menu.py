@@ -121,6 +121,14 @@ def main() -> int:
     if ".sheet(item: $editingSlot)" in pad:
         problems.append("slot editor is in the card: it still presents a sheet")
 
+
+    if "struct SlotEditorPage" not in pad:
+        problems.append("slot editor is its own page: SlotEditorPage is missing")
+    if '.id(editingSlot?.id ?? "slot-list")' not in pad:
+        problems.append("slot editor page switches identity: the explicit .id is missing")
+    if "slot editor open id=%@" not in pad:
+        problems.append("slot editor logs its branch: the open log line is missing")
+
     for problem in problems:
         print("VIOLATION", problem)
     print(f"{'FAIL' if problems else 'PASS'} ({len(problems)} problem(s))")

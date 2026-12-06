@@ -125,7 +125,34 @@ enum GamepadProfiles {
     static func reset(_ game: String?) { UserDefaults.standard.removeObject(forKey: key(game)) }
 }
 
-/// Identifies the slot being edited, for `.sheet(item:)`.
+/// One slot's editor, as a page of its own: a distinct type forces SwiftUI to build a new view when the page switches
+/// (#W1051 2).
+struct SlotEditorPage: View {
+    let slot: String
+    @Binding var action: PadAction
+    let onBack: () -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                Button(action: onBack) {
+                    Label(HubLanguage.text("Back"), systemImage: "chevron.left")
+                }
+                .accessibilityIdentifier("action-editor-back")
+            }
+            Section(slot) {
+                ActionEditor(action: $action)
+            }
+        }
+        .accessibilityIdentifier("action-editor")
+        .onAppear {
+            // The log line settles "did the branch really switch?" without reading pixels (#W1051 3).
+            NSLog("[ZControl] slot editor open id=%@ kind=%@", slot, action.kind.rawValue)
+        }
+    }
+}
+
+/// Identifies the slot being edited.
 struct SlotEdit: Identifiable {
     let id: String
 }
@@ -141,29 +168,22 @@ struct GamepadSettingsView: View {
     @State private var editingSlot: SlotEdit?
 
     var body: some View {
-        if let editing = editingSlot {
-            // The editor replaces the list inside the same card: no second presentation layer, so it cannot be swallowed
-            // by the page sheet that hosts the card (#W1036 A).
-            Form {
-                Section {
-                    Button {
-                        editingSlot = nil
-                    } label: {
-                        Label(HubLanguage.text("Back"), systemImage: "chevron.left")
-                    }
-                    .accessibilityIdentifier("action-editor-back")
-                }
-                Section(editing.id) {
-                    ActionEditor(action: Binding(
-                        get: { profile.binding(for: editing.id) },
-                        set: { profile.bindings[editing.id] = $0 }
-                    ))
-                }
+        // Two different page types plus an explicit identity: the branches must not be treated as one view. With a bare
+        // `if` the state changed but the Form was never rebuilt (the acceptance's screenshot after tapping A was
+        // byte-identical to the list) (#W1051).
+        Group {
+            if let editing = editingSlot {
+                SlotEditorPage(slot: editing.id,
+                               action: Binding(
+                                   get: { profile.binding(for: editing.id) },
+                                   set: { profile.bindings[editing.id] = $0 }
+                               ),
+                               onBack: { editingSlot = nil })
+            } else {
+                list
             }
-            .accessibilityIdentifier("action-editor")
-        } else {
-            list
         }
+        .id(editingSlot?.id ?? "slot-list")
     }
 
     private var list: some View {
