@@ -574,3 +574,18 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 - 测试侧已修：① 含 `app.launch()` 重启的用例（PDF、二级页 relaunch、钩子泄漏用例）launch 后重设 `landscapeLeft`；
   ② 新增 `appPoint(_:)`：`app.frame` 若是竖屏空间则按 `(W − y, x)` 旋转后再发触摸；③ 打印 `app.frame` 与 orientation。
 - **5b 不记产品红**；下次全量重跑该项，期望 `capsuleDragged` 触发、胶囊真能移动到左右 2pt。
+
+## run 47698788883 · baseline `078de4d`（测试 `16192e8`）· Release · 定向诊断 · 2 条 1 通过 / 1 失败
+
+**1 长按弹菜单 36ms：不是菜单构建，是“按下那一刻”的两帧**
+- 时间线（`test_bar_drag_from_left_edge`，pid 40025 的那次长按）：`drag began 20:47:08.985` → `drag hitch dt=38.1ms @20:47:08.989（+4ms）`、`dt=28.6ms @20:47:09.035（+50ms）` → `menu open 20:47:10.050（+1.065s）`，**menu open 前后没有任何 hitch**。
+- 时钟：`drag frames max=38.1ms p99=38.1ms count=93`（长按段）与 `16.7/16.7 count=139`（长拖段）。
+- 结论：`078de4d`（菜单行预建 + 高度缓存）没有压掉这 36–38ms，因为它不在菜单构建路径上；成本发生在**手指按下后的前两帧**（怀疑是白条栅格化/放大动画起手），`menu open` 那一刻是干净的。36ms 不是“菜单进场下限”，归因要改到 press-down 路径。
+
+**2 胶囊 5b：仍未触发任何胶囊手势，但这次拿到了坐标空间的硬证据**
+- `app.frame=(0,0,874,402)`、`orientation=3`（横屏）；`capsule=(11.169,215.010,52,52)`。
+- 请求点 (37.17,241.01)（胶囊中心，app 坐标）时，app 收到的是 **(161,37)** —— 正好 `(H − y, x)`，H=402。也就是说 **XCUITest 的 `withOffset` 空间与 app 的坐标空间相差一次 90° 旋转**。
+- `[ZGuide] capsule point inside=no` 为主（`p=(149.8,-177.8)` 等），偶有 `inside=yes p=(5.2,46.8)`（那是 hittability 探测）；`capsule dragged/tapped/held` 仍 **0 条**。
+- 测试侧已改两处：① 胶囊拖拽改用**元素自身的归一化坐标**（不经 app 绝对坐标空间）；② `appPoint()` 换成逆变换 `(y, H − x)` 备用，并打印换算。等下一次跑验。
+
+**结论**：菜单那条归因改为「按下瞬间两帧，不在菜单构建」，`078de4d` 对这 36ms 无效；胶囊仍缺一次带新驱动的复跑。

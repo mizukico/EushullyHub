@@ -150,12 +150,14 @@ final class ZControlUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
     }
 
-    /// app.frame 若还是竖屏空间（width < height），绝对坐标要按 (W − y, x) 旋转，否则整体偏 90°。
-    /// 胶囊第五项（左右 2pt）就是被这个坐标空间问题卡住的：触点落在 (161,37)，胶囊在 (11.17,215)–(63.17,267)。
+    /// XCUITest 的 `withOffset` 与 app 自己的坐标空间在横屏下会差一次旋转：
+    /// 实测请求 (37.17, 241.01)（胶囊中心，app 坐标）时，app 收到的是 (161, 37) ——
+    /// 正好是 (H − y, x)（H=402）。要落在 app 坐标 (x,y)，就得请求它的逆 (y, H − x)。
+    /// 竖屏时两者一致，不换算。
     private func appPoint(_ point: CGPoint) -> CGPoint {
         let frame = app.frame
-        guard frame.width < frame.height else { return point }
-        let converted = CGPoint(x: frame.width - point.y, y: point.x)
+        guard frame.width > frame.height else { return point }
+        let converted = CGPoint(x: point.y, y: frame.height - point.x)
         print("ZCONTROL coordinate-space convert app.frame=\(frame.size) \(point) -> \(converted)")
         return converted
     }
@@ -1343,11 +1345,14 @@ final class ZControlUITests: XCTestCase {
         let screenSize = app.frame.size
         XCTAssertTrue(capsule.isHittable, "胶囊不可命中（isHittable=false）：驱动不可达，先别判钳制")
         func dragCapsuleOnce(from start: CGPoint, toX x: CGFloat, dy: CGFloat) {
-            let from = appPoint(start)
-            let to = appPoint(CGPoint(x: x, y: dy))
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.x, dy: from.y))
-                .press(forDuration: 0.3,
-                       thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: to.x, dy: to.y)),
+            // 用元素自己的归一化坐标（XCTest 按 AX frame 解析，天然与界面同向），不再经过 app 的
+            // 绝对坐标空间——横屏下后者与 XCUITest 的 offset 空间差一次旋转（实测请求 (37,241) 落到 (161,37)）。
+            let el = element("zguide.capsule")
+            let from = el.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let to = el.coordinate(withNormalizedOffset:
+                CGVector(dx: (x - el.frame.minX) / max(1, el.frame.width), dy: 0.5))
+            from.press(forDuration: 0.3,
+                       thenDragTo: to,
                        withVelocity: .slow, thenHoldForDuration: 0.15)
             Thread.sleep(forTimeInterval: 0.5)
         }
