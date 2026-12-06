@@ -1358,6 +1358,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// ZS never captured an expansion (its collapse is one frame, ~31 ms), so this 166.6 ms 0.77 -> 1.0 fade is the
     /// closest evidence we have and is kept as-is rather than invented further (#W516 2).
     private func animateExpansion(_ views: [UIView]) {
+        // A layout pass right after the tap (layoutSubviews calls layoutExpanded again, 8-16 ms in) used to reset
+        // alpha/scale and restart this animation, so the column visibly re-grew. Views already animating in are left
+        // alone: the frames have already been placed, only the animation must not start over.
+        if views.contains(where: { $0.layer.animation(forKey: "opacity") != nil
+            || $0.layer.animation(forKey: "transform") != nil }) { return }
         for view in views {
             view.alpha = 0
             view.transform = CGAffineTransform(scaleX: ZControlMetrics.expandScaleFrom,
