@@ -2034,6 +2034,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Forces one full layout and render of a card so the SwiftUI form and the blur are already composed the first time
     /// it is shown; a card that is merely built still pays that cost on the present frame (#W1142 1).
+    ///
+    /// Known trade-off (2026-12-07): warming at the card's usable height (screen minus the 20.2 pt landscape
+    /// home-indicator inset) is what removes the 20 pt content jump (347 -> 327) that used to happen after the card was
+    /// already on screen. The price is that the SwiftUI first layout now lands in the visible path: the first present of
+    /// a process takes 195.6 ms to first layout instead of 31-37 ms. The 2nd and 3rd presents do no layout at all, and
+    /// the jump was judged worse than the delay (pinning the card below the safe area was rejected against ZS, which
+    /// keeps its cards 18.7-33.3 pt off the bottom). Follow-up, if the delay ever matters: find why the present
+    /// re-arranges the hosting view although the warmed geometry already matches, and cut that step.
     private func warmUp(_ card: ZGlassSheetHost) {
         card.loadViewIfNeeded()
         // The sheet hands this view a shorter container than the screen (measured 381.8 pt against a 402 pt screen in
