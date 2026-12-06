@@ -821,8 +821,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
     private var dragFollowError: CGFloat = 0
     private var dragLink: CADisplayLink?
-    /// The pending button-up of a synthesised click; a new click cancels the old release.
-    private var pendingClickUp: DispatchWorkItem?
     /// A hold-drag currently owns the left button (#W1179).
     private var holdButtonDown = false
     /// Last finger position, for relative mouse movement (#W1173 4).
@@ -2388,8 +2386,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// written first, then the button goes down, and the release waits at least one tick.
     private func synthesizeClick(button: Int32, label: String) {
         let (x, y) = cursorPixels()
-        pendingClickUp?.cancel()
-        pendingClickUp = nil
         // The bridge presses now and releases on the engine's own tick, which is the rule the Switch build follows
         // (main_sdl.c:1568); a timer here cannot know where the tick boundary is (#W1179).
         eushully_ios_click(button, x, y)

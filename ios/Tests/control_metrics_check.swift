@@ -42,8 +42,12 @@ check("direction pad width", phone.padWidth, 46.9)
 check("direction pad height", phone.padHeight, 39.1)
 check("guide width", phone.guideWidth, 346.3)
 check("guide height", phone.guideHeight, 279.2)
-check("capsule width", phone.capsuleWidth, 32.4)
-check("capsule height", phone.capsuleHeight, 53.6)
+check("capsule width", phone.capsuleWidth, 52.0)
+check("capsule height", phone.capsuleHeight, 52.0)
+// The capsule is the same floating control as the collapsed icon: one size, one radius (#W…).
+check("capsule and icon share a size",
+      phone.capsuleWidth == phone.floatingSquareSize && phone.capsuleHeight == phone.floatingSquareSize)
+check("capsule and icon share a radius", phone.capsuleRadius == phone.expandRadius)
 
 // The portrait first frame must never be used for the layout: a 402 pt width would give 0.257 and 18 pt buttons.
 let portrait = ZControlMetrics(screenWidth: 402)
@@ -83,7 +87,7 @@ let capsuleRight = phone.capsuleOrigin(barOnLeft: false, screenWidth: 874, scree
 check("capsule x (bar on the right)", capsuleRight.x, 11.2, tolerance: 0.2)
 check("capsule y", capsuleRight.y, 215.0, tolerance: 0.3)
 let capsuleLeft = phone.capsuleOrigin(barOnLeft: true, screenWidth: 874, screenHeight: 402)
-check("capsule x (bar on the left)", capsuleLeft.x, 874 - 32.4 - 11.2, tolerance: 0.3)
+check("capsule x (bar on the left)", capsuleLeft.x, 874 - 52.0 - 11.2, tolerance: 0.3)
 
 // Collapsed is a thin capsule with no glyph (#W358): 6.0 x 64.0 docked, 7.0 x 74.0 floating.
 check("collapsed docked width", phone.collapsedSideWidth, 6.0, tolerance: 0.1)
@@ -176,8 +180,23 @@ check("drag x follows the finger", moved.x - start.x, 100, tolerance: 0.5)
 check("drag y follows the finger", moved.y - start.y, -40, tolerance: 0.5)
 let clamped = phone.draggedOrigin(start: start, translation: CGPoint(x: 1000, y: 0),
                                   size: CGSize(width: 6, height: 64), screen: screen)
-check("drag clamps at the edge", clamped.x, 874 - 6, tolerance: 0.5)
-check("drag never leaves the screen", clamped.x <= 874 - 6 + 0.5)
+check("drag clamps at the edge", clamped.x, 874 - phone.barEdgeInset - 6, tolerance: 0.5)
+check("drag never leaves the screen", clamped.x <= 874 - phone.barEdgeInset - 6 + 0.5)
+
+// One clamp for every floating control (the collapsed icon and the guide capsule): the physical screen, inset by the
+// bar's 2 pt edge rule, applied on every drag sample — so nothing is dragged out and both stop the same distance in.
+let capsuleSize = CGSize(width: phone.capsuleWidth, height: phone.capsuleHeight)
+let clampedLeft = phone.clampedFloatingOrigin(CGPoint(x: -500, y: 900), size: capsuleSize, screen: screen)
+let clampedRight = phone.clampedFloatingOrigin(CGPoint(x: 5000, y: -900), size: capsuleSize, screen: screen)
+check("capsule clamps flush-left to the edge inset", clampedLeft.x, phone.barEdgeInset, tolerance: 0.1)
+check("capsule clamps flush-bottom to the edge inset",
+      402 - (clampedLeft.y + capsuleSize.height), phone.barEdgeInset, tolerance: 0.1)
+check("capsule clamps flush-right to the edge inset",
+      874 - (clampedRight.x + capsuleSize.width), phone.barEdgeInset, tolerance: 0.1)
+check("capsule clamps flush-top to the edge inset", clampedRight.y, phone.barEdgeInset, tolerance: 0.1)
+check("capsule clamp equals the icon clamp",
+      phone.draggedOrigin(start: .zero, translation: CGPoint(x: -500, y: 900), size: capsuleSize, screen: screen)
+        == clampedLeft)
 
 // ZS spec (#W511): bar 6 x 64.3 at 2 pt from the edge, 52 pt buttons at radius 22.7, two columns at x 652 / 712 with a
 // 60 pt pitch and the left column 30 pt lower, the handle 22 x 110.7 with its right edge 77 pt in.

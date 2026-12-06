@@ -399,7 +399,8 @@ final class ZGuideView: UIView {
         let drag = UIPanGestureRecognizer(target: self, action: #selector(capsuleDragged(_:)))
         button.addGestureRecognizer(drag)
         if let stored = defaults.string(forKey: capsuleKey), let origin = parsePoint(stored, safe: physicalBounds) {
-            button.frame.origin = origin
+            // A place saved under the old 32.4 x 53.6 size would now hang off the edge: the same clamp answers it.
+            button.frame.origin = capsulePlacedOrigin(origin, size: button.bounds.size)
         }
         capsuleOrigin = button.frame.origin
         addSubview(button)
@@ -425,19 +426,24 @@ final class ZGuideView: UIView {
 
     @objc private func capsuleDragged(_ recognizer: UIPanGestureRecognizer) {
         guard let capsule else { return }
-        let translation = recognizer.translation(in: self)
         if recognizer.state == .began { capsuleOrigin = capsule.frame.origin }
+        let translation = recognizer.translation(in: self)
+        let target = CGPoint(x: capsuleOrigin.x + translation.x, y: capsuleOrigin.y + translation.y)
+        // The collapsed-icon clamp, on every sample: the capsule used to clamp to the safe area and only on release, so
+        // it could be dragged out mid-gesture and stopped short of both screen edges.
         if recognizer.state == .changed {
-            capsule.frame.origin = CGPoint(x: capsuleOrigin.x + translation.x,
-                                           y: capsuleOrigin.y + translation.y)
+            capsule.frame.origin = capsulePlacedOrigin(target, size: capsule.bounds.size)
         }
         if recognizer.state == .ended || recognizer.state == .cancelled {
-            let safe = safeBounds
-            capsule.frame.origin = CGPoint(
-                x: min(max(safe.minX, capsule.frame.minX), safe.maxX - capsule.frame.width),
-                y: min(max(safe.minY, capsule.frame.minY), safe.maxY - capsule.frame.height))
+            capsule.frame.origin = capsulePlacedOrigin(target, size: capsule.bounds.size)
             defaults.set("\(capsule.frame.minX),\(capsule.frame.minY)", forKey: capsuleKey)
         }
+    }
+
+    /// The one place the capsule gets its position: the physical screen plus the shared floating-control clamp, so it
+    /// cannot disagree with the collapsed icon.
+    private func capsulePlacedOrigin(_ origin: CGPoint, size: CGSize) -> CGPoint {
+        ZControlSpec.metrics.clampedFloatingOrigin(origin, size: size, screen: physicalBounds)
     }
 
     private func toggleCapsuleMenu() { showCapsuleMenu(capsuleMenu == nil) }
