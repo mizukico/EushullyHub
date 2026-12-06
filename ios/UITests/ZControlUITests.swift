@@ -1098,8 +1098,10 @@ final class ZControlUITests: XCTestCase {
         if xs.count >= 2 {
             XCTAssertEqual(xs[1] - xs[0], 60.3, accuracy: 1.0, "行内 pitch 应 60.3±1，实际 \(xs[1] - xs[0])")
         }
-        if let lastRight = rowOne.map({ $0.maxX }).max() {
-            XCTAssertEqual(lastRight, 646.8, accuracy: 1.5, "第一行末钮右缘应 646.8±1.5，实际 \(lastRight)")
+        if let oneRight = rowOne.map({ $0.maxX }).max(), let twoRight = rowTwo.map({ $0.maxX }).max() {
+            // 8 钮 4+4 后行宽变了，不再写死 646.8 这种绝对坐标；两行右缘差应与左缘差一致（30pt 交错）。
+            XCTAssertEqual(twoRight - oneRight, 30.0, accuracy: 1.5,
+                           "两行右缘差应 30±1.5（交错量），实际 \(twoRight - oneRight)")
         }
         let handle = element("zcontrol.bar.visual").frame
         XCTAssertEqual(handle.width, 112.0, accuracy: 1.0, "把手宽应 112，实际 \(handle.width)")
@@ -1427,7 +1429,12 @@ final class ZControlUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.5)
 
             let shot = XCUIScreen.main.screenshot()
-            guard let cg = shot.image.cgImage else {
+            // 截图可能是「竖屏像素 + 方向标记」，直接读 cgImage 会拿到转过的坐标系；
+            // 先按 app.frame 的尺寸重绘一次，把方向规整过来，点坐标才对得上。
+            let flat = UIGraphicsImageRenderer(size: app.frame.size).image { _ in
+                shot.image.draw(in: CGRect(origin: .zero, size: app.frame.size))
+            }
+            guard let cg = flat.cgImage else {
                 XCTFail("\(name)：截图像素读不出来（cgImage 为 nil）")
                 return nil
             }
