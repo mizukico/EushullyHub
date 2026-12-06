@@ -1320,28 +1320,37 @@ final class ZControlUITests: XCTestCase {
         XCTAssertEqual(capsuleFrame.width, 52.0, accuracy: 1.0, "攻略胶囊宽 \(capsuleFrame.width)pt ≠ 悬浮图标 52pt")
         XCTAssertEqual(capsuleFrame.height, 52.0, accuracy: 1.0, "攻略胶囊高 \(capsuleFrame.height)pt ≠ 悬浮图标 52pt")
         // 拖到最左/最右松手：胶囊与悬浮图标共用 clampedFloatingOrigin（物理屏 + 2pt 内边距），两边距应同为 2pt。
-        // a96a48d 那轮这次拖拽完全没让胶囊动（x 一直 11.169）：先断言「确实动了」，把驱动失败与钳制错误分开。
+        // 口径（2026-12-07）：先断言胶囊可命中、再断言「确实动了」；两次拖拽都不动就判「驱动不可达」，
+        // 这是测试侧问题，不许写成 NODATA，也不许当成钳制错误。
         let screenSize = app.frame.size
-        print("PERF-PDF capsule-hittable=\(capsule.isHittable)")
-        func dragCapsule(toX x: CGFloat, tag: String) -> CGFloat {
-            let before = element("zguide.capsule").frame
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: before.midX, dy: before.midY))
-                .press(forDuration: 0.3,
-                       thenDragTo: app.coordinate(withNormalizedOffset: .zero)
-                           .withOffset(CGVector(dx: x, dy: before.midY)),
-                       withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertTrue(capsule.isHittable, "胶囊不可命中（isHittable=false）：驱动不可达，先别判钳制")
+        func dragCapsuleOnce(from start: XCUICoordinate, toX x: CGFloat, dy: CGFloat) {
+            start.press(forDuration: 0.3,
+                        thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: dy)),
+                        withVelocity: .slow, thenHoldForDuration: 0.15)
             Thread.sleep(forTimeInterval: 0.5)
-            let after = element("zguide.capsule").frame
+        }
+        func moveCapsule(toX x: CGFloat, tag: String) -> CGFloat {
+            let before = element("zguide.capsule").frame
+            dragCapsuleOnce(from: app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: before.midX, dy: before.midY)), toX: x, dy: before.midY)
+            var after = element("zguide.capsule").frame
+            if abs(after.minX - before.minX) < 0.5 {
+                // 第二次：从元素自己的坐标起手，排除坐标换算问题。
+                dragCapsuleOnce(from: element("zguide.capsule").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                                toX: x, dy: before.midY)
+                after = element("zguide.capsule").frame
+            }
             print("PERF-PDF capsule-\(tag) before=\(before.minX) after=\(after.minX) hittable=\(element("zguide.capsule").isHittable)")
+            XCTAssertNotEqual(after.minX, before.minX,
+                              "驱动不可达：两次拖拽后胶囊位移都是 0（x=\(after.minX)），不是钳制错误")
             return after.minX
         }
         let leftBefore = capsule.frame.minX
-        let leftMinX = dragCapsule(toX: 5, tag: "left")
-        XCTAssertNotEqual(leftMinX, leftBefore, "胶囊没跟着拖（x 仍是 \(leftMinX)）：驱动问题，不是钳制问题")
-        XCTAssertEqual(leftMinX, 2.0, accuracy: 1.5, "胶囊拖到最左后距物理边 \(leftMinX)pt ≠ 悬浮图标的 2pt")
+        let leftMinX = moveCapsule(toX: 5, tag: "left")
+        XCTAssertEqual(leftMinX, 2.0, accuracy: 1.5, "胶囊拖到最左后距物理边 \(leftMinX)pt（起点 \(leftBefore)）≠ 悬浮图标的 2pt")
         let rightGapStart = screenSize.width - element("zguide.capsule").frame.maxX
-        let rightMinX = dragCapsule(toX: screenSize.width - 5, tag: "right")
+        let rightMinX = moveCapsule(toX: screenSize.width - 5, tag: "right")
         let rightFrame = element("zguide.capsule").frame
         let rightGap = screenSize.width - rightFrame.maxX
         print("PERF-PDF capsule-right gap=\(rightGap) start-gap=\(rightGapStart) size=\(rightFrame.size) minX=\(rightMinX)")

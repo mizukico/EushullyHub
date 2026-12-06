@@ -28,11 +28,12 @@ Debug 那几轮的数只作对照，不作结论。
 | 3c | **卡片不得跳变** | 同一次 present 内**内容高序列只有一种值**（`sheet host … content=` 的 h）；layout 条数只报不判（同尺寸重复布局无害） | **App 日志** | 内容高恒定 | 347/347/327（两种） | **347/347/327（两种）** | ❌ 未达标（产品侧 `.large()`/custom detent 修，须先用日志证明内容高恒定） |
 | 4 | **展开首帧** | `probe.expandMs`（App 侧 tap→expanded 发布）+ `probe.expandAnimMs`（动画时长） | **App**（可信） | **expandMs ≤50ms、expandAnimMs ≤250ms** | NODATA（旧字段不存在） | NODATA（`8b7f3fd` 无此字段） | ⏳ 待新冻结点（含 `1f6df84`） |
 | 4b | ~~展开首帧（旧量法）~~ | 外部：tap → 读 probe 变 true | XCUITest（不可信） | —— | 593/558/453ms | 417/381/671ms | ⛔️ **作废**：含定位/打断检查/合成/idle；671ms 里 270ms 是 `Check for interrupting elements` |
-| 5 | 攻略胶囊几何 | `zguide.capsule` AX frame + 拖动后距边 | App（AX） | 52×52；左右 2pt | NODATA | **NODATA**（用例在帧断言处先红） | ⏳ 待下一批 |
+| 5a | 攻略胶囊尺寸 | `zguide.capsule` 的 AX frame（收起后） | App（AX） | 52×52 | NODATA | **52.0 × 52.0**（x=11.169, y=215.010，run `47682022439`） | ✅ 通过 |
+| 5b | 攻略胶囊左右钳制 | 拖到最左/最右松手后 `minX` / 右边距 | App（AX） | 2pt | NODATA | **驱动不可达**：合成拖拽两次后 x 仍是 11.169；`isHittable` 前置断言已加 | ⚠️ 测试侧，修驱动后重判 |
 | 5b | 悬浮图标几何/钳制 | `zcontrol.bar` AX frame + 拖到边后 `minX` | App（AX） | 52×52；2pt | 52×52；x=2.00 | **52×52；x=2.00** | ✅ 通过 |
 | 6 | PDF 打开/渲染/横向 | `[ZGuide] open kind=pdf … pageCount=`、`pdf renderer=…`、`pdfScroll … hScroll=` | App 日志 | kind=pdf、pageCount≥1、zoom=1.00 时 hScroll=no | 通过 | **通过** | ✅ 通过 |
 | 7 | PDF 滚动帧间隔 | 需 `refreshFrameStats()` 滚动期间发布（现只在白条拖动结束，ZControl.swift:1776） | App | max ≤33ms、p99 ≤17ms | NODATA | **缺钩子，NODATA** | 🕳 缺钩子，不判产品掉帧 |
-| 8 | PDF 收起→胶囊→回同页 | 需 `probe.guide` frame/ratio/pageIndex | App | 回同一页 | NODATA | **NODATA** | 🕳 缺钩子 |
+| 8 | PDF 收起→胶囊→回同页 | 需 `probe.guide` 的 `frame` / `ratio` / `pageIndex`（自检态恒 null） | App | 回同一页 | NODATA | **缺钩子** | 🕳 缺钩子（前端将在新一批补字段；补上之前一直标缺钩子，不判产品） |
 | 9 | 点空白透传 | `probe.passthrough` / `selftest mock tapped` | App | 点击 +1 | 0→1 | 本轮未跑 | ⏳ 下一批全量补 |
 | 10 | 面板 330.3×357.7、按钮 52×52 | AX frame | App（AX） | 见值 | `d75dfb3` 已验 ✅ | —— | ✅ 历史通过 |
 
