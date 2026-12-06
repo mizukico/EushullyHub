@@ -302,3 +302,14 @@ App 这版把日志补齐了（`sheet first frame ms=` / `sheet present ms=… c
 | PDF 滚动 max/p1low | ≤33/≤17ms | **NODATA**：`[ZGuide] selftest open …/sample.pdf` 有，但 `zguide.capsule` 始终不在 AX | 无数据 | ❌ 打不开/不可见 |
 
 另：`test_tap_outside_passes_through_game` 仍是 `passthrough 0 → 0`（点空白没透传），这是新回归，需要前端查遮罩/鼠标面。
+
+## 流程更正（2026-12-06，IOS移植 定）
+
+**没有人指定「冻结点 commit」之前，不启动任何模拟器 run。**
+- 主 Bot 跟前端确认「本轮全部改完」后会给一个 commit + 一句「这是冻结点」，只有那时才跑；
+- 一次跑全量（三组判据一起），不为单项单独起 run；
+- 跑之前先核对 `headSha` == 冻结点，不一致就不跑；
+- 中间 commit 上的数字一律作废（`0f80e96`、`45c3227`、`2864cbe` 等几轮都属于中间态）。
+
+已按此取消/冻结在跑的 run：本轮无在跑任务，未提交任何中间结果。
+`frameP1LowMs` 的分位错误（取成升序 1% = 最快帧，应为 99% 分位）已转前端，下次用新版按 99% 分位核对。
