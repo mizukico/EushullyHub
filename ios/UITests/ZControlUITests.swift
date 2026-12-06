@@ -395,8 +395,10 @@ final class ZControlUITests: XCTestCase {
         save("floating-after-steps")
         XCTAssertGreaterThanOrEqual(errors.count, 3, "自由段只有 \(errors.count) 段（起点 x=\(previous.minX)）：悬浮图标落点太靠边，测不到跟手")
         guard let worst = errors.max() else { return }
-        print("DRAG-FOLLOW worst=\(Int(worst))pt errors=\(errors.map { Int($0) }) clamped=\(String(describing: clampedX))")
-        XCTAssertLessThanOrEqual(worst, 12, "自由段跟手误差最大 \(Int(worst))pt > 12pt：\(errors.map { Int($0) })")
+        // 判据（2026-12-07 拍板）：跟手看 app.log 的 `drag ended … followMaxError=` ≤ 1pt，
+        // 由 check_follow_error.py 判；这里只打净位移做 sanity，旧的「净位移 ≤12pt」条已删
+        //（净位移过松：Release 实测 followMaxError 19pt 时净位移仍是对的）。
+        print("DRAG-FOLLOW net-worst=\(Int(worst))pt net=\(errors.map { Int($0) }) clamped=\(String(describing: clampedX))（判据看 follow-error-check.txt）")
     }
 
     /// 展开首帧耗时：点白条 → probe.expanded 变 true 的时间，连测 3 次取最差，要求 ≤250ms。

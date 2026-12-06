@@ -343,3 +343,34 @@ App 这版把日志补齐了（`sheet first frame ms=` / `sheet present ms=… c
 | `test_perf_sheet_first_frame` | **测试驱动**（关闭没生效→陈旧读数） | 同一 pid 只 1 条 `sheet present ms`；三次样本同值 |
 | `test_perf_drag_frame_intervals` 69.6/36.0 | **产品体感（Debug），待裁决** | 全局帧采样超 33/17；拖动专用时钟 16.7ms |
 | `test_bar_expand_first_frame_latency` 593ms | **产品体感（Debug），待裁决** | 三次 593/558/453ms，均 >250ms |
+
+## run 47676566460 · baseline `8b7f3fd`（测试 `b39b148`）· **Release** · 5 条 1 通过 / 4 失败
+
+P3 复跑：只跑 5 条体感/攻略用例，配置 **Release**（用户装的是 Release），带超时参数 120/180。
+17:01:31→17:16:10 UTC，**14m39s**；没有 launch 超时（首个 launch 正常）；无崩溃、无 jetsam
+（`launch-evidence.txt` 里 `no EushullyHub process` 是测试结束 App 被正常收掉的形态，不是被杀）。
+
+**有效数（Release）**
+
+| 项 | 数 | 原句 |
+| --- | --- | --- |
+| 拖动专用时钟 | max 16.7ms / p99 16.7ms（每次拖拽 15–17 帧） | `[ZControl] drag frames max=16.7ms p99=16.7ms count=16` |
+| 参考：整窗口 probe | max 58.17ms / p1low 46.18ms（99% 分位，n=240） | `[ZControl] perf frames max=58.2ms p1low=46.2ms n=240` |
+| 跟手（free 拖拽） | p50 9.33 / p95 28.33 / max 28.33pt（n=18） | `[ZControl] drag ended … followMaxError=9.33pt` 等 |
+| 逐段净位移（sanity） | 45/45/45/29→钳 x=2.0，自由段误差 0 | `DRAG-FOLLOW worst=0pt errors=[0, 0, 0] clamped=Optional(2.0)` |
+| 修改器首帧 | 204.5ms（唯一真实样本） | `[ZControl] sheet first frame ms=204.5 title=Modifier` |
+| 展开首帧 | 417 / 381 / 671ms（worst 671） | `EXPAND-LATENCY attempt 0: 417ms` … |
+| PDF 打开/渲染 | kind=pdf pageCount=2、renderer pages=2、zoom=1.00 hScroll=no | `[ZGuide] open kind=pdf … pageCount=2`、`[ZGuide] pdfScroll … hScroll=no` |
+| 悬浮图标钳制 | 52×52、左钳 x=2.00 | `drag ended … view={{2, 314.7}, {52, 52}}` |
+
+**缺钩子（NODATA，不判产品）**
+- PDF 滚动帧统计：`refreshFrameStats()` 只在白条拖动结束发布（`ZControl.swift:1776`），PDF 滚动期间 probe 恒 0；
+  证据：PDF 那个 pid（38272）整段没有 `[ZControl] perf frames`，测试因此在 `ZControlUITests.swift:1298` 红。
+- PDF 回同页：`probe.guide` 自检态恒 null，拿不到浮窗 frame / ratio / 页码。
+
+**NODATA（测试侧，已修）**
+- 胶囊 52×52 与左右钳制：用例在帧断言处先红，没走到胶囊段（`c34d73a` 已把胶囊挪到帧断言之前）。
+- 修改器第 2/3 次真实样本：关闭按钮 label 是 `Close`，旧用例按 `"×"` 找 → 面板没关，三次同值（`c34d73a` 已改）。
+
+**红项归属**：展开首帧＝产品；修改器首帧 204.5ms＝产品（读数陈旧是测试写法，已修）；
+PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.7/16.7 通过）。

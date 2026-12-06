@@ -96,3 +96,9 @@ python3 ios/UITests/check_guide_logs.py --log artifacts/app.log --out artifacts/
 | 横向可滚 | [ZGuide] pdfScroll content=… bounds=… zoom=<z> hScroll=<yes/no> | zoom=1.00 的样本全为 hScroll=no |
 | 胶囊 | [ZGuide] capsule exists=<yes/no> frame=… ax=<id/none> [hidden=<yes/no>] step=<window/show-again/collapse/close> | 打开后第一条是 exists=no step=window；点 guide-collapse 后 exists=yes ax=zguide.capsule step=collapse |
 | 鼠标状态 | [ZControl] mouse mode restore=<on/off> selftest=<yes/no> stored=<on/off> | restore=off selftest=yes（stored=on 说明前面的用例污染过，setUp 已用 -zcontrol.mouse.zcontrol-selftest NO 清） |
+
+## 待产品补的钩子（2026-12-07，Release 复核后）
+
+1 **PDF 滚动帧统计**：
+efreshFrameStats() 目前只在白条拖动结束调用（ZControl.swift:1776），PDF 滚动期间 probe.frameMaxMs/frameP1LowMs 恒 0。需要在 ZPDFScrollView 滚动中或滚动结束时也折叠并发布一次；否则「PDF 滚动帧间隔」永远只能 NODATA。验收侧已用 check_guide_logs.py 证明 PDF 的 open / renderer / hScroll 都正常，只缺这一个数。
+2 **攻略浮窗 frame / 阅读位置**：自检态 probe.guide 为 null（probe 里的 guide 是 ZControlOverlay 的，-ZGuideSelfTest 打开的攻略由 ZSelfTestViewController 持有）。建议把 ZGuideView 的 rame、position.ratio、pageIndex 也塞进 probe，否则「收起→点胶囊→回到同一页」无法验。

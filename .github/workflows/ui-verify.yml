@@ -204,6 +204,16 @@ jobs:
             --log artifacts/app.log --out artifacts/guide-log-check.txt || true
           cat artifacts/guide-log-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
+      # 拖动跟手的判据（2026-12-07）：app.log 的 `drag ended … followMaxError=` ≤1pt，
+      # 撞边那步单列不计。XCUITest 只能量净位移（过松），所以放在日志侧判。
+      - name: Check the drag follow error
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 ios/UITests/check_follow_error.py \
+            --log artifacts/app.log --out artifacts/follow-error-check.txt || true
+          cat artifacts/follow-error-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Write the report
         if: always()
         run: |
