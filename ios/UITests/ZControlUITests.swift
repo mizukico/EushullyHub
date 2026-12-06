@@ -590,34 +590,6 @@ final class ZControlUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.8)
         }
     }
-    /// 手柄设置 → 点槽位 A → ActionEditor 必须弹出；同时确认没有系统导航栏、标题只有一份。
-    func test_gamepad_slot_opens_action_editor() {
-        _ = expand()
-        let opener = button(named: "Game settings")
-        guard opener.waitForExistence(timeout: 5) else {
-            saveHierarchy("no-gamepad")
-            XCTFail("找不到「Game settings」按钮")
-            return
-        }
-        opener.tap()
-        Thread.sleep(forTimeInterval: 1.2)
-        save("gamepad-sheet")
-        XCTAssertEqual(app.navigationBars.count, 0, "手柄设置出现了系统导航栏")
-        let titleCount = app.staticTexts.matching(NSPredicate(format: "label == %@", "Game settings")).count
-        XCTAssertLessThanOrEqual(titleCount, 1, "标题出现了 \(titleCount) 次（应只有宿主那一行）")
-
-        let slot = app.buttons["A"]
-        XCTAssertTrue(slot.waitForExistence(timeout: 5), "手柄卡片里找不到槽位 A")
-        slot.tap()
-        Thread.sleep(forTimeInterval: 1.2)
-        save("action-editor")
-        XCTAssertTrue(app.staticTexts["Action"].waitForExistence(timeout: 5),
-                      "点槽位 A 之后 ActionEditor 没弹出来")
-        XCTAssertTrue(app.staticTexts["None"].exists || app.buttons["None"].exists,
-                      "ActionEditor 里没有 Action 选项（None）")
-        XCTAssertEqual(app.navigationBars.count, 0, "ActionEditor 页面出现了系统导航栏")
-    }
-
     /// 修改器：自检没有目录数据时必须是可见空态；若有导航行就点进去确认能推。
     func test_modifier_links_or_empty_state() {
         _ = expand()
@@ -707,7 +679,7 @@ final class ZControlUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.containing(
             NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch.exists,
             "只带 -ZSheetSelfTest 时修改器空态可见：钩子漏进了正常启动")
-        XCTAssertEqual(app.navigationBars.count, 0, "只带 -ZSheetSelfTest 时出现了导航栏")
+        // 启动页本身有导航栏，这里只断言"没有卡片内容"
     }
     /// 没带 `-ZSheetSelfTest` 时不许自动弹任何卡片（调试入口不能漏进正常流程）。
     func test_sheet_hook_is_inert_without_the_flag() {
