@@ -101,10 +101,16 @@ final class ZControlUITests: XCTestCase {
     /// 表单内容在折叠线以下时，往下滚直到目标元素可点（事件驱动，最多 8 次）。
     private func scrollToButton(_ name: String) -> XCUIElement? {
         let target = app.buttons[name]
-        for _ in 0..<8 {
-            if target.exists && target.isHittable { return target }
+        if target.exists && target.isHittable { return target }
+        for _ in 0..<10 {                       // 往下找
             app.swipeUp()
-            Thread.sleep(forTimeInterval: 0.4)
+            Thread.sleep(forTimeInterval: 0.3)
+            if target.exists && target.isHittable { return target }
+        }
+        for _ in 0..<10 {                       // 滚过头了再往回找
+            app.swipeDown()
+            Thread.sleep(forTimeInterval: 0.3)
+            if target.exists && target.isHittable { return target }
         }
         return target.exists ? target : nil
     }
