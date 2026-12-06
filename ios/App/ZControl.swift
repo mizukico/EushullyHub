@@ -286,7 +286,8 @@ enum ZKeys {
 /// A dark glass card presented as a sheet: title on the left, close on the right, the content inset below. The same
 /// look as the control panel, so no native form ever appears (#W333 ③).
 final class ZGlassSheetHost: UIViewController {
-    private let card = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    /// Pre-rendered glass asset, not a live UIVisualEffectView (#W1161 2).
+    private let card = ZGlassCardView(tint: ZGlass.panelTint, radius: ZControlSpec.pt(18))
     private let titleLabel = UILabel()
     private let content: UIViewController
 
@@ -301,7 +302,8 @@ final class ZGlassSheetHost: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        ZGlass.frame(card, radius: ZControlSpec.pt(18))
+        card.layer.cornerRadius = ZControlSpec.pt(18)
+        card.layer.masksToBounds = true
         card.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(card)
         NSLayoutConstraint.activate([
@@ -361,6 +363,76 @@ final class ZGlassSheetHost: UIViewController {
     }
 
     @objc private func closeTapped() { dismiss(animated: true) }
+}
+
+/// The mouse mode surface. It handles touches itself instead of relying on recognisers: a tap recogniser here shared a
+/// view with the drag and long-press recognisers, and whichever began first could cancel the others, which is why a
+/// single click never reached the engine (#W1161 1). Every click is logged with its down/up timing, travel and tap count.
+final class ZMouseSurface: UIView {
+    var onClick: ((CGPoint, Double, CGFloat, Int) -> Void)?
+    var onRightClick: ((CGPoint) -> Void)?
+    var onMove: ((CGPoint) -> Void)?
+    var onScroll: ((CGFloat) -> Void)?
+
+    private var started: TimeInterval = 0
+    private var startPoint: CGPoint = .zero
+    private var lastPoint: CGPoint = .zero
+    private var travel: CGFloat = 0
+    private var tapCount = 0
+    private var moved = false
+    private var held = false
+    private var twoFinger = false
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let all = event?.allTouches ?? touches
+        guard let touch = touches.first else { return }
+        if all.count >= 2 {
+            twoFinger = true
+            return
+        }
+        started = touch.timestamp
+        startPoint = touch.location(in: self)
+        lastPoint = startPoint
+        travel = 0
+        moved = false
+        held = false
+        tapCount = touch.tapCount
+        onMove?(startPoint)
+        NSLog("[ZControl] mouse down t=%.3f tap=%d", started, tapCount)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard !twoFinger, let touch = touches.first else { return }
+        let point = touch.location(in: self)
+        travel = max(travel, hypot(point.x - startPoint.x, point.y - startPoint.y))
+        if travel > 2 { moved = true }
+        lastPoint = point
+        onMove?(point)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        defer { twoFinger = false }
+        guard let touch = touches.first else { return }
+        if twoFinger {
+            onRightClick?(touch.location(in: self))
+            NSLog("[ZControl] mouse right click")
+            return
+        }
+        let point = touch.location(in: self)
+        let duration = touch.timestamp - started
+        if moved && !held {
+            // A drag: the cursor already followed; no click on release.
+            NSLog("[ZControl] mouse drag end travel=%.1fpt", travel)
+            return
+        }
+        onClick?(point, duration, travel, tapCount)
+        NSLog("[ZControl] mouse up dt=%.0fms travel=%.1fpt tap=%d", duration * 1000, travel, tapCount)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        twoFinger = false
+        NSLog("[ZControl] mouse cancelled travel=%.1fpt", travel)
+    }
 }
 
 /// Character → virtual key code, for the text the system keyboard commits (#W486 1c).
@@ -669,7 +741,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     // Character keyboard
 
     // Mouse layer
-    private let mouseLayer = UIView()
+    private let mouseLayer = ZMouseSurface()
     private let cursor = UIView()
     private var cursorPoint = CGPoint(x: 0.5, y: 0.5)
     private var mouseMode = false
@@ -678,7 +750,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         rawValue: UserDefaults.standard.string(forKey: "zcontrol.speed") ?? "") ?? .normal
 
     // Gesture state
-    private var dragArmed = false
     private var dragMoved = false
     private var dragStartPoint: CGPoint = .zero
     private var snapLink: CADisplayLink?
@@ -2323,20 +2394,39 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         mouseLayer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         mouseLayer.isMultipleTouchEnabled = true
         mouseLayer.isHidden = true
-        mouseLayer.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(onOneFingerPan)))
-        mouseLayer.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(onOneFingerTap)))
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(onHoldDrag))
-        hold.minimumPressDuration = ZControlSpec.holdDragDelay
-        hold.allowableMovement = 10
-        mouseLayer.addGestureRecognizer(hold)
-        let twoTap = UITapGestureRecognizer(target: self, action: #selector(onTwoFingerTap))
-        twoTap.numberOfTouchesRequired = 2
-        mouseLayer.addGestureRecognizer(twoTap)
-        let twoPan = UIPanGestureRecognizer(target: self, action: #selector(onTwoFingerPan))
-        twoPan.minimumNumberOfTouches = 2
-        twoPan.maximumNumberOfTouches = 2
-        mouseLayer.addGestureRecognizer(twoPan)
+        // Touches are handled by the surface itself: no recogniser can cancel the click (#W1161 1).
+        mouseLayer.onClick = { [weak self] point, duration, travel, taps in
+            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            self.moveCursor(to: point)
+            let (x, y) = self.cursorPixels()
+            NSLog("[ZControl] mouse click -> engine xy=(%d,%d) dt=%.0fms travel=%.1f tap=%d",
+                  x, y, duration * 1000, travel, taps)
+            ome_input_pointer_move(x, y)
+            ome_input_mouse_button(0, 1, x, y)
+            ome_input_mouse_button(0, 0, x, y)
+        }
+        mouseLayer.onRightClick = { [weak self] point in
+            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            self.moveCursor(to: point)
+            self.rightClick()
+        }
+        mouseLayer.onMove = { [weak self] point in
+            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            self.moveCursor(to: point)
+        }
         insertSubview(mouseLayer, at: 0)
+    }
+
+    /// Places the virtual cursor at a point in the layer and tells the engine where it is.
+    private func moveCursor(to point: CGPoint) {
+        let size = canvas()
+        let fit = min(bounds.width / size.width, bounds.height / size.height)
+        guard fit > 0 else { return }
+        cursorPoint = CGPoint(x: min(1, max(0, 0.5 + (point.x - bounds.midX) / (size.width * fit))),
+                              y: min(1, max(0, 0.5 + (point.y - bounds.midY) / (size.height * fit))))
+        layoutCursor()
+        let (x, y) = cursorPixels()
+        ome_input_pointer_move(x, y)
     }
 
     private func buildCursor() {
@@ -2400,87 +2490,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutCursor()
     }
 
-    @objc private func onOneFingerPan(_ recognizer: UIPanGestureRecognizer) {
-        guard mouseMode, !controlsHidden else { return }
-        let translation = recognizer.translation(in: self)
-        recognizer.setTranslation(.zero, in: self)
-        let size = canvas()
-        let fit = min(bounds.width / size.width, bounds.height / size.height)
-        guard fit > 0 else { return }
-        cursorPoint.x = min(1, max(0, cursorPoint.x + translation.x * speed.scale / (size.width * fit)))
-        cursorPoint.y = min(1, max(0, cursorPoint.y + translation.y * speed.scale / (size.height * fit)))
-        layoutCursor()
-        let (x, y) = cursorPixels()
-        ome_input_pointer_move(x, y)
-    }
 
-    @objc private func onOneFingerTap(_ recognizer: UITapGestureRecognizer) {
-        guard mouseMode, !controlsHidden, !dragArmed else { return }
-        leftClick()
-    }
 
-    @objc private func onHoldDrag(_ recognizer: UILongPressGestureRecognizer) {
-        guard mouseMode, !controlsHidden else { return }
-        switch recognizer.state {
-        case .began:
-            dragArmed = true
-            let (x, y) = cursorPixels()
-            ome_input_pointer_move(x, y)
-            ome_input_mouse_button(0, 1, x, y)
-        case .changed:
-            let point = recognizer.location(in: self)
-            let size = canvas()
-            let fit = min(bounds.width / size.width, bounds.height / size.height)
-            guard fit > 0 else { return }
-            cursorPoint.x = min(1, max(0, 0.5 + (point.x - bounds.midX) / (size.width * fit)))
-            cursorPoint.y = min(1, max(0, 0.5 + (point.y - bounds.midY) / (size.height * fit)))
-            layoutCursor()
-            let (x, y) = cursorPixels()
-            ome_input_pointer_move(x, y)
-        case .ended, .cancelled, .failed:
-            if dragArmed {
-                dragArmed = false
-                let (x, y) = cursorPixels()
-                ome_input_mouse_button(0, 0, x, y)
-            }
-        default:
-            break
-        }
-    }
 
-    @objc private func onTwoFingerTap(_ recognizer: UITapGestureRecognizer) {
-        guard mouseMode, !controlsHidden, !twoFingerMoved else { return }
-        rightClick()
-    }
 
-    @objc private func onTwoFingerPan(_ recognizer: UIPanGestureRecognizer) {
-        guard mouseMode, !controlsHidden else { return }
-        switch recognizer.state {
-        case .began:
-            twoFingerMoved = false
-            twoFingerAnchor = recognizer.location(in: self)
-            wheelAccumulator = 0
-        case .changed:
-            let point = recognizer.location(in: self)
-            let delta = point.y - twoFingerAnchor.y
-            if abs(delta) >= 2 { twoFingerMoved = true }
-            wheelAccumulator += delta
-            twoFingerAnchor = point
-            while abs(wheelAccumulator) >= ZControlSpec.scrollNotchPixels {
-                ome_input_mouse_wheel(wheelAccumulator > 0 ? 120 : -120)
-                wheelAccumulator -= wheelAccumulator > 0 ? ZControlSpec.scrollNotchPixels : -ZControlSpec.scrollNotchPixels
-            }
-        default:
-            break
-        }
-    }
 
     @objc private func releaseAllInputs() {
-        if dragArmed {
-            dragArmed = false
-            let (x, y) = cursorPixels()
-            ome_input_mouse_button(0, 0, x, y)
-        }
+        // The mouse surface synthesises its own down/up, so there is no armed button to release here; the engine still
+        // gets a cancel so nothing stays held (#W1161 1).
         ome_input_cancel_touch()
     }
 
@@ -2707,7 +2724,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // The bar carries tap + hold + drag, the mouse layer carries five: a duplicate build would double the effects.
         // The bar's gestures live on the overlay itself now, so the band has none.
         assert(gestureRecognizers?.count == 1, "the bar's single gesture must be installed once")
-        assert(mouseLayer.gestureRecognizers?.count == 5, "mouse layer gestures must be built once")
         NSLog("[ZControl] chrome built gesturesBar=%d gesturesMouse=%d",
               barHit.gestureRecognizers?.count ?? 0, mouseLayer.gestureRecognizers?.count ?? 0)
     }
