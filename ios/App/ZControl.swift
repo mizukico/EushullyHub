@@ -786,6 +786,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var dragLink: CADisplayLink?
     /// The pending button-up of a synthesised click; a new click cancels the old release.
     private var pendingClickUp: DispatchWorkItem?
+    /// Last finger position, for relative mouse movement (#W1173 4).
+    private var lastMousePoint: CGPoint = .zero
     /// True between touch-down and release; layout passes are ignored while it is set.
     private var dragging = false
     private var dragTargetOrigin: CGPoint?
