@@ -678,7 +678,7 @@ final class ZControlUITests: XCTestCase {
         let editorShot = XCUIScreen.main.screenshot()
         XCTAssertNotEqual(listShot.pngRepresentation, editorShot.pngRepresentation,
                           "点 A 之后画面字节完全相同：状态变了但界面没重建")
-        XCTAssertTrue(app.otherElements["action-editor"].exists || app.forms.firstMatch.exists,
+        XCTAssertTrue(app.otherElements["action-editor"].exists || app.tables["action-editor"].exists,
                       "点 A 之后没有 action-editor 容器")
         XCTAssertTrue(app.buttons["Action"].exists || app.staticTexts["Action"].exists,
                       "编辑器里没有 Action 选项行")
