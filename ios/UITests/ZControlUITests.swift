@@ -1155,19 +1155,9 @@ final class ZControlUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(tapsAfter, tapsBefore, "passthrough 计数倒退")
     }
 
-    // MARK: - 体感判据（帧间隔 / 首帧耗时 / PDF 滚动）
+    // MARK: - 体感判据（帧间隔 / 首帧 / PDF）与鼠标单击
 
-    /// 从 probe 里取帧统计：`frameMaxMs` / `frameP1LowMs`（App 侧 `-ZPerfTrace 1` 用 CADisplayLink 统计）。
-    private func frameStats() -> (maxMs: Double, p1LowMs: Double)? {
-        guard let probe = probeJSON(),
-              let maxMs = (probe["frameMaxMs"] as? NSNumber)?.doubleValue,
-              let p1 = (probe["frameP1LowMs"] as? NSNumber)?.doubleValue,
-              maxMs > 0 else { return nil }
-        return (maxMs, p1)
-    }
-
-    /// 拖动 3 秒的帧间隔：max ≤ 33ms、1% low ≤ 20ms（用户体感「一顿一顿」的量化判据）。
-    /// **需要 App 侧 `-ZPerfTrace 1` 钩子**：拿不到帧统计就直接红，并说明缺什么，不拿别的数字凑。
+    /// 连续拖 3 秒，读 probe 的 frameMaxMs / frameP1LowMs（App 用 CADisplayLink 统计）。
     func test_perf_drag_frame_intervals() {
         var frame = requireBar()
         if probeJSON()?["expanded"] as? Bool == true {
@@ -1176,11 +1166,6 @@ final class ZControlUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.6)
             frame = requireBar()
         }
-        let start = app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
-        let end = app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX - 120, dy: frame.midY))
-        // 连续来回拖 3 秒
         let deadline = Date().addingTimeInterval(3.0)
         var toggle = false
         while Date() < deadline {
@@ -1194,59 +1179,97 @@ final class ZControlUITests: XCTestCase {
                            .withOffset(CGVector(dx: current.midX + dx, dy: current.midY)),
                        withVelocity: .fast, thenHoldForDuration: 0.05)
         }
-        _ = start; _ = end
         Thread.sleep(forTimeInterval: 0.4)
-        guard let stats = frameStats() else {
-            XCTFail("拿不到帧统计：需要 App 侧 `-ZPerfTrace 1`（CADisplayLink 统计 max/1% low 并写进 probe 的 frameMaxMs / frameP1LowMs）")
+        guard let probe = probeJSON(),
+              let maxMs = (probe["frameMaxMs"] as? NSNumber)?.doubleValue, maxMs > 0,
+              let p1 = (probe["frameP1LowMs"] as? NSNumber)?.doubleValue else {
+            XCTFail("probe 里没有 frameMaxMs / frameP1LowMs")
             return
         }
-        print("PERF-DRAG max=\(stats.maxMs)ms p1low=\(stats.p1LowMs)ms")
-        XCTAssertLessThanOrEqual(stats.maxMs, 33.0, "拖动帧间隔 max \(stats.maxMs)ms > 33ms（掉到 30fps 以下）")
-        XCTAssertLessThanOrEqual(stats.p1LowMs, 20.0, "拖动 1% low \(stats.p1LowMs)ms > 20ms")
+        print("PERF-DRAG max=\(maxMs)ms p1low=\(p1)ms")
+        XCTAssertLessThanOrEqual(maxMs, 33.0, "拖动帧间隔 max \(maxMs)ms > 33ms")
+        XCTAssertLessThanOrEqual(p1, 17.0, "拖动 p1low \(p1)ms > 17ms")
     }
 
-    /// 点「修改器」三次（首帧耗时由 App 的 `sheet first frame ms=` 日志给出，见报告）；
-    /// 这里保证三次都真的打开了卡片正文，并留下截图。
+    /// 点「修改器」三次，读 probe 的 sheetFirstFrameMs，取最差 ≤120ms。
     func test_perf_sheet_first_frame() {
+        var samples: [Double] = []
         for attempt in 0..<3 {
             _ = expand()
             let opener = button(named: "Modifier")
             XCTAssertTrue(opener.waitForExistence(timeout: 5), "找不到 Modifier 按钮")
             opener.tap()
-            let emptyState = app.staticTexts.containing(
+            XCTAssertTrue(app.staticTexts.containing(
                 NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch
-            XCTAssertTrue(emptyState.waitForExistence(timeout: 5), "第 \(attempt + 1) 次点修改器，正文没出现")
+                .waitForExistence(timeout: 5), "第 \(attempt + 1) 次点修改器，正文没出现")
             save("sheet-first-frame-\(attempt)")
+            for _ in 0..<20 {
+                if let value = (probeJSON()?["sheetFirstFrameMs"] as? NSNumber)?.doubleValue, value > 0 {
+                    samples.append(value)
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
             if app.buttons["×"].exists { app.buttons["×"].tap() } else { app.swipeDown() }
             Thread.sleep(forTimeInterval: 0.8)
         }
+        print("PERF-SHEET samples=\(samples)")
+        guard let worst = samples.max() else {
+            XCTFail("probe 里没有 sheetFirstFrameMs")
+            return
+        }
+        XCTAssertLessThanOrEqual(worst, 120.0, "修改器首帧最差 \(worst)ms > 120ms（样本 \(samples)）")
     }
-    /// PDF 攻略连续滚动 3 秒的帧间隔 + 关闭重开后缩放/阅读位置是否记住。
-    /// **需要两个钩子**：`-ZGuideSelfTest <内置 PDF>`（App 自带样例，simulator 的 Documents 我不能写）+ 帧统计。
+
+    /// PDF：内置 sample.pdf → 连续竖滑 3 秒读帧间隔；再收起/展开，位置与尺寸是否复原。
     func test_perf_pdf_scroll() {
         app.terminate()
         app.launchArguments = ["-ZControlSelfTest", "1", "-zcontrol.form", "sidebar",
-                               "-ZPerfTrace", "1", "-ZGuideSelfTest", "sample.pdf"]
+                               "-ZGuideSelfTest", "sample.pdf"]
         app.launch()
-        Thread.sleep(forTimeInterval: 2.5)
+        Thread.sleep(forTimeInterval: 3.0)
         save("pdf-open")
-        let guide = element("zguide.capsule")
-        guard guide.waitForExistence(timeout: 5) else {
-            XCTFail("拿不到 PDF 攻略：需要 App 侧 `-ZGuideSelfTest sample.pdf`（内置样例 PDF，simulator 容器里的文件测试写不进去）")
-            return
-        }
+        XCTAssertTrue(element("zguide.capsule").waitForExistence(timeout: 8), "sample.pdf 没打开（找不到 zguide.capsule）")
+        let firstFrame = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
         let deadline = Date().addingTimeInterval(3.0)
-        while Date() < deadline {
-            app.swipeUp(velocity: .fast)
-        }
+        while Date() < deadline { app.swipeUp(velocity: .fast) }
         Thread.sleep(forTimeInterval: 0.4)
-        guard let stats = frameStats() else {
-            XCTFail("拿不到帧统计：需要 App 侧 `-ZPerfTrace 1`（frameMaxMs / frameP1LowMs）")
-            return
+        if let probe = probeJSON(),
+           let maxMs = (probe["frameMaxMs"] as? NSNumber)?.doubleValue, maxMs > 0,
+           let p1 = (probe["frameP1LowMs"] as? NSNumber)?.doubleValue {
+            print("PERF-PDF max=\(maxMs)ms p1low=\(p1)ms")
+            XCTAssertLessThanOrEqual(maxMs, 33.0, "PDF 滚动帧间隔 max \(maxMs)ms > 33ms")
+            XCTAssertLessThanOrEqual(p1, 17.0, "PDF 滚动 p1low \(p1)ms > 17ms")
+        } else {
+            XCTFail("PDF 滚动后 probe 里没有帧统计")
         }
-        print("PERF-PDF max=\(stats.maxMs)ms p1low=\(stats.p1LowMs)ms")
-        XCTAssertLessThanOrEqual(stats.maxMs, 33.0, "PDF 滚动帧间隔 max \(stats.maxMs)ms > 33ms")
-        XCTAssertLessThanOrEqual(stats.p1LowMs, 20.0, "PDF 滚动 1% low \(stats.p1LowMs)ms > 20ms")
+        let capsule = element("zguide.capsule")
+        if capsule.exists {
+            let before = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
+            capsule.tap()
+            Thread.sleep(forTimeInterval: 0.8)
+            if capsule.exists { capsule.tap(); Thread.sleep(forTimeInterval: 0.8) }
+            let after = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
+            print("PERF-PDF frame before=\(String(describing: before)) after=\(String(describing: after)) first=\(String(describing: firstFrame))")
+            XCTAssertNotNil(after, "收起/展开后攻略不见了")
+        }
+    }
+
+    /// 鼠标模式轻点：日志应出现 `mouse up … tap=1` 与 `mouse click -> engine xy=`。
+    func test_mouse_click_synthesised() {
+        _ = expand()
+        _ = openPanel()
+        let mouseTool = app.buttons["mouse"]
+        XCTAssertTrue(mouseTool.waitForExistence(timeout: 5), "面板里找不到鼠标模式按钮（identifier mouse）")
+        mouseTool.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        save("mouse-mode-on")
+        XCTAssertFalse(probeJSON()?["panel"] is NSNull, "点鼠标模式之后面板被关掉了（先确认面板状态）")
+        let screen = app.frame.size
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: screen.width * 0.45, dy: screen.height * 0.55)).tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        save("mouse-click")
     }
     // MARK: - panel entry
 

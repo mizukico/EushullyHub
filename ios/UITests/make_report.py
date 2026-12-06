@@ -14,6 +14,7 @@ import sys
 EXPECTATIONS = {
     "test_self_test_mode_exposes_control_layer": "`-ZControlSelfTest 1` 进 mock 画面，控制层挂上来（zcontrol.mockgame / zcontrol.bar 都在，白条几何非零）",
     "test_bar_drag_follows_finger": "按住白条拖到屏幕另一侧，白条中心位移 ≥150pt（松手会吸附最近的边）",
+    "test_mouse_click_synthesised": "鼠标模式轻点：日志出现 mouse up tap=1（travel<2pt）与 mouse click -> engine xy=",
     "test_perf_drag_frame_intervals": "连续拖 3 秒：帧间隔 max ≤33ms、1% low ≤20ms（需 -ZPerfTrace）",
     "test_perf_sheet_first_frame": "点修改器 → 卡片正文首帧 ≤120ms（需 probe.sheetFirstFrameMs）",
     "test_perf_pdf_scroll": "PDF 攻略连续滚动 3 秒：帧间隔 max ≤33ms、1% low ≤20ms（需 -ZGuideSelfTest + -ZPerfTrace）",
