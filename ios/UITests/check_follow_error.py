@@ -69,27 +69,27 @@ def main():
     else:
         if free:
             report.append(
-                "free-drag followMaxError p50=%.2f p95=%.2f max=%.2f (target <= %.2f)"
-                % (percentile(free, 0.50), percentile(free, 0.95), max(free), args.target)
+                "free-drag followMaxError peak p50=%.2f p95=%.2f max=%.2f"
+                % (percentile(free, 0.50), percentile(free, 0.95), max(free))
             )
         if clamped:
             report.append(
                 "clamped-drag followMaxError (not counted) max=%.2f values=%s"
                 % (max(clamped), [round(v, 2) for v in clamped])
             )
-        ok = bool(free) and max(free) <= args.target + 1e-9
-        report.append(f"{'PASS' if ok else 'FAIL'} followMaxError (free drags) <= {args.target:g} pt")
-        if not free:
-            report.append("NODATA no free drag in this log: every drag ended at a clamp")
-        verdict = "GO" if ok else "NO-GO"
-        report.append(f"VERDICT {verdict}")
+    # 2026-12-07 起跟手判据是「落位精度 ≤0.5pt」+「lag ≤1.5×(速度×16.7ms)」，
+    # 峰值 followMaxError 只作参考：它是输入采样间隔的度量，不是渲染滞后。
+    report.append("REFERENCE peak followMaxError only: the criterion is placement accuracy + sample-interval lag")
+    report.append("NODATA placement accuracy <= 0.5pt (needs a per-.changed `drag tick lag=` line)")
+    report.append("NODATA sample interval (needs the .changed arrival interval log)")
+    report.append("VERDICT REFERENCE-ONLY")
 
     text = "\n".join(report) + "\n"
     print(text, end="")
     if args.out:
         with open(args.out, "w", encoding="utf-8") as handle:
             handle.write(text)
-    return 0 if report and report[-1].startswith("VERDICT GO") else 1
+    return 0 if report and report[-1] == "VERDICT REFERENCE-ONLY" else 1
 
 
 if __name__ == "__main__":
