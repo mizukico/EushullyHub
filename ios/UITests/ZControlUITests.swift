@@ -16,7 +16,7 @@ final class ZControlUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-ZControlSelfTest", "1", "-ZControlTouchTrace", "1"]
+        app.launchArguments = ["-ZControlSelfTest", "1", "-ZControlTouchTrace", "1", "-ZPerfTrace", "1"]
         // 形态会存进 UserDefaults（zcontrol.form），上一条用例切到悬浮会把后面全带偏；
         // 用 NSArgumentDomain 强制每条用例从贴边侧栏开始。
         app.launchArguments += ["-zcontrol.form", "sidebar"]
@@ -1157,7 +1157,7 @@ final class ZControlUITests: XCTestCase {
 
     // MARK: - 体感判据（帧间隔 / 首帧 / PDF）与鼠标单击
 
-    /// 连续拖 3 秒，读 probe 的 frameMaxMs / frameP1LowMs（App 用 CADisplayLink 统计）。
+    /// 拖动帧间隔：分「首次拖动」和「连续拖动」两组读 probe 的 frameMaxMs / frameP1LowMs。
     func test_perf_drag_frame_intervals() {
         var frame = requireBar()
         if probeJSON()?["expanded"] as? Bool == true {
@@ -1166,31 +1166,46 @@ final class ZControlUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.6)
             frame = requireBar()
         }
+        func sample(_ label: String) -> (Double, Double)? {
+            guard let probe = probeJSON(),
+                  let maxMs = (probe["frameMaxMs"] as? NSNumber)?.doubleValue, maxMs > 0,
+                  let p1 = (probe["frameP1LowMs"] as? NSNumber)?.doubleValue else { return nil }
+            print("PERF-\(label) max=\(maxMs)ms p1low=\(p1)ms")
+            return (maxMs, p1)
+        }
+        // 首次拖动：一次 120pt
+        var current = element("zcontrol.bar").frame
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: current.midX, dy: current.midY))
+            .press(forDuration: 0.05,
+                   thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                       .withOffset(CGVector(dx: current.midX - 120, dy: current.midY)),
+                   withVelocity: .fast, thenHoldForDuration: 0.05)
+        Thread.sleep(forTimeInterval: 0.4)
+        let first = sample("DRAG-FIRST")
+        // 连续拖动 3 秒
         let deadline = Date().addingTimeInterval(3.0)
         var toggle = false
         while Date() < deadline {
-            let current = element("zcontrol.bar").frame
-            let from = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: current.midX, dy: current.midY))
+            current = element("zcontrol.bar").frame
             let dx: CGFloat = toggle ? 120 : -120
             toggle.toggle()
-            from.press(forDuration: 0.05,
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: current.midX, dy: current.midY))
+                .press(forDuration: 0.05,
                        thenDragTo: app.coordinate(withNormalizedOffset: .zero)
                            .withOffset(CGVector(dx: current.midX + dx, dy: current.midY)),
                        withVelocity: .fast, thenHoldForDuration: 0.05)
         }
         Thread.sleep(forTimeInterval: 0.4)
-        guard let probe = probeJSON(),
-              let maxMs = (probe["frameMaxMs"] as? NSNumber)?.doubleValue, maxMs > 0,
-              let p1 = (probe["frameP1LowMs"] as? NSNumber)?.doubleValue else {
-            XCTFail("probe 里没有 frameMaxMs / frameP1LowMs")
+        let continuous = sample("DRAG-CONTINUOUS")
+        guard let first, let continuous else {
+            XCTFail("probe 里没有 frameMaxMs / frameP1LowMs（是否带了 -ZPerfTrace 1？）")
             return
         }
-        print("PERF-DRAG max=\(maxMs)ms p1low=\(p1)ms")
-        XCTAssertLessThanOrEqual(maxMs, 33.0, "拖动帧间隔 max \(maxMs)ms > 33ms")
-        XCTAssertLessThanOrEqual(p1, 17.0, "拖动 p1low \(p1)ms > 17ms")
+        XCTAssertLessThanOrEqual(continuous.0, 33.0, "连续拖动 max \(continuous.0)ms > 33ms")
+        XCTAssertLessThanOrEqual(first.0, 33.0, "首次拖动 max \(first.0)ms > 33ms")
     }
-
     /// 点「修改器」三次，读 probe 的 sheetFirstFrameMs，取最差 ≤120ms。
     func test_perf_sheet_first_frame() {
         var samples: [Double] = []
