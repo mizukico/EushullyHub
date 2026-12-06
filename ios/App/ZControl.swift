@@ -870,6 +870,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var dragging = false
     private var dragTargetOrigin: CGPoint?
     private var dragTickTimestamp: CFTimeInterval = 0
+    /// The moment the current press began; only used to measure the gap to the first display-link tick (a -ZPerfTrace line).
+    private var pressT0: CFTimeInterval = 0
     private var dragFrameIntervals: [CFTimeInterval] = []
     /// When the drag recogniser last delivered a sample; only used for the -ZPerfTrace sample-interval line.
     private var lastTouchSampleTime: CFTimeInterval = 0
@@ -1687,6 +1689,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     @objc private func stepDrag() {
         guard dragTargetOrigin != nil else { return }
+        if dragTickTimestamp == 0, pressT0 > 0 {
+            // The press frame's commit is not visible in any in-call timing: this gap is how long it actually took
+            // before the display link got its first tick (~16.7 ms healthy, ~38 ms when the press frame stalls).
+            if ZControlOverlay.perfTrace {
+                NSLog("[ZControl] press first tick gap=%.1fms", (CACurrentMediaTime() - pressT0) * 1000)
+            }
+            pressT0 = 0
+        }
         if dragTickTimestamp > 0, let link = dragLink {
             let dt = link.timestamp - dragTickTimestamp
             dragFrameIntervals.append(dt)
@@ -1788,6 +1798,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let physical = physicalBounds
         switch recognizer.state {
         case .began:
+            pressT0 = CACurrentMediaTime()
             stopSnap()
             markBarActive()
             NSLog("[ZControl] drag began p=(%.1f,%.1f)", recognizer.location(in: self).x,
@@ -1807,13 +1818,24 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             bar.layer.shouldRasterize = true
             bar.layer.rasterizationScale = UIScreen.main.scale
             dragging = true
+            let pressRaster = CACurrentMediaTime()
             startDragLink()
             // A UIVisualEffectView re-renders its blur whenever it moves; on a per-frame drag that is the frame drop.
             // A flat tint of the same colour is visually equivalent while the finger is down.
             dragEffect = bar.effect
             bar.effect = nil
             bar.backgroundColor = ZGlass.capsuleTint
+            let pressFlatten = CACurrentMediaTime()
             beginCapsuleGrowth()
+            let pressGrow = CACurrentMediaTime()
+            // The press frame took 38.1 ms once (2026-12-07) and neither rasterization (it is already on from the chrome
+            // build) nor the menu (that happens 1.06 s later) explained it. These three numbers plus the
+            // `press first tick gap` line below split "our property updates" from "the frame's commit and render".
+            if ZControlOverlay.perfTrace {
+                NSLog("[ZControl] press raster=%.2fms flatten=%.2fms grow=%.2fms calls=%.2fms",
+                      (pressRaster - pressT0) * 1000, (pressFlatten - pressRaster) * 1000,
+                      (pressGrow - pressFlatten) * 1000, (pressGrow - pressT0) * 1000)
+            }
             holdTimer?.invalidate()
             holdTimer = Timer.scheduledTimer(timeInterval: ZControlMetrics.longPressDuration,
                                              target: self, selector: #selector(holdTimerFired),
