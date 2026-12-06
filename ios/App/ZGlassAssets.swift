@@ -13,10 +13,11 @@ enum ZGlassAssets {
 
     private static var memory: [String: UIImage] = [:]
 
-    /// A stretched, pre-rendered dark glass card. Only the four corners and the edges are unique, so one small asset
-    /// serves every card size.
-    static func darkCard(tint: UIColor, radius: CGFloat, scale: CGFloat = UIScreen.main.scale) -> UIImage {
-        let key = "dark-\(Int(radius))-\(scale)"
+    /// A stretched, pre-rendered glass card. Only the four corners and the edges are unique, so one small asset serves
+    /// every card size. `light` picks the light or the dark material, and the cache key carries it, so a card can never
+    /// pick up the other variant's bitmap from memory or from the disk cache.
+    static func card(tint: UIColor, radius: CGFloat, light: Bool, scale: CGFloat = UIScreen.main.scale) -> UIImage {
+        let key = "\(light ? "light" : "dark")-\(Int(radius))-\(scale)"
         if let cached = memory[key] { return cached }
 
         let url = cacheDirectory.appendingPathComponent("\(key).png")
@@ -36,7 +37,8 @@ enum ZGlassAssets {
         }())
         let image = renderer.image { context in
             let rect = CGRect(origin: .zero, size: size)
-            let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+            let style: UIBlurEffect.Style = light ? .systemUltraThinMaterialLight : .systemChromeMaterialDark
+            let effect = UIVisualEffectView(effect: UIBlurEffect(style: style))
             effect.frame = rect
             effect.layer.cornerRadius = radius
             effect.layer.masksToBounds = true
@@ -76,10 +78,10 @@ final class ZGlassCardView: UIView {
     let contentView: UIView = UIView()
     private let background = UIImageView()
 
-    init(tint: UIColor, radius: CGFloat) {
+    init(tint: UIColor, radius: CGFloat, light: Bool = false) {
         super.init(frame: .zero)
         clipsToBounds = true
-        background.image = ZGlassAssets.darkCard(tint: tint, radius: radius)
+        background.image = ZGlassAssets.card(tint: tint, radius: radius, light: light)
         background.translatesAutoresizingMaskIntoConstraints = false
         addSubview(background)
         contentView.backgroundColor = .clear

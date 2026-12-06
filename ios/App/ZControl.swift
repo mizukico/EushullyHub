@@ -102,11 +102,13 @@ enum ZControlSpec {
     /// The floating row after the handle: seven buttons (the handle collapses the row itself).
     static let floatingRow = ZControlMetrics.floatingRow
 
-    /// The docked expanded form, two columns, ZS icons from the one table (#W1165 1).
+    /// The docked expanded form, two columns, ZS icons from the one table (#W1165 1). The guide entry is the eighth and
+    /// last button (2026-12-07): the column order is unchanged, it simply becomes the fourth row of the inner column.
     static let dockedLeft: [(id: String, symbol: String, title: String)] = [
         ("settings", ZControlMetrics.icons["settings"] ?? "slider.horizontal.3", "Control menu"),
         ("gamepad", ZControlMetrics.icons["gamepad"] ?? "gamecontroller", "Game settings"),
-        ("modifier", ZControlMetrics.icons["modifier"] ?? "ladybug.fill", "Modifier")
+        ("modifier", ZControlMetrics.icons["modifier"] ?? "ladybug.fill", "Modifier"),
+        ("guide", ZControlMetrics.icons["guide"] ?? "book.closed", "Guide")
     ]
     static let dockedRight: [(id: String, symbol: String, title: String)] = [
         ("exit", ZControlMetrics.icons["exit"] ?? "power", "Exit game"),
@@ -287,7 +289,7 @@ enum ZKeys {
 /// look as the control panel, so no native form ever appears (#W333 ③).
 final class ZGlassSheetHost: UIViewController {
     /// Pre-rendered glass asset, not a live UIVisualEffectView (#W1161 2).
-    private let card = ZGlassCardView(tint: ZGlass.panelTint, radius: ZControlSpec.pt(18))
+    private let card = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.pt(18), light: true)
     private let titleLabel = UILabel()
     private let content: UIViewController
 
@@ -313,17 +315,18 @@ final class ZGlassSheetHost: UIViewController {
             card.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -ZControlSpec.pt(16))
         ])
 
-        // The card is dark glass: force the dark appearance so SwiftUI's Form and Text draw light text on it (#W715 3).
-        overrideUserInterfaceStyle = .dark
-        card.overrideUserInterfaceStyle = .dark
-        titleLabel.textColor = .white   // dark card (#W715 1)
+        // The card is light glass since 2026-12-07 (user ruling, priority over the ZS recording): force the light
+        // appearance so SwiftUI's Form and Text draw dark text on it (#W715 3).
+        overrideUserInterfaceStyle = .light
+        card.overrideUserInterfaceStyle = .light
+        titleLabel.textColor = ZGlass.ink   // light card (#W715 1)
         titleLabel.font = .systemFont(ofSize: ZControlSpec.panelTitleSize, weight: .bold)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         card.contentView.addSubview(titleLabel)
 
         let close = UIButton(type: .system)
         close.setImage(ZControlSpec.symbolImage("xmark", pointSize: 20), for: .normal)
-        close.tintColor = .white
+        close.tintColor = ZGlass.ink
         close.accessibilityLabel = HubLanguage.text("Close")
         close.translatesAutoresizingMaskIntoConstraints = false
         close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
@@ -673,15 +676,19 @@ enum ZGlass {
     static let barTint = UIColor(white: 0.38, alpha: 0.55)      // renders ≈ 38% grey over a dark scene, as sampled
     /// The guide capsule and its menu stay on the denser glass: they are small and read against a dark picture.
     static let capsuleTint = UIColor(white: 1, alpha: ZControlMetrics.capsuleOpacity)
-    /// Panels, menus and sheets: a light base at low opacity so the scene shows through.
+    /// Panels, menus and sheets: one light set — a light base at low opacity so the scene shows through. The user fixed
+    /// this on 2026-12-07 (light glass white α0.30 + dark ink), priority over the ZS recording's dark cards; the panel,
+    /// the long-press menu and the sheet cards all read this one value, and they must not drift apart.
     static let lightPanelTint = UIColor(white: 1, alpha: 0.30)
     /// Text and glyphs on the light glass.
     static let ink = UIColor(white: 0.10, alpha: 1)
     static let inkSecondary = UIColor(white: 0.30, alpha: 1)
-    // ZS: the palette and the sheets are dark cards with white text (#W658 1). Light is only for the round buttons,
-    // the long-press menu and the bar.
-    static let panelTint = UIColor(red: 12.0 / 255, green: 15.0 / 255, blue: 22.0 / 255, alpha: 0.72)
-    static let rowTint = UIColor(white: 0.55, alpha: 0.22)
+    /// Section captions on the light panel: ink at 62 %, the light-glass counterpart of the old white 62 %.
+    static let inkCaption = UIColor(white: 0.10, alpha: 0.62)
+    /// A row wash on the light glass. It used to be white 22 %, which is invisible on a light base. 6 % black was still
+    /// too faint on a dark scene (a 0.026 sRGB step at panel 0.44), so it is 10 %: the step is 0.044 there and the row's
+    /// ink keeps ~3.0:1, while the rows still read as a wash rather than as solid buttons (2026-12-07).
+    static let rowTint = UIColor(white: 0, alpha: 0.10)
     /// Cool white edge on the light glass; a soft shadow instead of a dark one.
     static let border = UIColor(white: 1.0, alpha: 0.55)
 
@@ -818,7 +825,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var cachedMenuHeight: CGFloat?
 
     // Control panel
-    private let panel = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -1039,18 +1046,23 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         sideButtons = []
         let horizontalEdge = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
         if horizontalEdge {
-            // Top/bottom: two rows of 4 + 3, the right column nearer the handle.
+            // Top/bottom: two rows of 4 + 4, the right row nearer the handle.
             addColumn(ZControlSpec.dockedRight, to: rightColumn)
             addColumn(ZControlSpec.dockedLeft, to: leftColumn)
         } else if form == .sideBar {
-            // Two columns, as in the approved prototype: left = collapse / settings (the control palette) / modifier,
+            // Two columns of four, as in the approved prototype: left = control palette / gamepad / modifier / guide,
             // right = exit / session log / fast-forward / right click, with the right column nearest the handle.
             addColumn(ZControlSpec.dockedLeft, to: leftColumn)
             addColumn(ZControlSpec.dockedRight, to: rightColumn)
         } else {
-            // The floating form keeps ZScripter's single column of seven.
+            // The floating form is one row of eight, same icons and same order.
             addColumn(ZControlSpec.floatingRow, to: sideRow)
         }
+        // One line for the acceptance and the package assertions: the identifiers are runtime interpolation, so the only
+        // place the button count and the last slot can be verified is the app's own log (2026-12-07).
+        NSLog("[ZControl] sideButtons count=%d last=%@ form=%@",
+              sideButtons.count, sideButtons.last?.accessibilityIdentifier ?? "none",
+              form == .sideBar ? "sidebar" : "floating")
     }
 
     private func addColumn(_ specs: [(id: String, symbol: String, title: String)], to stack: UIStackView) {
@@ -1059,9 +1071,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             button.accessibilityIdentifier = spec.id
             button.addTarget(self, action: #selector(sideButtonTapped(_:)), for: .touchUpInside)
             // The identifier is for the acceptance tests only; the action id lives on the button itself, otherwise
-        // sideButtonTapped's switch (which matched the identifier) fell through to default and every button was dead.
-        (button as? ZHitButton)?.actionID = spec.id
-        button.accessibilityIdentifier = "zcontrol.button.\(sideButtons.count)"
+            // sideButtonTapped's switch (which matched the identifier) fell through to default and every button was dead.
+            (button as? ZHitButton)?.actionID = spec.id
+            // The numeric suffix is the append order, and that order differs between the docked columns and the floating
+            // row (the guide would be .3 on a side edge and .7 on the top/bottom edge). The guide keeps a stable semantic
+            // id instead, so one query addresses it in both forms (2026-12-07); everything else keeps its number.
+            button.accessibilityIdentifier = spec.id == "guide"
+                ? "zcontrol.button.guide"
+                : "zcontrol.button.\(sideButtons.count)"
             stack.addArrangedSubview(button)
             sideButtons.append(button)
         }
@@ -1336,18 +1353,22 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     // ZS has no expand transition: the column appears within one frame, so there is no animation helper here.
 
-    /// Repositions the open column beside the bar without ever recomputing the bar's own frame.
+    /// Repositions the open cluster beside the bar without ever recomputing the bar's own frame.
+    ///
+    /// Only the floating row is a single visible stack; it is placed with the very same frames `layoutExpanded` uses, so
+    /// dragging its handle cannot re-shape it. The docked forms are two columns / two rows that `layoutExpanded` places
+    /// itself, and their `sideRow` is hidden — this used to re-frame it through the legacy single-column cluster, which is
+    /// how the floating row could turn into a tall thin box mid-drag (2026-12-07).
     private func layoutClusterOnly() {
-        guard expanded else { return }
+        guard expanded, form == .floating else { return }
         let physical = physicalBounds
-        let cluster = clusterForExpandedBar()
-        guard let first = cluster.buttons.first, let last = cluster.buttons.last else { return }
-        let horizontalRow = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
-        sideRow.frame = horizontalRow
-            ? CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                     width: last.maxX - first.minX, height: first.height)
-            : CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                     width: first.width, height: last.maxY - first.minY)
+        let row = ZControlSpec.metrics.floatingRowFrames(screenWidth: physical.width,
+                                                        screenHeight: physical.height,
+                                                        iconOrigin: floatingOrigin)
+        guard row.count > 1, let last = row.last else { return }
+        let first = row[1]      // row[0] is the handle, the buttons start after it
+        sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                               width: last.maxX - first.minX, height: first.height)
     }
 
     /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.
@@ -1944,6 +1965,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()
         case "modifier": presentModifier()
+        case "guide": openGuide()
         // The gear is the control panel's entry (there is no control-menu button in the row), modifier stays on the pencil.
         case "settings": openPanel()
         default: break
@@ -2172,7 +2194,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
 
         panelTitle.text = HubLanguage.text("Control")
-        panelTitle.textColor = .white
+        panelTitle.textColor = ZGlass.ink
         panelTitle.font = .systemFont(ofSize: ZControlSpec.metrics.panelTitleFont, weight: .bold)
         panelTitle.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView.addSubview(panelTitle)
@@ -2180,7 +2202,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let close = UIButton(type: .system)
         close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.metrics.panelCloseGlyph, weight: .semibold)),
                        for: .normal)
-        close.tintColor = .white
+        close.tintColor = ZGlass.ink
         close.accessibilityLabel = HubLanguage.text("Close")
         close.translatesAutoresizingMaskIntoConstraints = false
         close.addTarget(self, action: #selector(closePanel), for: .touchUpInside)
@@ -2288,7 +2310,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func sectionTitle(_ text: String) -> UILabel {
         let label = UILabel()
         label.text = text
-        label.textColor = UIColor(white: 1, alpha: 0.62)
+        label.textColor = ZGlass.inkCaption
         label.font = .systemFont(ofSize: ZControlSpec.metrics.panelSectionFont, weight: .semibold)
         return label
     }
@@ -2360,7 +2382,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         config.title = title
         config.imagePadding = ZControlSpec.pt(8)
         // The long-press menu sits on light glass, so its rows use the dark ink (#W692 1).
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = ZGlass.ink
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
             outgoing.font = .systemFont(ofSize: ZControlSpec.buttonTitleSize, weight: .medium)
@@ -2399,7 +2421,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         config.image = UIImage(systemName: symbol,
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(18), weight: .medium))
         config.title = title.isEmpty ? nil : title
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = ZGlass.ink
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
             outgoing.font = .systemFont(ofSize: ZControlSpec.buttonTitleSize, weight: .medium)
@@ -2668,6 +2690,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Opens the guide's source chooser; the window, its capsule and the reading positions are `ZGuideView`'s.
     private func openGuide() {
+        NSLog("[ZControl] guide entry tapped")
         closeMenu()
         guard let host else { return }
         ZControlSpec.scale = designScale
@@ -2676,7 +2699,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         guide.setBarEdge(placement.edge)
         if guide.superview == nil { addSubview(guide) }
         guide.frame = bounds
-        guide.presentSourcePicker()
+        // A guide that already has a document reopens on it; only an empty one asks for a source (2026-12-07).
+        if !guide.reopenLastDocument() {
+            guide.presentSourcePicker()
+        }
     }
 
     // MARK: - Hiding

@@ -42,7 +42,7 @@ final class ZControlUITests: XCTestCase {
     private var panel: XCUIElement { element("zcontrol.panel") }
     private var mockGame: XCUIElement { element("zcontrol.mockgame") }
 
-    /// 展开后的 7 个按钮，按 id 的数字后缀排序（0…6）。
+    /// 展开后的 8 个按钮：7 个带数字后缀（0…6），第 8 个是攻略入口（id 固定为 zcontrol.button.guide）。
     private func buttons() -> [XCUIElement] {
         let query = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "zcontrol.button."))
         return query.allElementsBoundByIndex.sorted { first, second in
@@ -136,13 +136,13 @@ final class ZControlUITests: XCTestCase {
                 .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
             for _ in 0..<12 {
                 let list = buttons()
-                if list.count >= 7 { return list }
+                if list.count >= 8 { return list }
                 Thread.sleep(forTimeInterval: 0.25)
             }
         }
         let list = buttons()
         saveHierarchy("expand")
-        XCTFail("点了三次白条，只出现 \(list.count) 个按钮（期望 7 个）：\(list.map { $0.identifier })")
+        XCTFail("点了三次白条，只出现 \(list.count) 个按钮（期望 8 个）：\(list.map { $0.identifier })")
         return list
     }
 
@@ -223,7 +223,7 @@ final class ZControlUITests: XCTestCase {
         captureState("collapsed")
 
         let list = expand()
-        XCTAssertEqual(list.count, 7, "展开应有 7 个按钮，实际 \(list.count)")
+        XCTAssertEqual(list.count, 8, "展开应有 8 个按钮，实际 \(list.count)")
         guard let expanded = probeJSON(), expanded["expanded"] as? Bool == true else {
             XCTFail("展开态没确认：probe = \(probeJSON() ?? [:])")
             return
@@ -455,18 +455,18 @@ final class ZControlUITests: XCTestCase {
         XCTAssertLessThanOrEqual(worstApp, 50.0, "App 侧展开耗时 \(worstApp)ms > 50ms")
         XCTAssertLessThanOrEqual(worstAnim, 250.0, "展开动画 \(worstAnim)ms > 250ms")
     }
-    /// 点白条一下，必须展开成 7 个按钮。
+    /// 点白条一下，必须展开成 8 个按钮（第 8 个是攻略入口）。
     func test_bar_tap_expands_buttons() {
         _ = requireBar()
         let list = expand()
         save("expanded-column")
-        XCTAssertEqual(list.count, 7, "展开后有 \(list.count) 个按钮（期望 7 个）：\(list.map { $0.identifier })")
+        XCTAssertEqual(list.count, 8, "展开后有 \(list.count) 个按钮（期望 8 个）：\(list.map { $0.identifier })")
     }
 
     /// 每个按钮都要有图标与可点状态：label 非空、enabled，并在无障碍树上；逐个存图供人看。
     func test_buttons_have_icons() {
         let list = expand()
-        XCTAssertEqual(list.count, 7, "展开后有 \(list.count) 个按钮（期望 7 个）")
+        XCTAssertEqual(list.count, 8, "展开后有 \(list.count) 个按钮（期望 8 个）")
         for button in list {
             XCTAssertFalse(button.label.isEmpty, "\(button.identifier) 没有 accessibilityLabel（等于没有图标可读名）")
             XCTAssertTrue(button.isEnabled, "\(button.identifier) 不可点")
@@ -495,7 +495,7 @@ final class ZControlUITests: XCTestCase {
     /// 按住按钮时必须有可见反馈：按住期间的截图和常态截图要有像素差异。
     func test_press_feedback_changes() {
         let list = expand()
-        guard list.count == 7 else { return }
+        guard list.count == 8 else { return }
         let button = button(named: "Right click")
         let resting = XCUIScreen.main.screenshot()
         // 事件驱动：按住期间在另一条线程连续抓图，抓到第一帧与常态不同的就停；没有就是没有反馈（零重试）。
@@ -583,7 +583,7 @@ final class ZControlUITests: XCTestCase {
     /// 点按钮不能漏到游戏上。
     func test_button_tap_does_not_pass_through() {
         let list = expand()
-        guard list.count == 7, let before = passthrough() else { return }
+        guard list.count == 8, let before = passthrough() else { return }
         button(named: "Right click").tap()
         Thread.sleep(forTimeInterval: 0.5)
         guard let after = passthrough() else { return }
@@ -845,8 +845,8 @@ final class ZControlUITests: XCTestCase {
         XCTAssertEqual(tapsAfter, tapsBefore, "打字/按工具栏键的时候点击漏给了游戏：passthrough \(tapsBefore) → \(tapsAfter)")
     }
 
-    /// 悬浮展开行：把手 + 7 钮 = 8 格，7 个钮的 label 不重复，排成一行、间距 56.5。
-    func test_floating_row_has_eight_cells() {
+    /// 悬浮展开行：把手 + 8 钮 = 9 格，8 个钮的 label 不重复，排成一行、间距 56.5；攻略入口在最后。
+    func test_floating_row_has_nine_cells() {
         let frame = requireBar()
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.6)
@@ -859,21 +859,21 @@ final class ZControlUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         let list = expand()
         save("floating-row")
-        guard list.count == 7 else { return }
+        guard list.count == 8 else { return }
         let labels = list.map { $0.label }
-        XCTAssertEqual(Set(labels).count, 7, "悬浮行 7 个按钮有重复 label（比如重复的 ‹）：\(labels)")
+        XCTAssertEqual(Set(labels).count, 8, "悬浮行 8 个按钮有重复 label（比如重复的 ‹）：\(labels)")
         // aa38f41 的悬浮行顺序（ZControlMetrics.floatingRow）：⏻ ◀◀ 🏃 🖱 ▦ sliders 🐞，没有 🎮
         // 现行 ZControlMetrics.floatingRow（:352-360，8e7aaa5 起与贴边双列共用同一张图标表）：
         // exit / session / fast-forward / right-click / settings / gamepad / modifier。
         let expected = ["Exit game", "Open session log", "Keep fast-forward", "Right click",
-                        "Game settings", "Gamepad and touch controls", "Modifier"]
+                        "Game settings", "Gamepad and touch controls", "Modifier", "Guide"]
         let ordered = list.sorted { $0.frame.minX < $1.frame.minX }.map { $0.label }
-        XCTAssertEqual(ordered, expected, "悬浮行 7 个按钮的顺序/文案不对，实际 \(ordered)")
+        XCTAssertEqual(ordered, expected, "悬浮行 8 个按钮的顺序/文案不对，实际 \(ordered)")
         let handle = element("zcontrol.bar.visual").frame
         var cells = list.map { $0.frame.minX }
         cells.append(handle.minX)
         cells.sort()
-        XCTAssertEqual(cells.count, 8, "悬浮行应有 8 格（把手 + 7 钮），实际 \(cells.count)")
+        XCTAssertEqual(cells.count, 9, "悬浮行应有 9 格（把手 + 8 钮），实际 \(cells.count)")
         for index in 1..<cells.count {
             XCTAssertEqual(cells[index] - cells[index - 1], 56.5, accuracy: 1.5,
                            "第 \(index) 格间距应 56.5±1.5，实际 \(cells[index] - cells[index - 1])（cells=\(cells)）")
@@ -1021,7 +1021,7 @@ final class ZControlUITests: XCTestCase {
         XCTAssertGreaterThan(barBefore.midX, app.frame.width / 2, "白条默认在右半边，实际 \(barBefore)")
         let list = expand()
         save("right-edge-two-columns")
-        guard list.count == 7 else { return }
+        guard list.count == 8 else { return }
         let frames = buttonFrames()
         // 规格里的 652/712 是按钮左边缘（minX），不是中心
         let xs = distinct(frames.map { $0.minX })
@@ -1052,7 +1052,7 @@ final class ZControlUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
         let list = expand()
         save("left-edge-mirror")
-        guard list.count == 7 else { return }
+        guard list.count == 8 else { return }
         let frames = buttonFrames()
         let xs = distinct(frames.map { $0.minX })
         XCTAssertEqual(xs.count, 2, "贴左展开 x 应该只有两个值，实际 \(frames.map { $0.minX })")
@@ -1065,7 +1065,7 @@ final class ZControlUITests: XCTestCase {
     }
 
     /// 贴顶：两行 4+3（y=75.0 / 133.2），第二行 x 偏 30，pitch 60.3，把手 112×22.3、居中、上距 15.3。
-    /// 负向：7 个 midY 全相同（单行）即 FAIL。
+    /// 负向：8 个 midY 全相同（单行）即 FAIL。
     func test_top_edge_two_rows() {
         let frame = requireBar()
         app.coordinate(withNormalizedOffset: .zero)
@@ -1078,7 +1078,7 @@ final class ZControlUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
         let list = expand()
         save("top-edge-two-rows")
-        guard list.count == 7 else { return }
+        guard list.count == 8 else { return }
         let frames = buttonFrames()
         let ys = distinct(frames.map { $0.midY })
         XCTAssertEqual(ys.count, 2, "贴顶应该是两行（midY 只有两个值），实际 \(frames.map { $0.midY })")
@@ -1119,7 +1119,7 @@ final class ZControlUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
         let list = expand()
         save("bottom-edge-two-rows")
-        guard list.count == 7 else { return }
+        guard list.count == 8 else { return }
         let frames = buttonFrames()
         let ys = distinct(frames.map { $0.midY })
         XCTAssertEqual(ys.count, 2, "贴底应该是两行，实际 \(frames.map { $0.midY })")
@@ -1143,7 +1143,7 @@ final class ZControlUITests: XCTestCase {
         let list = expand()
         Thread.sleep(forTimeInterval: 0.4)   // 展开动画 166ms，等它落定再量
         save("expanded-full-size")
-        guard list.count == 7 else { return }
+        guard list.count == 8 else { return }
         for button in list {
             XCTAssertEqual(button.frame.width, 52.0, accuracy: 0.5, "\(button.identifier) 宽度不是 52：\(button.frame)")
             XCTAssertEqual(button.frame.height, 52.0, accuracy: 0.5, "\(button.identifier) 高度不是 52：\(button.frame)")
@@ -1400,6 +1400,113 @@ final class ZControlUITests: XCTestCase {
         // 要么产品侧把 ZGuide 的 frame+ratio 也塞进 probe，要么改看截图字节，等裁定。
     }
 
+    // MARK: - 浅面板对比度（用户 2026-12-07 定稿：white α0.30 + 深字）
+
+    /// 从真实截图像素算对比度（WCAG 相对亮度），不用 tint 合成估算。
+    /// 取样三个点：面板底（面板内空白处）、行底（文字框内最亮的像素）、文字（文字框内最暗的像素）。
+    /// 判据：**暗场**（画面亮度 ≤0.2）时面板文字 ≥3:1；亮场只记录。场景亮度取面板外左侧一条的平均亮度。
+    func test_panel_contrast_samples() {
+        _ = expand()
+        let panelFrame = openPanel()
+        XCTAssertGreaterThan(panelFrame.width, 1, "面板没打开，取不到对比度样本")
+        Thread.sleep(forTimeInterval: 0.5)
+
+        let shot = XCUIScreen.main.screenshot()
+        guard let cg = shot.image.cgImage else {
+            XCTFail("截图像素读不出来（cgImage 为 nil）")
+            return
+        }
+        let scale = CGFloat(cg.width) / max(1, app.frame.width)
+        func pixel(_ point: CGPoint) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
+            let x = Int((point.x * scale).rounded())
+            let y = Int((point.y * scale).rounded())
+            guard x >= 0, y >= 0, x < cg.width, y < cg.height else { return nil }
+            let px = CGPoint(x: x + 0.5, y: y + 0.5)
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            var data = [UInt8](repeating: 0, count: 4)
+            guard let context = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8,
+                                          bytesPerRow: 4, space: colorSpace,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.draw(cg, in: CGRect(x: -px.x, y: -(CGFloat(cg.height) - px.y), width: CGFloat(cg.width), height: CGFloat(cg.height)))
+            return (CGFloat(data[0]) / 255, CGFloat(data[1]) / 255, CGFloat(data[2]) / 255)
+        }
+        func luminance(_ c: (r: CGFloat, g: CGFloat, b: CGFloat)) -> CGFloat {
+            func channel(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+        }
+        func contrast(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
+            let hi = max(a, b), lo = min(a, b)
+            return (hi + 0.05) / (lo + 0.05)
+        }
+        func darkestLightest(in rect: CGRect) -> (dark: CGFloat, light: CGFloat)? {
+            var dark: CGFloat = 1, light: CGFloat = 0
+            var found = false
+            var y = rect.minY
+            while y < rect.maxY {
+                var x = rect.minX
+                while x < rect.maxX {
+                    if let c = pixel(CGPoint(x: x, y: y)) {
+                        let l = luminance(c)
+                        dark = min(dark, l)
+                        light = max(light, l)
+                        found = true
+                    }
+                    x += max(1, 1 / scale)
+                }
+                y += max(1, 1 / scale)
+            }
+            return found ? (dark, light) : nil
+        }
+
+        // 场景亮度：面板左侧一条（面板外、mock 游戏画面）。
+        var sceneSum: CGFloat = 0, sceneCount = 0
+        var sx = max(2, panelFrame.minX - 40)
+        while sx < max(4, panelFrame.minX - 8) {
+            var sy = panelFrame.midY - 20
+            while sy < panelFrame.midY + 20 {
+                if let c = pixel(CGPoint(x: sx, y: sy)) { sceneSum += luminance(c); sceneCount += 1 }
+                sy += 2
+            }
+            sx += 2
+        }
+        let sceneLum = sceneCount > 0 ? sceneSum / CGFloat(sceneCount) : -1
+        print(String(format: "CONTRAST scene-luminance=%.3f (dark if <=0.20)", sceneLum))
+
+        // 面板底：面板内左上角空白（避开标题与按钮）。
+        let panelPoint = CGPoint(x: panelFrame.minX + 14, y: panelFrame.minY + 38)
+        guard let panelColor = pixel(panelPoint) else {
+            XCTFail("面板底像素取不到：\(panelPoint)")
+            return
+        }
+        let panelLum = luminance(panelColor)
+        print(String(format: "CONTRAST panel-bg=(%.3f,%.3f,%.3f) lum=%.3f at (%.1f,%.1f)",
+                     panelColor.r, panelColor.g, panelColor.b, panelLum, panelPoint.x, panelPoint.y))
+
+        // 行：取面板里第一个可见的静态文字，框内最暗=文字、最亮=行底。
+        var textElement: XCUIElement?
+        for element in app.staticTexts.allElementsBoundByIndex {
+            if element.exists && panelFrame.contains(element.frame) && element.frame.width > 8 && element.frame.height > 6 {
+                textElement = element
+                break
+            }
+        }
+        guard let text = textElement, let pair = darkestLightest(in: text.frame) else {
+            XCTFail("面板里找不到可取样文字")
+            return
+        }
+        let panelContrast = contrast(pair.dark, panelLum)
+        let rowContrast = contrast(pair.dark, pair.light)
+        print(String(format: "CONTRAST text=%@ rect=%@ text-lum=%.3f row-bg-lum=%.3f panel-contrast=%.2f row-contrast=%.2f",
+                     text.label, String(describing: text.frame), pair.dark, pair.light, panelContrast, rowContrast))
+
+        if sceneLum >= 0 && sceneLum <= 0.20 {
+            XCTAssertGreaterThanOrEqual(panelContrast, 3.0,
+                                        "暗场面板文字对比度 \(String(format: "%.2f", panelContrast)):1 < 3:1")
+        } else {
+            print("CONTRAST NODATA dark-scene: 当前 mock 场景亮度 \(String(format: "%.3f", sceneLum))，不在 ≤0.2 暗场档；暗场判据不判")
+        }
+    }
+
     /// 鼠标模式轻点：日志应出现 `mouse up … tap=1` 与 `mouse click -> engine xy=`。
     func test_mouse_click_synthesised() {
         _ = expand()
@@ -1433,7 +1540,7 @@ final class ZControlUITests: XCTestCase {
         }
         saveHierarchy("panel-missing")
         XCTAssertTrue(panel.exists && panel.isHittable,
-                      "面板没打开：展开的 7 个按钮里没有 control-menu，点 zcontrol.button.5 也没有面板出现（面板没有入口）")
+                      "面板没打开：展开的 8 个按钮里没有 control-menu，点 zcontrol.button.5 也没有面板出现（面板没有入口）")
         return .zero
     }
 }

@@ -44,7 +44,7 @@ def main() -> int:
     text = SOURCE.read_text(encoding="utf-8")
     problems: list[str] = []
 
-    # 1. menu text uses ink, palette buttons stay white
+    # 1. one light set (user 2026-12-07): the menu, the palette buttons and the sheet all use the dark ink.
     menu = function_body(text, "private func rebuildMenu()")
     if "baseForegroundColor = ZGlass.ink" not in menu:
         problems.append("menu text uses ink: rebuildMenu does not set ZGlass.ink")
@@ -52,8 +52,8 @@ def main() -> int:
         problems.append("menu text uses ink: rebuildMenu still sets .white")
     for name in ("private func panelButton", "private func padButton"):
         body = function_body(text, name)
-        if "baseForegroundColor = .white" not in body:
-            problems.append(f"{name} keeps white: expected .white on the dark palette")
+        if "baseForegroundColor = ZGlass.ink" not in body:
+            problems.append(f"{name} uses ink: expected ZGlass.ink on the light panel")
 
     # 2. the idle fade is armed from every path
     for signature, label in (
@@ -76,12 +76,12 @@ def main() -> int:
         problems.append("expanded forces alpha 1: markBarActive does not cancel the running timer")
 
 
-    # 4. the sheet host: white title on the dark card, dark appearance, and no nested navigation view in the sheets
+    # 4. the sheet host: ink title on the light card, light appearance, and no nested navigation view in the sheets
     host = function_body(text, "final class ZGlassSheetHost")
-    if "titleLabel.textColor = .white" not in host:
-        problems.append("sheet title is white: the glass host title is not white")
-    if "overrideUserInterfaceStyle = .dark" not in host:
-        problems.append("sheet uses dark appearance: the glass host does not force the dark style")
+    if "titleLabel.textColor = ZGlass.ink" not in host:
+        problems.append("sheet title is ink: the glass host title is not ink")
+    if "overrideUserInterfaceStyle = .light" not in host:
+        problems.append("sheet uses the light appearance: the glass host does not force the light style")
     # A sheet that pushes anything needs a navigation container, and that container must hide the native bar so the
     # host's white title stays the only one (#W736 2). A sheet with no NavigationLink must not add a container.
     for signature, name in (("private struct ZModifierSheet: View", "modifier"),
