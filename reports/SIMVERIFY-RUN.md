@@ -286,3 +286,19 @@ App 这版把日志补齐了（`sheet first frame ms=` / `sheet present ms=… c
 - **`frameP1LowMs` 取错了分位**：代码是 `index = Int(count * 0.01)` 取升序第 1% —— 那是**最快**的帧；"1% low" 要取 **99% 分位**（`Int(count * 0.99)`），否则永远偏乐观。
 - PDF：`[ZGuide] selftest open …/EushullyHub.app/sample.pdf` 说明**文件找到了也开了**，但 `zguide.capsule` 始终不在 AX 里 → 攻略窗口没进无障碍树/没显示，需要前端看。
 - **新回归**：`test_tap_outside_passes_through_game` 点击空白 `passthrough 0 → 0`（之前是 +1），鼠标面/遮罩可能吃掉了外部点击，要查。
+
+## 三个钩子的首轮真数：run 47643868106 · baseline `0f80e96` · 38 条 32 通过 / 6 失败
+
+带 `-ZPerfTrace 1` 跑，probe 的 `frameMaxMs/frameP1LowMs/sheetFirstFrameMs` 有值了。
+
+| 项 | 目标 | `0f80e96` 实测 | `7a03aa4` 对比 | 判定 |
+| --- | --- | --- | --- | --- |
+| 拖动帧间隔 · 首次 | max ≤33ms | **max 85.8ms**，p1low 15.6ms | 首拖 37–78ms（无 probe 数） | ❌ max 超 |
+| 拖动帧间隔 · 连续 3s | max ≤33ms | **max 99.1ms**，p1low 16.7ms | 无数据 | ❌ max 超（p1low 达标） |
+| 单次拖动（App 自身 `drag frames`） | ≤33ms | 75.7 / 44.1 / 33.3 / **16.7** ms | — | 混合：多数 16.7，偶发 44–76 |
+| `followMaxError` | ≤1pt | **最差 28.67pt**（另有 26 / 22.67 / 14.33 / 9.33 / 0.00） | 5.07–56pt | ❌ 有改善到 0，但仍有 28.67 |
+| `drag tick` target vs view | 完全同步 | 1766 条 tick，多数 **lag=0.00**，最差 **28.67pt** | 第三段起完全不跟（45pt） | ⚠️ 大幅改善，未完全消除 |
+| `sheetFirstFrameMs` | ≤120ms | **383.1ms**（三次采样完全相同 → 疑似未按次重置） | 231–488ms | ❌ |
+| PDF 滚动 max/p1low | ≤33/≤17ms | **NODATA**：`[ZGuide] selftest open …/sample.pdf` 有，但 `zguide.capsule` 始终不在 AX | 无数据 | ❌ 打不开/不可见 |
+
+另：`test_tap_outside_passes_through_game` 仍是 `passthrough 0 → 0`（点空白没透传），这是新回归，需要前端查遮罩/鼠标面。
