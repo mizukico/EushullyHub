@@ -57,16 +57,31 @@ final class ZSelfTestViewController: UIViewController {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "-ZGuideSelfTest"), index + 1 < arguments.count else { return }
         let path = arguments[index + 1]
-        guard FileManager.default.fileExists(atPath: path) else {
-            NSLog("[ZGuide] selftest image missing: %@", path)
+        // `sample.pdf` is bundled with the app (the simulator cannot write into Documents), so a relative name resolves
+        // against the bundle first (#W1164 3).
+        var url: URL?
+        if path.hasPrefix("/") {
+            url = FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
+        } else {
+            let name = (path as NSString).deletingPathExtension
+            let ext = (path as NSString).pathExtension
+            url = Bundle.main.url(forResource: name, withExtension: ext)
+                ?? Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "App")
+        }
+        guard let url else {
+            NSLog("[ZGuide] selftest file missing: %@", path)
             return
         }
         let guide = ZGuideView(host: self, gameID: "selftest")
         guide.frame = view.bounds
         view.addSubview(guide)
-        guide.open(.images([URL(fileURLWithPath: path)]))
+        if url.pathExtension.lowercased() == "pdf" {
+            guide.open(.pdf(url))
+        } else {
+            guide.open(.images([url]))
+        }
         self.guide = guide
-        NSLog("[ZGuide] selftest open %@", path)
+        NSLog("[ZGuide] selftest open %@", url.path)
     }
 
     override func viewDidAppear(_ animated: Bool) {

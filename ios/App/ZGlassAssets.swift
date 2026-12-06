@@ -1,0 +1,101 @@
+import UIKit
+
+/// Pre-rendered glass. A `UIVisualEffectView` composites its blur on every appearance; rendering the same look once into
+/// a nine-part image and stretching it costs one image draw (#W1161 2).
+enum ZGlassAssets {
+    private static let cacheDirectory: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let directory = base.appendingPathComponent("ZControlGlass", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }()
+
+    private static var memory: [String: UIImage] = [:]
+
+    /// A stretched, pre-rendered dark glass card. Only the four corners and the edges are unique, so one small asset
+    /// serves every card size.
+    static func darkCard(tint: UIColor, radius: CGFloat, scale: CGFloat = UIScreen.main.scale) -> UIImage {
+        let key = "dark-\(Int(radius))-\(scale)"
+        if let cached = memory[key] { return cached }
+
+        let url = cacheDirectory.appendingPathComponent("\(key).png")
+        if let data = try? Data(contentsOf: url), let image = UIImage(data: data, scale: scale) {
+            memory[key] = image
+            return image
+        }
+
+        // Render a probe just larger than the corner radius; cap insets keep the corners crisp when stretched.
+        let side = max(radius * 2 + 2, 24)
+        let size = CGSize(width: side, height: side)
+        let renderer = UIGraphicsImageRenderer(size: size, format: {
+            let format = UIGraphicsImageRendererFormat.default()
+            format.scale = scale
+            format.opaque = false
+            return format
+        }())
+        let image = renderer.image { context in
+            let rect = CGRect(origin: .zero, size: size)
+            let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+            effect.frame = rect
+            effect.layer.cornerRadius = radius
+            effect.layer.masksToBounds = true
+            effect.layoutIfNeeded()
+            effect.layer.render(in: context.cgContext)
+
+            let fill = UIBezierPath(roundedRect: rect, cornerRadius: radius)
+            tint.setFill()
+            fill.fill()
+
+            // A cool-white edge, drawn into the asset so no runtime border layer is needed.
+            let stroke = UIBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: radius)
+            stroke.lineWidth = 1
+            UIColor(white: 1, alpha: 0.55).setStroke()
+            stroke.stroke()
+        }
+        let insets = UIEdgeInsets(top: radius + 1, left: radius + 1, bottom: radius + 1, right: radius + 1)
+        let stretched = image.resizableImage(withCapInsets: insets, resizingMode: .stretch)
+        memory[key] = stretched
+        if let data = image.pngData() {
+            try? data.write(to: url)
+        }
+        NSLog("[ZControl] glass asset rendered key=%@ size=%.0fx%.0f", key, size.width, size.height)
+        return stretched
+    }
+
+    /// Deletes the on-disk cache (called when the app updates).
+    static func clearDiskCache() {
+        try? FileManager.default.removeItem(at: cacheDirectory)
+        try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        memory.removeAll()
+    }
+}
+
+/// A card backed by the pre-rendered asset: content is added to it like a `UIVisualEffectView.contentView`.
+final class ZGlassCardView: UIView {
+    let contentView: UIView = UIView()
+    private let background = UIImageView()
+
+    init(tint: UIColor, radius: CGFloat) {
+        super.init(frame: .zero)
+        clipsToBounds = true
+        background.image = ZGlassAssets.darkCard(tint: tint, radius: radius)
+        background.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(background)
+        contentView.backgroundColor = .clear
+        contentView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(contentView)
+        NSLayoutConstraint.activate([
+            background.leadingAnchor.constraint(equalTo: leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: trailingAnchor),
+            background.topAnchor.constraint(equalTo: topAnchor),
+            background.bottomAnchor.constraint(equalTo: bottomAnchor),
+            contentView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            contentView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            contentView.topAnchor.constraint(equalTo: topAnchor),
+            contentView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
