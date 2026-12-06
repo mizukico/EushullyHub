@@ -422,7 +422,9 @@ final class ZControlUITests: XCTestCase {
         var worstApp: Double = 0
         var worstAnim: Double = 0
         for attempt in 0..<3 {
-            var frame = element("zcontrol.bar").frame
+            // 第一次点击前必须等白条真的建好（之前直接读 element().frame，chrome 还没建时是 .zero，
+            // 点击落在 (0,0) 上 → 「1s 内 expanded 没变 true」，上一版就是这么假红的）。
+            var frame = requireBar()
             if probeJSON()?["expanded"] as? Bool == true {          // 先确保收起
                 app.coordinate(withNormalizedOffset: .zero)
                     .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
@@ -1033,7 +1035,7 @@ final class ZControlUITests: XCTestCase {
         let rightCount = frames.filter { abs($0.minX - xs[1]) <= 1 }.count
         let leftCount = frames.filter { abs($0.minX - xs[0]) <= 1 }.count
         XCTAssertEqual(rightCount, 4, "右列（贴边侧）应有 4 个按钮，实际 \(rightCount)")
-        XCTAssertEqual(leftCount, 3, "左列应有 3 个按钮，实际 \(leftCount)")
+        XCTAssertEqual(leftCount, 4, "左列应有 4 个按钮（2026-12-07 起 8 钮 4+4），实际 \(leftCount)")
         let rightTop = frames.filter { abs($0.minX - xs[1]) <= 1 }.map { $0.minY }.min() ?? 0
         let leftTop = frames.filter { abs($0.minX - xs[0]) <= 1 }.map { $0.minY }.min() ?? 0
         XCTAssertEqual(leftTop - rightTop, 30.0, accuracy: 1.0, "第二列 y 应偏 30±1，实际 \(leftTop - rightTop)")
@@ -1088,7 +1090,7 @@ final class ZControlUITests: XCTestCase {
         let rowOne = frames.filter { abs($0.midY - ys[0]) <= 1 }
         let rowTwo = frames.filter { abs($0.midY - ys[1]) <= 1 }
         XCTAssertEqual(rowOne.count, 4, "第一行应有 4 个，实际 \(rowOne.count)")
-        XCTAssertEqual(rowTwo.count, 3, "第二行应有 3 个，实际 \(rowTwo.count)")
+        XCTAssertEqual(rowTwo.count, 4, "第二行应有 4 个（8 钮 4+4），实际 \(rowTwo.count)")
         if let first = rowOne.map({ $0.minX }).min(), let second = rowTwo.map({ $0.minX }).min() {
             XCTAssertEqual(second - first, 30.0, accuracy: 1.0, "第二行 x 应整体偏 30±1，实际 \(second - first)")
         }
@@ -1128,7 +1130,7 @@ final class ZControlUITests: XCTestCase {
         let bottomRow = frames.filter { abs($0.midY - ys[1]) <= 1 }
         let topRow = frames.filter { abs($0.midY - ys[0]) <= 1 }
         XCTAssertEqual(bottomRow.count, 4, "贴底时 4 个按钮应贴近底边，实际 \(bottomRow.count)")
-        XCTAssertEqual(topRow.count, 3, "另一行应有 3 个，实际 \(topRow.count)")
+        XCTAssertEqual(topRow.count, 4, "另一行应有 4 个（8 钮 4+4），实际 \(topRow.count)")
         let handle = element("zcontrol.bar.visual").frame
         XCTAssertEqual(handle.width, 112.0, accuracy: 1.0, "把手宽应 112，实际 \(handle.width)")
         XCTAssertEqual(handle.height, 22.3, accuracy: 1.0, "把手高应 22.3，实际 \(handle.height)")
@@ -1433,15 +1435,16 @@ final class ZControlUITests: XCTestCase {
             func pixel(_ point: CGPoint) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
                 let x = Int((point.x * scale).rounded())
                 let y = Int((point.y * scale).rounded())
-                guard x >= 0, y >= 0, x < cg.width, y < cg.height else { return nil }
-                let px = CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)
+                guard x >= 0, y >= 0, x + 1 <= cg.width, y + 1 <= cg.height else { return nil }
+                // 先裁成 1×1 再画进 1×1 的 context。上一版把整张图画进 1×1，等于取全身平均色，
+                // 于是三点全同、对比度恒 1.00（这是测量 bug，不是产品）。
+                guard let crop = cg.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return nil }
                 var data = [UInt8](repeating: 0, count: 4)
                 let colorSpace = CGColorSpaceCreateDeviceRGB()
                 guard let context = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8,
                                               bytesPerRow: 4, space: colorSpace,
                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-                context.draw(cg, in: CGRect(x: -px.x, y: -(CGFloat(cg.height) - px.y),
-                                            width: CGFloat(cg.width), height: CGFloat(cg.height)))
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
                 return (CGFloat(data[0]) / 255, CGFloat(data[1]) / 255, CGFloat(data[2]) / 255)
             }
             func luminance(_ c: (r: CGFloat, g: CGFloat, b: CGFloat)) -> CGFloat {
