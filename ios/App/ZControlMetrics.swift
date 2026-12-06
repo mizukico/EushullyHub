@@ -112,6 +112,11 @@ struct ZControlMetrics {
     var capsuleHeight: CGFloat { floatingSquareSize }
     var capsuleRadius: CGFloat { expandRadius }
 
+    /// How far a page sheet sits below the top of the screen in landscape: measured 20.2 pt on an 874 x 402 screen, so
+    /// the sheet's view is 381.8 pt tall. The sheet warm-up lays the card out against screen - this instead of the
+    /// screen, and `[ZPerf] sheet height want/got` checks the assumption on every acceptance run.
+    var sheetTopInset: CGFloat { measured(20.2) }
+
     /// A hairline is impossible to hit; every control gets at least this touch band.
     static let minimumHit: CGFloat = 44
 

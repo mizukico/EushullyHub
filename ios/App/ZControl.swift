@@ -360,8 +360,8 @@ final class ZGlassSheetHost: UIViewController {
     /// Set by the overlay right before each present; the zero point for the two `-ZPerfTrace` timing lines below.
     var presentAnchor: CFTimeInterval = 0
     private var loggedFirstLayout = false
-    /// The first present of a process is the only one whose warmed frames are stale; it forces one solve (see below).
-    private var didFirstPresentLayout = false
+    /// The container height the warm-up laid this card out against: `want` in the present-time want/got line.
+    var warmedHeight: CGFloat = 0
 
     /// A reused card has to report its first frame again on the next present (#W1172 follow-up).
     func resetFirstAppear() {
@@ -371,28 +371,11 @@ final class ZGlassSheetHost: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        // Only the first present in a process is dirty: the warm-up solved the card against the screen (402 pt), so the
-        // first layout of the first present reused that solution and the content showed 347 before stepping to 327.
-        // The 2nd/3rd presents were already single-pass and clean, so they are left alone.
-        // Writing `card.frame` here would be pointless — the card is laid out by constraints
-        // (translatesAutoresizingMaskIntoConstraints = false), so the next pass overwrites any frame — which is why the
-        // warm-up-side fix never worked. Force the constraint solve instead, before the first visible frame, so the
-        // card and its content are computed once at whatever size the sheet has by now.
-        let forced = !didFirstPresentLayout
-        if forced {
-            didFirstPresentLayout = true
-            view.setNeedsUpdateConstraints()
-            view.updateConstraintsIfNeeded()
-            view.layoutIfNeeded()
-        }
         // Where the present stopped spending time: the UIKit transition ends here, the SwiftUI content lays out after.
-        // `bounds` and `forced` are logged so one run settles whether the sheet's own size was known this early: if the
-        // forced solve ran on a 402 pt bounds, this approach cannot work and the next step is the fixed-height detent.
         if ZControlOverlay.perfTrace, presentAnchor > 0 {
             let now = CACurrentMediaTime()
-            NSLog("[ZPerf] sheet willAppear t=%.3f dt=%.1fms bounds=%@ forced=%@",
-                  now, (now - presentAnchor) * 1000, NSCoder.string(for: view.bounds),
-                  forced ? "yes" : "no")
+            NSLog("[ZPerf] sheet willAppear t=%.3f dt=%.1fms bounds=%@",
+                  now, (now - presentAnchor) * 1000, NSCoder.string(for: view.bounds))
         }
     }
 
@@ -400,6 +383,11 @@ final class ZGlassSheetHost: UIViewController {
         super.viewDidAppear(animated)
         guard !reportedAppear else { return }
         reportedAppear = true
+        // The warm-up assumed the sheet's height; this is the height UIKit actually gave this present. If the two ever
+        // disagree the constant drifts with the device or safe area, and the fixed-height detent is the next step.
+        if ZControlOverlay.perfTrace, warmedHeight > 0 {
+            NSLog("[ZPerf] sheet height want=%.1f got=%.1f", warmedHeight, view.bounds.height)
+        }
         onFirstAppear?()
     }
 
@@ -2043,8 +2031,19 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// it is shown; a card that is merely built still pays that cost on the present frame (#W1142 1).
     private func warmUp(_ card: ZGlassSheetHost) {
         card.loadViewIfNeeded()
-        card.view.setNeedsLayout()
-        card.view.layoutIfNeeded()
+        // The sheet hands this view a shorter container than the screen (measured 381.8 pt against a 402 pt screen in
+        // landscape, i.e. a 20.2 pt top inset). The card is laid out by constraints against that container, so warming
+        // it against the screen made it 20 pt too tall and the content had to be re-solved after the card was already
+        // on screen. Warm at the expected sheet height instead; viewDidAppear logs want vs got, so a constant that
+        // drifts with the device or safe area shows up in one run instead of another guess.
+        let screenHeight = window?.bounds.height ?? UIScreen.main.bounds.height
+        let sheetHeight = max(1, screenHeight - ZControlSpec.metrics.sheetTopInset)
+        card.warmedHeight = sheetHeight
+        if card.view.window == nil {
+            card.view.frame = CGRect(origin: .zero, size: CGSize(width: bounds.width, height: sheetHeight))
+            card.view.setNeedsLayout()
+            card.view.layoutIfNeeded()
+        }
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1))
         _ = renderer.image { context in
             card.view.layer.render(in: context.cgContext)
