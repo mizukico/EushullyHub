@@ -390,3 +390,18 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
    - 后续拖：Release 与 Debug 均 **16.7 / 16.7ms**（每次 15–17 帧）✅。
    - `PERF-DRAG-FIRST`（probe 整窗口）Release 58.17ms / Debug 62.46ms，只作参考。
 4 每个 run 的报告必须单列**样本间隔分布**（p50/p95/max ms + 帧数 + lag÷(速度×16.7ms) 分布）；没日志写 NODATA。
+
+## 口径修订 · 2026-12-07（展开首帧改读产品侧字段；时间来源规则）
+
+依据：控制层前端 `1f6df84` 实测——`抬起 → expanded ready` 三次是 **3 / 2 / 3ms**；`按下 → ready` 的 60–71ms 里 **58–65ms 是 XCUITest 合成触摸自己的按压时长**；671ms 那次 **270ms 花在 `Check for interrupting elements`**，App 没参与；展开动画 166.6ms 非阻塞，probe 在动画开始前已写。
+
+1 **展开首帧判据改类型**：读产品侧 probe 的
+   `expandMs`（App 侧 tap → expanded 发布，目标 **≤50ms**）与
+   `expandAnimMs`（展开动画时长，目标 **≤250ms**）。
+   旧记录里的 417 / 381 / 671ms（Release）与 593 / 558 / 453ms（Debug）**作废**：那是 XCUITest 外层量法，含定位、打断检查、合成事件、idle 等待与每次 10ms 的 AX 快照，不能当产品红。
+   用例 `test_bar_expand_first_frame_latency` 已改为读这两个字段；字段不存在时报「缺钩子（需 `1f6df84` 及之后的产品提交）」。
+2 **时间数来源规则（强制）**：报告里每个时间数必须标
+   - **App 侧**：产品写进 probe 的字段（`expandMs`、`expandAnimMs`、`sheetFirstFrameMs`）或 App 自己打的日志（`drag frames`、`sheet first frame ms`）→ 可作判据；
+   - **XCUITest 外层**：「tap → 读到某状态」这类外部量法 → 含上述开销 → **不可作判据**，只当趋势。
+3 `sheetFirstFrameMs` 属 App 侧，可信；Release 204.5ms 仍是**有效**的未达标数。
+4 下一批冻结点（含 `1f6df84`）全量时，展开按新字段判；本节之前的旧展开数只留档，不作结论。

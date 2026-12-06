@@ -401,9 +401,14 @@ final class ZControlUITests: XCTestCase {
         print("DRAG-FOLLOW net-worst=\(Int(worst))pt net=\(errors.map { Int($0) }) clamped=\(String(describing: clampedX))（判据看 follow-error-check.txt）")
     }
 
-    /// 展开首帧耗时：点白条 → probe.expanded 变 true 的时间，连测 3 次取最差，要求 ≤250ms。
+    /// 展开判据（2026-12-07 口径）：读**产品侧** probe 字段
+    ///   `expandMs`（App 侧 tap → expanded 发布，目标 ≤50ms）、
+    ///   `expandAnimMs`（展开动画时长，目标 ≤250ms）。
+    /// 旧的「tap → 读 probe 变 true」是从外部量的，含 XCUITest 的定位/打断检查/合成/idle 等待，
+    /// 417/381/671ms 里有 270ms 是 `Check for interrupting elements`，App 没参与，已作废。
     func test_bar_expand_first_frame_latency() {
-        var worst: Double = 0
+        var worstApp: Double = 0
+        var worstAnim: Double = 0
         for attempt in 0..<3 {
             var frame = element("zcontrol.bar").frame
             if probeJSON()?["expanded"] as? Bool == true {          // 先确保收起
@@ -412,26 +417,31 @@ final class ZControlUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: 0.8)
                 frame = element("zcontrol.bar").frame
             }
-            let start = Date()
             app.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
-            var latency: Double = -1
-            while Date().timeIntervalSince(start) < 1.5 {
-                if probeJSON()?["expanded"] as? Bool == true {
-                    latency = Date().timeIntervalSince(start)
-                    break
-                }
+            // 只等状态真的变 true（动作是否生效），耗时不由这里量。
+            var expandedNow = false
+            for _ in 0..<100 {
+                if probeJSON()?["expanded"] as? Bool == true { expandedNow = true; break }
                 Thread.sleep(forTimeInterval: 0.01)
             }
-            print("EXPAND-LATENCY attempt \(attempt): \(latency < 0 ? ">1500" : String(Int(latency * 1000)))ms")
-            XCTAssertGreaterThan(latency, 0, "第 \(attempt + 1) 次点击后 1.5s 内 expanded 没变 true")
-            worst = max(worst, latency)
+            XCTAssertTrue(expandedNow, "第 \(attempt + 1) 次点击后 1s 内 expanded 没变 true")
+            guard let probe = probeJSON(),
+                  let appMs = (probe["expandMs"] as? NSNumber)?.doubleValue, appMs > 0,
+                  let animMs = (probe["expandAnimMs"] as? NSNumber)?.doubleValue, animMs > 0 else {
+                XCTFail("probe 里没有 expandMs/expandAnimMs（需要 1f6df84 及之后的产品提交；当前冻结点若早于它，这条是缺钩子）")
+                return
+            }
+            print("EXPAND-APP attempt \(attempt): expandMs=\(appMs)ms animMs=\(animMs)ms")
+            worstApp = max(worstApp, appMs)
+            worstAnim = max(worstAnim, animMs)
             app.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()   // 收起
             Thread.sleep(forTimeInterval: 0.6)
         }
-        print("EXPAND-LATENCY worst=\(Int(worst * 1000))ms")
-        XCTAssertLessThanOrEqual(worst, 0.250, "展开首帧耗时 \(Int(worst * 1000))ms > 250ms")
+        print("EXPAND-APP worst app=\(worstApp)ms anim=\(worstAnim)ms")
+        XCTAssertLessThanOrEqual(worstApp, 50.0, "App 侧展开耗时 \(worstApp)ms > 50ms")
+        XCTAssertLessThanOrEqual(worstAnim, 250.0, "展开动画 \(worstAnim)ms > 250ms")
     }
     /// 点白条一下，必须展开成 7 个按钮。
     func test_bar_tap_expands_buttons() {
