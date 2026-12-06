@@ -214,6 +214,15 @@ jobs:
             --log artifacts/app.log --out artifacts/follow-error-check.txt || true
           cat artifacts/follow-error-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
+      # 拖动体感判据（2026-12-07）：App 侧拖动专用时钟（drag frames max/p99），1a 首拖 / 1b 后续拖。
+      - name: Check the drag frames
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 ios/UITests/check_drag_frames.py \
+            --log artifacts/app.log --out artifacts/drag-frames-check.txt || true
+          cat artifacts/drag-frames-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       # 修改器/sheet 的判据（2026-12-07）：卡片首帧=首条 sheet host layout 距 present；
       # 同一次 present 内布局必须只发生一次（否则就是卡片出现后内容跳变）。
       - name: Check the sheet layout

@@ -425,3 +425,28 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 - 现行版本复核（run `47676566460`，产品 `8b7f3fd`，Release）：同一条用例的 6 次拖拽 **全部 16.7 / 16.7ms**（count 15 / 15 / 15 / 17 / 16 / 16，整条用例逐次都在日志里）；整轮 19 条拖动时钟里，唯一 >33ms 的是 `test_bar_drag_follow_error_stepwise` 开头那次 **1.6s 长按**（99.3 / 99.3ms，count 87）——那是长按弹菜单的手势，不是拖拽，已由 `ef8378f` 修（预热菜单磨砂）。
 - 驱动形态差异要写清：`count=203` 那次是**单次长拖**（约 3.4s），本轮用例是 6 次短拖（count 15–17）；但本轮**没有任何一次拖拽**（含 3 秒连续段的每一段）超过 **19.7ms**。
 - 结论：**108.2ms 是历史值（commit `0f80e96`），现行版本不再复现**；不得当作现行缺陷引用。
+
+## run 47682022439 · baseline `a96a48d`（测试 `cde4dc8`）· Release · 5 条 2 通过 / 3 失败
+
+17:55:13→18:11:27 UTC，**16m14s**；无 launch 超时、无崩溃/jetsam。
+
+**三个关键结论**
+1 **3c sheet 跳变：NO-GO**。内容高 `347 / 347 / 327` 与 `8b7f3fd` 完全相同；present 时卡片仍是 `856×364`（预热 384），`.large()` **没有改变 present 几何**。按回滚条件，建议回滚 `a96a48d`。
+2 **1a 首拖：16.7 / 16.7ms（count=95）**，`8b7f3fd` 是 99.3 → `ef8378f`（菜单磨砂预热）有效；整轮无 `drag hitch` >33ms；`menu glass warm frame` 每进程恰好 **1 条（6/6）**。
+3 **胶囊运行时 frame：52.0 × 52.0**（`x=11.169, y=215.010`）→ 52×52 达标；左右 2pt **NODATA**：这次合成拖拽没让胶囊移动（x 一直 11.169），属**驱动问题**，下轮改驱动后再判。
+
+**逐条**
+| 用例 | 结果 | 数（来源） | 判定 |
+| --- | --- | --- | --- |
+| `test_bar_drag_follow_error_stepwise` | PASS | 净位移 [0,0,0] + 钳制 x=2.0；首拖时钟 16.7（App） | ✅ 1a 通过 |
+| `test_bar_expand_first_frame_latency` | PASS | `expandMs` 1.36 / 0.52 / 2.05ms、`expandAnimMs` 166.6（App probe） | ✅ |
+| `test_perf_drag_frame_intervals` | FAIL | drag 时钟 16.7/16.7（App）；probe 41.56/25.10（参考） | 判据看时钟 → 1b 通过；红了是测试还在断言 probe（已改） |
+| `test_perf_pdf_scroll` | FAIL | 胶囊 52×52（App AX）；PDF `kind=pdf pageCount=2`、`pages=2`、`hScroll=no`（App 日志） | 尺寸通过；左右钳制与回同页 NODATA |
+| `test_perf_sheet_first_frame` | FAIL | 首次 layout 37ms、内容稳定 239.1 / 42.1 / 78.2（App 日志） | 3a 通过；3c 红（内容高两种）；旧断言 239>120 已降为参考 |
+
+**红项归属**
+- `test_perf_drag_frame_intervals`：**测试写法**（仍用 probe 整窗口判拖动，已删断言，改由 `check_drag_frames.py` 判）。
+- `test_perf_sheet_first_frame`：**测试写法**（仍拿内容稳定 ≤120 当首帧判据，已降为参考）；真正的 3c 红是**产品**（跳变仍在）。
+- `test_perf_pdf_scroll`：**测试驱动**（胶囊拖不动）+ **缺钩子**（回同页需要 `probe.guide` frame/ratio）。
+
+**钩子/驱动待办**：胶囊拖拽驱动（下轮加 `isHittable` 与「确实动了」断言，已写进用例）；PDF 滚动帧统计与回同页仍缺产品侧钩子。
