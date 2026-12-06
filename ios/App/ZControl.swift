@@ -686,6 +686,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var snapAccumulator: TimeInterval = 0
     /// The bar fades to its idle opacity after a pause and comes back on any touch (#W658 3).
     private var idleTimer: Timer?
+    /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
+    private var dragFollowError: CGFloat = 0
+    private var lastDragPoint: CGPoint = .zero
     private var snapStartDistance: CGFloat = 0
     /// Whether the docked layout was a single horizontal row last time (buttons are rebuilt when it changes).
     private var lastHorizontalClass = false
@@ -1450,6 +1453,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             dragStartPoint = recognizer.location(in: self)
             dragMoved = false
             menuOpenedByLongPress = false
+            dragFollowError = 0
+            lastDragPoint = recognizer.location(in: self)
             // A UIVisualEffectView re-renders its blur whenever it moves; on a per-frame drag that is the frame drop.
             // A flat tint of the same colour is visually equivalent while the finger is down.
             dragEffect = bar.effect
@@ -1475,6 +1480,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                 holdTimer = nil
             }
             guard dragMoved else { break }
+            let fingerStep = lastDragPoint == .zero ? 0 : hypot(point.x - lastDragPoint.x,
+                                                                point.y - lastDragPoint.y)
+            let viewOriginBefore = bar.frame.origin
             // Start snapshot + incremental translation, clamped to the screen: 1:1 with the finger.
             let moved = ZControlSpec.metrics.draggedOrigin(start: dragOrigin,
                                                            translation: CGPoint(x: dx, y: dy),
@@ -1488,14 +1496,21 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             bar.frame = target
             barHit.frame = target
             CATransaction.commit()
+            if lastDragPoint != .zero {
+                // What the view actually travelled this frame versus what the finger travelled.
+                let viewStep = hypot(bar.frame.minX - viewOriginBefore.x, bar.frame.minY - viewOriginBefore.y)
+                dragFollowError = max(dragFollowError, abs(fingerStep - viewStep))
+            }
+            lastDragPoint = point
             if form == .floating { floatingOrigin = target.origin }
             // Do NOT run layoutExpanded() here: its collapsed branch calls layoutBar(), which recomputes the bar from
             // placement and snapped every dragged frame straight back to the edge (the "it never moves" bug). Only the
             // open column follows the drag, and that path never touches bar.frame.
             layoutClusterOnly()
         case .ended:
-            NSLog("[ZControl] drag ended p=(%.1f,%.1f) view=%@", recognizer.location(in: self).x,
-                  recognizer.location(in: self).y, NSCoder.string(for: bar.frame))
+            NSLog("[ZControl] drag ended p=(%.1f,%.1f) view=%@ followMaxError=%.2fpt",
+                  recognizer.location(in: self).x, recognizer.location(in: self).y,
+                  NSCoder.string(for: bar.frame), dragFollowError)
             holdTimer?.invalidate()
             holdTimer = nil
             endCapsuleGrowth()
@@ -1649,12 +1664,45 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     // MARK: - Form
 
+    /// Builds the secondary pages once, off the tap path (#W1101 1). They stay hidden until presented.
+    private func prebuildSheets() {
+        guard sheetCache.isEmpty else { return }
+        _ = cachedSheet(for: "modifier")
+        _ = cachedSheet(for: "gamepad")
+        NSLog("[ZControl] sheets prebuilt count=%d", sheetCache.count)
+    }
+
+    private func cachedSheet(for kind: String) -> ZGlassSheetHost? {
+        let title = kind == "modifier" ? HubLanguage.text("Modifier")
+                                       : HubLanguage.text("Gamepad and touch controls")
+        if let cached = sheetCache[title] { return cached }
+        let content: UIViewController
+        if kind == "modifier" {
+            content = UIHostingController(rootView: ZModifierSheet(game: game))
+        } else {
+            content = UIHostingController(rootView: ZGamepadSheet(gameID: game.id, onSave: { [weak self] in
+                self?.runtime?.editedProfile()
+            }))
+        }
+        let card = ZGlassSheetHost(title: title, content: content)
+        card.modalPresentationStyle = .pageSheet
+        if let presentation = card.sheetPresentationController {
+            presentation.detents = [.medium(), .large()]
+            presentation.prefersGrabberVisible = false
+            presentation.preferredCornerRadius = ZControlSpec.pt(18)
+        }
+        sheetCache[title] = card
+        return card
+    }
+
     private func applyForm() {
         defaults.set(form.rawValue, forKey: formKey)
         rebuildSideButtons()
         floatingOrigin = .zero
         layoutBar()
         layoutExpanded()
+        // Build the secondary pages now, on the quiet path, so the first tap only presents them (#W1101 1).
+        prebuildSheets()
     }
 
     private func setForm(_ next: ZForm) {
@@ -2079,16 +2127,33 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                           content: UIHostingController(rootView: ZModifierSheet(game: game)), from: host)
     }
 
+    /// The secondary pages are built once and kept: creating a UIHostingController, a glass card and a Form on the tap
+    /// frame was the stutter (#W1101 1). Cached by title.
+    private var sheetCache: [String: ZGlassSheetHost] = [:]
+
     /// Every secondary page goes through here: a dark glass card with its own title and close button, never a native
     /// form and never a full screen page (#W333 ③).
-    private func presentGlassSheet(title: String, content: UIViewController, from host: UIViewController) {
-        let card = ZGlassSheetHost(title: title, content: content)
+    private func presentGlassSheet(title: String, content: @autoclosure () -> UIViewController,
+                                   from host: UIViewController) {
+        let started = CFAbsoluteTimeGetCurrent()
+        let wasCached = sheetCache[title] != nil
+        let card: ZGlassSheetHost
+        if let cached = sheetCache[title] {
+            card = cached
+        } else {
+            card = ZGlassSheetHost(title: title, content: content())
+            sheetCache[title] = card
+            NSLog("[ZControl] sheet built and cached title=%@", title)
+        }
         card.modalPresentationStyle = .pageSheet
         if let presentation = card.sheetPresentationController {
             presentation.detents = [.medium(), .large()]
             presentation.prefersGrabberVisible = false
             presentation.preferredCornerRadius = ZControlSpec.pt(18)
         }
+        let elapsed = (CFAbsoluteTimeGetCurrent() - started) * 1000
+        NSLog("[ZControl] sheet present ms=%.1f cached=%@ title=%@", elapsed,
+              wasCached ? "yes" : "no", title)
         host.present(card, animated: true)
     }
 
