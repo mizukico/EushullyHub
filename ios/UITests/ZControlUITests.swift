@@ -1306,7 +1306,26 @@ final class ZControlUITests: XCTestCase {
         print("PERF-PDF capsule=\(capsuleFrame)")
         XCTAssertEqual(capsuleFrame.width, 52.0, accuracy: 1.0, "攻略胶囊宽 \(capsuleFrame.width)pt ≠ 悬浮图标 52pt")
         XCTAssertEqual(capsuleFrame.height, 52.0, accuracy: 1.0, "攻略胶囊高 \(capsuleFrame.height)pt ≠ 悬浮图标 52pt")
-        capsule.tap()
+        // 拖到最左/最右松手：胶囊与悬浮图标共用 clampedFloatingOrigin（物理屏 + 2pt 内边距），两边距应同为 2pt。
+        let screenSize = app.frame.size
+        func dragCapsule(toX x: CGFloat) {
+            let current = element("zguide.capsule")
+            let start = current.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.15,
+                        thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                            .withOffset(CGVector(dx: x, dy: current.frame.midY)))
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        dragCapsule(toX: 5)
+        let leftFrame = element("zguide.capsule").frame
+        print("PERF-PDF capsule-left minX=\(leftFrame.minX) size=\(leftFrame.size)")
+        XCTAssertEqual(leftFrame.minX, 2.0, accuracy: 1.5, "胶囊拖到最左后距物理边 \(leftFrame.minX)pt ≠ 悬浮图标的 2pt")
+        dragCapsule(toX: screenSize.width - 5)
+        let rightFrame = element("zguide.capsule").frame
+        let rightGap = screenSize.width - rightFrame.maxX
+        print("PERF-PDF capsule-right gap=\(rightGap) size=\(rightFrame.size)")
+        XCTAssertEqual(rightGap, 2.0, accuracy: 1.5, "胶囊拖到最右后距物理边 \(rightGap)pt ≠ 悬浮图标的 2pt")
+        element("zguide.capsule").tap()
         XCTAssertTrue(collapse.waitForExistence(timeout: 8), "点胶囊后攻略浮窗没回来（找不到 guide-collapse）")
         Thread.sleep(forTimeInterval: 0.5)
         print("PERF-PDF reopened first=\(String(describing: firstFrame))")

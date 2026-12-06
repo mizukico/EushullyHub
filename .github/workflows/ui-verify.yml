@@ -13,7 +13,7 @@ on:
           - Release
         default: Debug
       only_test:
-        description: '只跑这一条用例（ZControlUITests 里的方法名，留空则跑整套）'
+        description: '只跑这些用例（ZControlUITests 里的方法名，逗号分隔多条；留空则跑整套）'
         required: false
         default: ''
 
@@ -115,11 +115,15 @@ jobs:
           fi
           echo "HVF_LDFLAGS=$hvf_ldflags"
           only="${{ inputs.only_test }}"
-          only_flag="-only-testing:EushullyHubUITests"
+          only_args=(-only-testing:EushullyHubUITests)
           if [ -n "$only" ]; then
-            only_flag="-only-testing:EushullyHubUITests/ZControlUITests/$only"
+            # 逗号分隔可跑多条：only_test=test_a,test_b（一次 dispatch 只跑必要的那几组）
+            only_args=()
+            for name in $(echo "$only" | tr ',' ' '); do
+              only_args+=("-only-testing:EushullyHubUITests/ZControlUITests/$name")
+            done
           fi
-          echo "only-testing: $only_flag"
+          echo "only-testing: ${only_args[*]}"
           set -o pipefail
           xcodebuild test \
             -project ios/EushullyHub.xcodeproj \
@@ -128,7 +132,7 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.device.outputs.udid }}" \
             -derivedDataPath ios/build/uitest \
             -resultBundlePath artifacts/ui-verify.xcresult \
-            "$only_flag" \
+            "${only_args[@]}" \
             -parallel-testing-enabled NO \
             HVF_LDFLAGS="$hvf_ldflags" \
             2>&1 | tee artifacts/xcodebuild-test.log
