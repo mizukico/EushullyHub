@@ -1434,7 +1434,7 @@ final class ZControlUITests: XCTestCase {
                 let x = Int((point.x * scale).rounded())
                 let y = Int((point.y * scale).rounded())
                 guard x >= 0, y >= 0, x < cg.width, y < cg.height else { return nil }
-                let px = CGPoint(x: x + 0.5, y: y + 0.5)
+                let px = CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)
                 var data = [UInt8](repeating: 0, count: 4)
                 let colorSpace = CGColorSpaceCreateDeviceRGB()
                 guard let context = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8,
@@ -1489,7 +1489,7 @@ final class ZControlUITests: XCTestCase {
                 return nil
             }
             let panelLum = luminance(panelColor)
-            print(String(format: "CONTRAST[%s] scene=%.3f panel-bg=(%.3f,%.3f,%.3f) lum=%.3f at (%.1f,%.1f)",
+            print(String(format: "CONTRAST[%@] scene=%.3f panel-bg=(%.3f,%.3f,%.3f) lum=%.3f at (%.1f,%.1f)",
                          name, sceneLum, panelColor.r, panelColor.g, panelColor.b, panelLum, panelPoint.x, panelPoint.y))
 
             var textElement: XCUIElement?
@@ -1506,7 +1506,7 @@ final class ZControlUITests: XCTestCase {
             }
             let panelContrast = contrast(pair.dark, panelLum)
             let rowContrast = contrast(pair.dark, pair.light)
-            print(String(format: "CONTRAST[%s] text=%@ text-lum=%.3f row-bg-lum=%.3f panel-contrast=%.2f row-contrast=%.2f",
+            print(String(format: "CONTRAST[%@] text=%@ text-lum=%.3f row-bg-lum=%.3f panel-contrast=%.2f row-contrast=%.2f",
                          name, text.label, pair.dark, pair.light, panelContrast, rowContrast))
             return (sceneLum, panelContrast, rowContrast)
         }
