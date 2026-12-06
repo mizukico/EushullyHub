@@ -816,6 +816,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var frameP1LowMs: Double = 0
     /// Tap-to-first-frame of the most recent sheet, published through the probe (#W1164 2).
     var sheetFirstFrameMs: Double = 0
+    /// The tap that started the current column expansion, and the app-side milliseconds from that tap to publishing
+    /// `expanded` in the probe (see `onBarTap`). Acceptance reads this instead of polling over accessibility.
+    private var expandTapTime: CFTimeInterval = 0
+    private var expandMs: Double = 0
     var sheetTapTime: CFTimeInterval = 0
 
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
@@ -830,6 +834,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var dragTargetOrigin: CGPoint?
     private var dragTickTimestamp: CFTimeInterval = 0
     private var dragFrameIntervals: [CFTimeInterval] = []
+    /// When the drag recogniser last delivered a sample; only used for the -ZPerfTrace sample-interval line.
+    private var lastTouchSampleTime: CFTimeInterval = 0
     private var lastDragPoint: CGPoint = .zero
     private var snapStartDistance: CGFloat = 0
     /// Whether the docked layout was a single horizontal row last time (buttons are rebuilt when it changes).
@@ -1121,6 +1127,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             "frameMaxMs": frameMaxMs,
             "frameP1LowMs": frameP1LowMs,
             "sheetFirstFrameMs": sheetFirstFrameMs,
+            "expandMs": expandMs,
+            "expandAnimMs": ZControlMetrics.expandAnimationDuration * 1000,
             "keyboard": ["visible": keyboardField.isFirstResponder,
                          "overlap": keyboardOverlap,
                          "items": keyboardToolbarStack?.arrangedSubviews.count ?? 0,
@@ -1350,6 +1358,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// ZS never captured an expansion (its collapse is one frame, ~31 ms), so this 166.6 ms 0.77 -> 1.0 fade is the
     /// closest evidence we have and is kept as-is rather than invented further (#W516 2).
     private func animateExpansion(_ views: [UIView]) {
+        // A layout pass right after the tap (layoutSubviews calls layoutExpanded again, 8-16 ms in) used to reset
+        // alpha/scale and restart this animation, so the column visibly re-grew. Views already animating in are left
+        // alone: the frames have already been placed, only the animation must not start over.
+        if views.contains(where: { $0.layer.animation(forKey: "opacity") != nil
+            || $0.layer.animation(forKey: "transform") != nil }) { return }
         for view in views {
             view.alpha = 0
             view.transform = CGAffineTransform(scaleX: ZControlMetrics.expandScaleFrom,
@@ -1479,6 +1492,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     // MARK: - Tap, hold, drag
 
     @objc private func onBarTap() {
+        // App-side clock for the acceptance: the tap that toggles the column, timed to the probe write below. Polling
+        // the probe over accessibility instead measured XCUITest's own `tap()` (it waits for the app to go idle, and
+        // the 166.6 ms expansion animation is not idle), which is why 671 ms showed up for a 2-3 ms expansion.
+        expandTapTime = CACurrentMediaTime()
         markBarActive()
         if controlsHidden {
             // Tapping the bar while hidden restores the pad and opens the column in one step.
@@ -1492,6 +1509,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutBar()
         layoutExpanded()
         CATransaction.commit()
+        if expanded {
+            expandMs = (CACurrentMediaTime() - expandTapTime) * 1000
+        }
+        expandTapTime = 0
         updateProbe()
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text(
             expanded ? "Controls expanded" : "Controls collapsed"))
@@ -1582,6 +1603,29 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         dragLink?.isPaused = false
     }
 
+    /// Whether the menu's glass has been through its first composite; the warm-up runs once per process.
+    private var menuGlassWarmed = false
+
+    /// The long-press menu is a live `UIVisualEffectView`, and its first on-screen composite is what cost 44-156 ms on
+    /// 27 of 45 first long presses: the blur pipeline of that material is built then. Warming it here, on the chrome
+    /// build's quiet path, moves that cost to the launch; the menu goes on screen for a few frames at 1 % alpha, which
+    /// over the game is not visible. Hiding it in this same runloop turn would leave nothing for the render server to
+    /// composite, so the pipeline would stay cold — the hide follows one turn later, and the alpha is restored with it.
+    private func warmMenuGlass() {
+        guard !menuGlassWarmed else { return }
+        menuGlassWarmed = true
+        rebuildMenu()
+        placeMenu()
+        menu.alpha = 0.01
+        menu.isHidden = false
+        NSLog("[ZControl] menu glass warm frame")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.menu.alpha = 1
+            self.menu.isHidden = true
+        }
+    }
+
     private func stopDragLink() {
         // Keep the clock alive (paused) so the next drag starts immediately.
         dragLink?.isPaused = true
@@ -1607,7 +1651,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     @objc private func stepDrag() {
         guard dragTargetOrigin != nil else { return }
         if dragTickTimestamp > 0, let link = dragLink {
-            dragFrameIntervals.append(link.timestamp - dragTickTimestamp)
+            let dt = link.timestamp - dragTickTimestamp
+            dragFrameIntervals.append(dt)
+            // A gap this long is a hitch, not a frame: it is logged with the clock it happened at, so a later run can
+            // line it up with a touch-sample gap or a menu appearing rather than guessing which frame it was.
+            if ZControlOverlay.perfTrace && dt > 0.05 {
+                NSLog("[ZControl] drag hitch dt=%.1fms", dt * 1000)
+            }
         }
         dragTickTimestamp = dragLink?.timestamp ?? 0
         applyDragPosition()
@@ -1713,6 +1763,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             dragTargetOrigin = dragOrigin
             dragFrameIntervals = []
             dragTickTimestamp = 0
+            lastTouchSampleTime = 0
             // Rasterise while the finger is down: the capsule then cost one cached layer instead of a per-frame
             // composite of its own layer tree (#W1142 2).
             bar.layer.shouldRasterize = true
@@ -1733,6 +1784,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             // Touch only records where the bar should be; the display link does the moving, so the motion is driven by
             // the refresh clock rather than by the (rougher) touch event rate (#W1142 2).
             let point = recognizer.location(in: self)
+            // Sample arrival interval, only under -ZPerfTrace: it separates "the finger gave us no new position" from
+            // "we dropped frames", which the follow-error number alone cannot tell (#follow-error diagnosis).
+            if ZControlOverlay.perfTrace {
+                let now = CACurrentMediaTime()
+                if lastTouchSampleTime > 0 {
+                    NSLog("[ZControl] touch sample dt=%.1fms p=(%.1f,%.1f)",
+                          (now - lastTouchSampleTime) * 1000, point.x, point.y)
+                }
+                lastTouchSampleTime = now
+            }
             let dx = point.x - dragStartPoint.x
             let dy = point.y - dragStartPoint.y
             if abs(dx) > 1 || abs(dy) > 1 {
@@ -1894,7 +1955,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         if !menu.isHidden { closeMenu(); return }
         rebuildMenu()
         placeMenu()
+        menu.alpha = 1          // a warm frame that is still running must not leave the menu at 1 % alpha
         menu.isHidden = false
+        // The first frame that has to composite the menu's live blur: logs the moment so a later run can line a
+        // `drag hitch` line up with it instead of guessing which frame the long press cost.
+        NSLog("[ZControl] menu open bar=%@", NSCoder.string(for: bar.frame))
         updateProbe()
     }
 
@@ -1969,7 +2034,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let card = ZGlassSheetHost(title: title, content: content)
         card.modalPresentationStyle = .pageSheet
         if let presentation = card.sheetPresentationController {
-            presentation.detents = [.medium(), .large()]
+            // One detent only, and it is the largest, so the card's size is the warmed one (see presentGlassSheet).
+            presentation.detents = [.large()]
             presentation.prefersGrabberVisible = false
             presentation.preferredCornerRadius = ZControlSpec.pt(18)
         }
@@ -1988,6 +2054,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         prebuildSheets()
         startFrameSampler()
         prepareDragChrome()
+        warmMenuGlass()
     }
 
     private func setForm(_ next: ZForm) {
@@ -2440,7 +2507,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         card.modalPresentationStyle = .pageSheet
         if let presentation = card.sheetPresentationController {
-            presentation.detents = [.medium(), .large()]
+            // The card is warmed at the presenting view's bounds, which is exactly the maximum-detent geometry. With
+            // [.medium(), .large()] the sheet laid out at the max height first and then shrank to medium, so the first
+            // present logged two card sizes (384 -> 364, content 347 -> 327) and the content visibly jumped ~20 pt
+            // after the card had already appeared. One large detent is the final height from the first layout on; in
+            // landscape the two detents differ by 20 pt, so nothing visible is lost.
+            presentation.detents = [.large()]
             presentation.prefersGrabberVisible = false
             presentation.preferredCornerRadius = ZControlSpec.pt(18)
         }
