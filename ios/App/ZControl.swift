@@ -816,6 +816,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var frameP1LowMs: Double = 0
     /// Tap-to-first-frame of the most recent sheet, published through the probe (#W1164 2).
     var sheetFirstFrameMs: Double = 0
+    /// The tap that started the current column expansion, and the app-side milliseconds from that tap to publishing
+    /// `expanded` in the probe (see `onBarTap`). Acceptance reads this instead of polling over accessibility.
+    private var expandTapTime: CFTimeInterval = 0
+    private var expandMs: Double = 0
     var sheetTapTime: CFTimeInterval = 0
 
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
@@ -1123,6 +1127,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             "frameMaxMs": frameMaxMs,
             "frameP1LowMs": frameP1LowMs,
             "sheetFirstFrameMs": sheetFirstFrameMs,
+            "expandMs": expandMs,
+            "expandAnimMs": ZControlMetrics.expandAnimationDuration * 1000,
             "keyboard": ["visible": keyboardField.isFirstResponder,
                          "overlap": keyboardOverlap,
                          "items": keyboardToolbarStack?.arrangedSubviews.count ?? 0,
@@ -1481,6 +1487,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     // MARK: - Tap, hold, drag
 
     @objc private func onBarTap() {
+        // App-side clock for the acceptance: the tap that toggles the column, timed to the probe write below. Polling
+        // the probe over accessibility instead measured XCUITest's own `tap()` (it waits for the app to go idle, and
+        // the 166.6 ms expansion animation is not idle), which is why 671 ms showed up for a 2-3 ms expansion.
+        expandTapTime = CACurrentMediaTime()
         markBarActive()
         if controlsHidden {
             // Tapping the bar while hidden restores the pad and opens the column in one step.
@@ -1494,6 +1504,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutBar()
         layoutExpanded()
         CATransaction.commit()
+        if expanded {
+            expandMs = (CACurrentMediaTime() - expandTapTime) * 1000
+        }
+        expandTapTime = 0
         updateProbe()
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text(
             expanded ? "Controls expanded" : "Controls collapsed"))
