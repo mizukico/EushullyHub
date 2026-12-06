@@ -657,3 +657,31 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 - 首拖：worst 49.8ms（长按段，环境异常）；连续拖 16.7 × 多段。
 - 展开：**`test_bar_expand_first_frame_latency` 红** —— 「第 1 次点击后 1s 内 expanded 没变 true」，未到读 `expandMs` 的点；需干净复跑判是驱动落点还是产品。
 - PDF：`kind=pdf pageCount=2`、`pages=2`、`hScroll=no`、胶囊 `exists=no→yes` → guide 检查 **GO**；回同页仍缺钩子。
+
+## run 47716215285 · baseline `a0ef669`（0.5.10）· Release · 39 条 **38 通过 / 1 失败**
+
+**环境**：首启 launch **61.9s**（>30s → 按规则标环境异常），其余正常；无崩溃、无编译失败。
+23:26:23→23:53:37 UTC，**27m14s**。
+
+**8 按钮（用户 2026-12-07 定稿）**
+- `[ZControl] sideButtons count=8`，sidebar 与 floating 两种形态的**末位都是 `zcontrol.button.guide`**；
+- 四种形态（贴左/贴右/贴上下/悬浮）的用例全 PASS；悬浮行 9 格（把手 + 8 钮）、label 唯一、顺序以 `Guide` 结尾（`test_floating_row_has_nine_cells` PASS）。
+
+**攻略入口**：本轮**没有被点击**（`[ZControl] guide entry tapped` 0 条）→ 这条判据缺驱动，不能判过。
+已补 `test_guide_button_opens_guide`（`f9c10d7`）：点 `zcontrol.button.guide`，要求出现攻略浮窗（`guide-collapse`）或选文件浮层（Cancel/Done/Recent），占位即红。
+
+**浅面板对比度（真截图像素，1×1 裁剪采样；不是 tint 估算）**
+| 场景 | 场景亮度 | 面板底 | 文字亮度 | 行底亮度 | 面板文字对比 | 行内对比 |
+|---|---|---|---|---|---|---|
+| 默认 mock 0.32 | 0.084 | (0.686) lum 0.429 | 0.010 | 0.434 | **8.02:1** | 8.10:1 |
+| 暗场 0.12 | 0.014 | (0.600) lum 0.319 | 0.010 | 0.323 | **6.17:1** | 6.24:1 |
+- 暗场 6.17:1 ≥ 3:1 → **通过**；`lightPanelTint` 保持 α0.30 不需要调。
+
+**回归**
+- 修改器：内容高单值（checker 只因 `[ZPerf] firstLayout` 钩子频率报 NODATA，不计红）。
+- 攻略 PDF：`hScroll=no`、guide 检查 **GO**。
+- 展开：用例 PASS（`expandMs` 日志 640 条在位）。
+- 拖动：worst 首拖 45.6ms / 后续 33.3ms（长按与长拖段，环境异常下只作趋势）。
+- 胶囊 5b：仍驱动不可达（两次拖拽位移 0、无 capsule 手势日志）→ 唯一红，测试侧。
+
+**结论**：0.5.10 的功能面（8 按钮 / 浅面板 / 暗场对比度）全部达标；差一条「攻略入口被点击并打开浮窗」的驱动，已在 `f9c10d7` 补上，需要下一次 run 补这条证据。
