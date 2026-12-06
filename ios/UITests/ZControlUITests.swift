@@ -664,7 +664,7 @@ final class ZControlUITests: XCTestCase {
         back.tap()
         Thread.sleep(forTimeInterval: 0.8)
         save("back-to-list")
-        XCTAssertTrue(app.buttons["B"].waitForExistence(timeout: 5), "Back 之后没回到槽位列表")
+        XCTAssertTrue(app.buttons["A"].waitForExistence(timeout: 5), "Back 之后槽位 A 没重新出现")
         XCTAssertFalse(app.buttons["action-editor-back"].exists, "Back 之后编辑器还在")
     }
 
