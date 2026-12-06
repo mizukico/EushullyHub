@@ -236,3 +236,18 @@ guard expanded else {
 
 注：OME 线已按用户要求冻结在 `45c3227`（包已出、已核、已进同步盘），本周不再跑模拟器验收；
 下周恢复后先用这两条判据复验。
+
+## 体感判据的首轮基线：run 47635134263 · baseline `45c3227` · 37 条 32 通过 / 5 失败
+
+三条新判据已写进套件（`test_perf_drag_frame_intervals` / `test_perf_sheet_first_frame` / `test_perf_pdf_scroll`），
+但 `45c3227` 上**拿不到帧间隔数字**，原因都是缺 App 侧钩子（不是测试写不出来）：
+
+| 判据 | 结果 | 缺什么 |
+| --- | --- | --- |
+| 拖动 3 秒帧间隔 max ≤33ms / 1% low ≤20ms | ❌ 无数据 | `-ZPerfTrace 1`：CADisplayLink 统计窗口内的 max / 1% low，写进 probe 的 `frameMaxMs` / `frameP1LowMs` |
+| 修改器首帧 ≤120ms | ❌ 无精确值（XCUI 粗测 **1704ms**，含查询与动画噪声，不可用） | 卡片首次 layout 时把「tap→首帧」ms 写进 probe 的 `sheetFirstFrameMs` |
+| PDF 滚动 3 秒帧间隔 + 缩放/阅读位置记忆 | ❌ 打不开文档 | `-ZGuideSelfTest` 支持**内置样例**（如 `-ZGuideSelfTest sample.pdf` 读 bundle 资源）；simulator 的 Documents 我写不进去 |
+
+另外两条**已有**的体感判据在 `45c3227` 上是红的，也一并记下：
+- `test_bar_drag_follow_error_stepwise`：误差 `[0, 10, 41, 41, 41, 41]` —— 前两段跟手，第三段起白条不再跟手指（判据 ≤12pt/段）。
+- `test_bar_expand_first_frame_latency`：点击后 1.5s 内 `expanded` 没变 true，需要先确认是"点击没生效"还是"probe 没更新"。
