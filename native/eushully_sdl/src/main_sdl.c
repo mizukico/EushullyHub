@@ -1916,6 +1916,15 @@ int main(int argc, char** argv) {
                 }
             }
             drain_pending_touch_cancel(&touch);
+#ifdef EUSHULLY_IOS
+            // A click still waiting for its release never gets one while paused: eushully_ios_tick() is not called on
+            // this path (the continue below skips it). Drop the release, and clear the press the engine thread may
+            // already hold, the same way the background event does (cancel_touch_state, line 1080): a release arriving
+            // after resume would otherwise reach a CLICKONUP=1 game as a click nobody made (#W1241).
+            if (eushully_ios_click_cancel() != 0) {
+                ome_input_cancel_touch();
+            }
+#endif
             last_present_ticks = SDL_GetPerformanceCounter();
             continue;
         }

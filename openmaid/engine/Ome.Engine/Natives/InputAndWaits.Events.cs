@@ -261,46 +261,55 @@ public sealed partial class InputAndWaits
         _interpreter.UpdatePointer(x, y);
         _interpreter.UpdateMouseButtonState(physicalButton == 0 ? 0x1 : 0x2, pressed);
         int action = _interpreter.UpdatePhysicalMouseButtonState(physicalButton, pressed);
+        // W1241: one line per routed mouse button through the same sink the port's other diagnostics use, naming the
+        // branch the event took, so a synthesised click can be followed from the bridge to the page it advances. It
+        // changes no branch and no return value.
+        bool Trace(string branch, bool result)
+        {
+            System.Console.Error.WriteLine($"[input] route btn={physicalButton} pressed={(pressed ? 1 : 0)} " +
+                                           $"clickOnUp={(ClickOnUp ? 1 : 0)} action={action} branch={branch}");
+            return result;
+        }
         // Native AGE latches the click that every trigger below consumes on button-up under CLICKONUP (Himegari), on
         // button-down otherwise. Menus read the polled state above, so a menu opened by this click starts with the
         // button already up, as natively.
-        if (pressed == ClickOnUp) return false;
+        if (pressed == ClickOnUp) return Trace("early-return", false);
         // input_latch_mouse_click: a latch flush made while a button was down (op 0xd5's start, a legacy fade, a
         // hotspot dispatch, a scene reset) armed the one-shot suppressor; this click clears it and reaches nothing.
-        if (_interpreter.TryConsumeClickSuppressor()) return true;
+        if (_interpreter.TryConsumeClickSuppressor()) return Trace("click-suppressor", true);
         if (_scene.ModalMovieWaiting)
         {
             if (action >= 0) RouteModalMovieTrigger(1 << action);
-            return true;
+            return Trace("modal-movie", true);
         }
         // While an effect service parks the VM, the trigger goes to the effect's poll or to the input latch, never to a
         // hotspot under the effect or to a page wait (RouteEffectTrigger).
         if (_scene.TransitionWaiting)
         {
             if (action >= 0) RouteEffectTrigger(1 << action);
-            return true;
+            return Trace("effect-wait", true);
         }
         // An ADV coroutine yield (hide window) runs with no input service: the click only latches for the hidden-window
         // wait, which it ends. It reaches no hotspot and never advances the page.
-        if (action >= 0 && _interpreter.TryLatchAdvCoroutineYieldTrigger(1 << action)) return true;
+        if (action >= 0 && _interpreter.TryLatchAdvCoroutineYieldTrigger(1 << action)) return Trace("adv-yield", true);
         // CANCELMESSKIPONCLICK: during active fast-forward native withholds hotspot dispatch and feeds the action-4
         // click to adv_interpreter_tick's cancel state machine instead.
-        if (action == AdvanceAction && _interpreter.TryLatchMessageSkipCancelClick()) return true;
+        if (action == AdvanceAction && _interpreter.TryLatchMessageSkipCancelClick()) return Trace("skip-cancel", true);
         // Only a polling text wait dispatches hotspots and op-0x97 bindings (adv_input_service_poll). Elsewhere the
         // click goes to a running reveal's poll or stays in native's input latch (RouteUnpolledTrigger).
         if (action >= 0 && !_interpreter.IsAdvTextWaitPolling)
         {
             RouteUnpolledTrigger(1 << action);
-            return true;
+            return Trace("unpolled", true);
         }
         // AGE exposes mouse buttons twice: op 0x108 reads the raw bitmask while op 0xff translates the held physical
         // button through the script-configured logical action map.
-        if (action >= 0 && _interpreter.TryActivateInputActions(1 << action)) return true;
-        if (physicalButton == 0 && _interpreter.TryActivatePointer(x, y)) return true;
+        if (action >= 0 && _interpreter.TryActivateInputActions(1 << action)) return Trace("input-actions", true);
+        if (physicalButton == 0 && _interpreter.TryActivatePointer(x, y)) return Trace("hotspot", true);
         // Modal callback scripts return through their own bytecode. Signaling the enclosing ADV wait here would also
         // advance the restored dialogue page after HISTORY/HIDEWIN exits.
         if (physicalButton == 0 && !advPageSuspended && !rawInputCallbackActive) Advance();
-        return false;
+        return Trace("no-taker", false);
     }
 
     private bool RouteKey(int virtualKey, bool pressed)
