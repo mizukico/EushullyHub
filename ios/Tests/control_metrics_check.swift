@@ -161,8 +161,8 @@ for height in [CGFloat(390), 402, 430] {
 // The docked expanded form is two columns (#W482 1): seven buttons whose x values cluster into exactly two groups,
 // with the group centres at least one button apart. A single column has one cluster and must fail this.
 let dock = phone.twoColumnFrames(screenWidth: 874, screenHeight: 402)
-check("docked button total", dock.left.count + dock.right.count == 7)
-check("docked left column", dock.left.count == 3)
+check("docked button total", dock.left.count + dock.right.count == 8)
+check("docked left column", dock.left.count == 4)
 check("docked right column", dock.right.count == 4)
 let clusters = Set((dock.left + dock.right).map { Int($0.minX.rounded()) })
 check("docked buttons form two x clusters", clusters.count == 2)
@@ -219,8 +219,8 @@ check("ZS handle height", zsHandle.height, 110.7, tolerance: 0.5)
 check("ZS handle right inset", 874 - zsHandle.maxX, 77.0, tolerance: 0.5)
 let zsRow = phone.floatingRowFrames(screenWidth: 874, screenHeight: 402,
                                     iconOrigin: phone.floatingDefaultOrigin)
-check("ZS floating row has 8 items", zsRow.count == 8)
-if zsRow.count == 8 {
+check("ZS floating row has 9 items", zsRow.count == 9)
+if zsRow.count == 9 {
     check("ZS floating row spacing", zsRow[1].minX - zsRow[0].minX, 56.5, tolerance: 1.0)
     check("ZS floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)
 }
@@ -248,7 +248,7 @@ check("review floating square", phone.floatingSquareSize, 52.0, tolerance: 0.5)
 // Top/bottom docked form: two rows of 4 + 3, measured from the ZS recording (#W600 A). A single row must fail.
 let topRows = phone.twoRowFrames(screenWidth: 874, screenHeight: 402, fromTop: true)
 check("top row one has four", topRows.right.count == 4)
-check("top row two has three", topRows.left.count == 3)
+check("top row two has four", topRows.left.count == 4)
 if let first = topRows.right.first, let second = topRows.left.first, let last = topRows.right.last {
     check("top row one y", first.minY, 75.0, tolerance: 1.0)
     check("top row two y", second.minY, 133.2, tolerance: 1.0)
@@ -280,16 +280,16 @@ check("snap table ends at zero", ZControlMetrics.snapTable.last ?? 1, 0.0, toler
 check("snap table never increases", zip(ZControlMetrics.snapTable, ZControlMetrics.snapTable.dropFirst()).allSatisfy { $0 >= $1 })
 
 // The floating row after the handle: seven buttons, no duplicate chevron (#W635 2).
-check("floating row has seven", ZControlMetrics.floatingRow.count == 7)
+check("floating row has eight", ZControlMetrics.floatingRow.count == 8)
 check("floating row starts with exit", ZControlMetrics.floatingRow.first?.id == "exit")
 check("floating row has no collapse", !ZControlMetrics.floatingRow.contains { $0.id == "collapse" })
 check("floating row keeps fast-forward", ZControlMetrics.floatingRow.contains { $0.id == "fast-forward" })
 check("floating row settings uses sliders", ZControlMetrics.floatingRow.first { $0.id == "settings" }?.symbol == "slider.horizontal.3")
 check("floating row modifier uses the bug", ZControlMetrics.floatingRow.first { $0.id == "modifier" }?.symbol == "ladybug.fill")
-check("floating row has eight cells with the handle", ZControlMetrics.floatingRow.count + 1 == 8)
+check("floating row has nine cells with the handle", ZControlMetrics.floatingRow.count + 1 == 9)
 
 // The floating row: eight cells with the handle, no repeated glyph, ZS order (#W658 2).
-check("floating cells are eight", ZControlMetrics.floatingRow.count + 1 == 8)
+check("floating cells are nine", ZControlMetrics.floatingRow.count + 1 == 9)
 let floatingIds = ZControlMetrics.floatingRow.map { $0.id }
 check("floating order", floatingIds == ["exit", "session", "fast-forward", "right-click",
                                         "settings", "gamepad", "modifier"])

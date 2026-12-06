@@ -320,6 +320,16 @@ final class ZGuideView: UIView {
         }
     }
 
+    /// Reopens the window on the document the guide already had. The control layer's guide entry uses this so a second
+    /// tap goes back to the last page instead of asking for a file again (2026-12-07).
+    @discardableResult
+    func reopenLastDocument() -> Bool {
+        guard let session else { return false }
+        showWindow()
+        renderWhenSized(session)
+        return true
+    }
+
     /// Renders once the body actually has a size. The window is laid out right after being unhidden, so a single
     /// immediate render could see a zero-width body and leave the guide blank — the root of the "reopen shows nothing"
     /// reports. Bounded retries instead of one `async`.

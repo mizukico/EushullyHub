@@ -102,11 +102,13 @@ enum ZControlSpec {
     /// The floating row after the handle: seven buttons (the handle collapses the row itself).
     static let floatingRow = ZControlMetrics.floatingRow
 
-    /// The docked expanded form, two columns, ZS icons from the one table (#W1165 1).
+    /// The docked expanded form, two columns, ZS icons from the one table (#W1165 1). The guide entry is the eighth and
+    /// last button (2026-12-07): the column order is unchanged, it simply becomes the fourth row of the inner column.
     static let dockedLeft: [(id: String, symbol: String, title: String)] = [
         ("settings", ZControlMetrics.icons["settings"] ?? "slider.horizontal.3", "Control menu"),
         ("gamepad", ZControlMetrics.icons["gamepad"] ?? "gamecontroller", "Game settings"),
-        ("modifier", ZControlMetrics.icons["modifier"] ?? "ladybug.fill", "Modifier")
+        ("modifier", ZControlMetrics.icons["modifier"] ?? "ladybug.fill", "Modifier"),
+        ("guide", ZControlMetrics.icons["guide"] ?? "book.closed", "Guide")
     ]
     static let dockedRight: [(id: String, symbol: String, title: String)] = [
         ("exit", ZControlMetrics.icons["exit"] ?? "power", "Exit game"),
@@ -1039,18 +1041,23 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         sideButtons = []
         let horizontalEdge = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
         if horizontalEdge {
-            // Top/bottom: two rows of 4 + 3, the right column nearer the handle.
+            // Top/bottom: two rows of 4 + 4, the right row nearer the handle.
             addColumn(ZControlSpec.dockedRight, to: rightColumn)
             addColumn(ZControlSpec.dockedLeft, to: leftColumn)
         } else if form == .sideBar {
-            // Two columns, as in the approved prototype: left = collapse / settings (the control palette) / modifier,
+            // Two columns of four, as in the approved prototype: left = control palette / gamepad / modifier / guide,
             // right = exit / session log / fast-forward / right click, with the right column nearest the handle.
             addColumn(ZControlSpec.dockedLeft, to: leftColumn)
             addColumn(ZControlSpec.dockedRight, to: rightColumn)
         } else {
-            // The floating form keeps ZScripter's single column of seven.
+            // The floating form is one row of eight, same icons and same order.
             addColumn(ZControlSpec.floatingRow, to: sideRow)
         }
+        // One line for the acceptance and the package assertions: the identifiers are runtime interpolation, so the only
+        // place the button count and the last slot can be verified is the app's own log (2026-12-07).
+        NSLog("[ZControl] sideButtons count=%d last=%@ form=%@",
+              sideButtons.count, sideButtons.last?.accessibilityIdentifier ?? "none",
+              form == .sideBar ? "sidebar" : "floating")
     }
 
     private func addColumn(_ specs: [(id: String, symbol: String, title: String)], to stack: UIStackView) {
@@ -1944,6 +1951,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()
         case "modifier": presentModifier()
+        case "guide": openGuide()
         // The gear is the control panel's entry (there is no control-menu button in the row), modifier stays on the pencil.
         case "settings": openPanel()
         default: break
@@ -2668,6 +2676,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Opens the guide's source chooser; the window, its capsule and the reading positions are `ZGuideView`'s.
     private func openGuide() {
+        NSLog("[ZControl] guide entry tapped")
         closeMenu()
         guard let host else { return }
         ZControlSpec.scale = designScale
@@ -2676,7 +2685,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         guide.setBarEdge(placement.edge)
         if guide.superview == nil { addSubview(guide) }
         guide.frame = bounds
-        guide.presentSourcePicker()
+        // A guide that already has a document reopens on it; only an empty one asks for a source (2026-12-07).
+        if !guide.reopenLastDocument() {
+            guide.presentSourcePicker()
+        }
     }
 
     // MARK: - Hiding

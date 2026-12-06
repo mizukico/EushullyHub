@@ -248,9 +248,10 @@ struct ZControlMetrics {
         form == "sidebar" && (edge == "top" || edge == "bottom")
     }
 
-    /// The seven frames, top to bottom, in one vertical column inset from the right edge: the function the layout uses.
-    /// The expanded cluster as measured: the button column, and the 22 x 111.3 handle 11.7 pt to its right with its own
-    /// right edge 76.7 pt in from the screen edge. Both are vertically centred on each other.
+    /// The seven frames of the legacy single column, top to bottom (the live docked layout is two columns of four; this
+    /// one still positions the stack during a drag). The expanded cluster as measured: the button column, and the
+    /// 22 x 111.3 handle 11.7 pt to its right with its own right edge 76.7 pt in from the screen edge. Both are vertically
+    /// centred on each other.
     func expandedCluster(screenWidth: CGFloat, screenHeight: CGFloat) -> (buttons: [CGRect], handle: CGRect) {
         let size = expandButton
         let pitch = effectivePitch(screenHeight: screenHeight)
@@ -279,22 +280,23 @@ struct ZControlMetrics {
         return CGRect(x: x, y: y, width: handleWidth, height: handleHeight)
     }
 
-    /// The floating form opened: a horizontal row of eight (the `<` handle plus the seven buttons), 52 pt each with a
+    /// The floating form opened: a horizontal row of nine (the `<` handle plus the eight buttons), 52 pt each with a
     /// 56.5 pt centre spacing, sitting on the floating icon's line.
     func floatingRowFrames(screenWidth: CGFloat, screenHeight: CGFloat, iconOrigin: CGPoint) -> [CGRect] {
         let size = expandButton
         let spacing = measured(56.5)
         let y = min(max(measured(8.0), iconOrigin.y), max(measured(8.0), screenHeight - measured(8.0) - size))
-        let total = spacing * 7 + size
+        let total = spacing * 8 + size
         let x = min(max(measured(8.0), iconOrigin.x), max(measured(8.0), screenWidth - measured(8.0) - total))
-        return (0..<8).map { index in
+        return (0..<9).map { index in
             CGRect(x: x + CGFloat(index) * spacing, y: y, width: size, height: size)
         }
     }
 
     /// The docked expanded form is two columns, as in the approved prototype: the right column (exit, session log,
-    /// fast-forward, right click) nearest the handle, the left column (collapse, settings, modifier) beside it. Rows are
-    /// the pitch that fits, columns 47.7 pt apart (measured), both columns vertically centred on the cluster.
+    /// fast-forward, right click) nearest the handle, the left column (settings, modifier, guide) beside it. Rows are
+    /// the pitch that fits, columns 47.7 pt apart (measured), both columns vertically centred on the cluster. Since
+    /// 2026-12-07 both columns hold four: the guide entry is the eighth button, last in reading order.
     func twoColumnFrames(screenWidth: CGFloat, screenHeight: CGFloat, mirrored: Bool = false)
         -> (left: [CGRect], right: [CGRect]) {
         let size = expandButton
@@ -307,7 +309,7 @@ struct ZControlMetrics {
                 CGRect(x: x, y: y + CGFloat(index) * pitch, width: size, height: size)
             }
         }
-        let left = column(3, x: leftX, y: expandTop + expandLeftOffset)
+        let left = column(4, x: leftX, y: expandTop + expandLeftOffset)
         let right = column(4, x: rightX, y: expandTop)
         guard mirrored else { return (left, right) }
         // A bar docked on the left edge flips the whole cluster: the handle is on the left and the columns mirror with it.
@@ -328,7 +330,7 @@ struct ZControlMetrics {
         let topRow = (0..<4).map { index in
             CGRect(x: measured(413.5) + CGFloat(index) * pitch, y: rowOneY, width: size, height: size)
         }
-        let bottomRow = (0..<3).map { index in
+        let bottomRow = (0..<4).map { index in
             CGRect(x: measured(443.1) + CGFloat(index) * pitch, y: rowTwoY, width: size, height: size)
         }
         guard fromTop else {
@@ -351,10 +353,12 @@ struct ZControlMetrics {
         "right-click": "cursorarrow.click",
         "settings": "slider.horizontal.3",
         "gamepad": "gamecontroller",
-        "modifier": "ladybug.fill"
+        "modifier": "ladybug.fill",
+        // The guide entry (2026-12-07): the same glyph the collapsed guide capsule wears, so the two read as one feature.
+        "guide": "book.closed"
     ]
 
-    /// The floating row: exactly the seven slots of the docked columns, same icons and same order (#W1165 1).
+    /// The floating row: the same eight slots as the docked columns, same icons and same order, guide last (#W1165 1).
     static let floatingRow: [(id: String, symbol: String, title: String)] = [
         ("exit", icons["exit"] ?? "power", "Exit game"),
         ("session", icons["session"] ?? "square.grid.2x2", "Open session log"),
@@ -362,7 +366,8 @@ struct ZControlMetrics {
         ("right-click", icons["right-click"] ?? "cursorarrow.click", "Right click"),
         ("settings", icons["settings"] ?? "slider.horizontal.3", "Game settings"),
         ("gamepad", icons["gamepad"] ?? "gamecontroller", "Gamepad and touch controls"),
-        ("modifier", icons["modifier"] ?? "ladybug.fill", "Modifier")
+        ("modifier", icons["modifier"] ?? "ladybug.fill", "Modifier"),
+        ("guide", icons["guide"] ?? "book.closed", "Guide")
     ]
 
     /// The snap's measured remaining distance per frame (133.7 pt over 14 frames at ~31 fps), used by table lookup.
@@ -375,16 +380,16 @@ struct ZControlMetrics {
                       width: handleHorizontalWidth, height: handleHorizontalHeight)
     }
 
-    /// The cluster for a bar docked on the top or bottom edge: the same seven buttons, laid out as a horizontal
-    /// row at the same 60.3 pitch, inset so the row keeps 78 pt from that edge (#W360 B7).
+    /// The cluster for a bar docked on the top or bottom edge: the same eight buttons, laid out as a horizontal
+    /// row at the same pitch, inset so the row keeps 78 pt from that edge (#W360 B7).
     func horizontalCluster(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool)
         -> (buttons: [CGRect], handle: CGRect) {
         let size = expandButton
         let pitch = expandPitch
-        let total = pitch * 6 + size
+        let total = pitch * 7 + size
         let left = max(0, (screenWidth - total) / 2)
         let y = fromTop ? measured(78.0) : max(0, screenHeight - measured(78.0) - size)
-        let buttons = (0..<7).map { index in
+        let buttons = (0..<8).map { index in
             CGRect(x: left + CGFloat(index) * pitch, y: y, width: size, height: size)
         }
         // The handle lies on its side to the right of the row, vertically centred on it.
