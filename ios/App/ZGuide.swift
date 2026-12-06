@@ -446,6 +446,7 @@ final class ZGuideView: UIView {
     }
 
     @objc private func capsuleTapped() {
+        NSLog("[ZGuide] capsule tapped")
         showWindow()
         if let session {
             if case .images(let urls) = session, let first = urls.first {
@@ -457,6 +458,9 @@ final class ZGuideView: UIView {
     }
 
     @objc private func capsuleHeld(_ recognizer: UILongPressGestureRecognizer) {
+        // Logged because the capsule's tap, hold and pan all live on the same button: a synthetic drag that ends up as
+        // one of the other two would otherwise look exactly like "the capsule cannot be dragged".
+        NSLog("[ZGuide] capsule hold state=%ld", recognizer.state.rawValue)
         guard recognizer.state == .began else { return }
         toggleCapsuleMenu()
     }
@@ -475,6 +479,11 @@ final class ZGuideView: UIView {
             capsule.frame.origin = capsulePlacedOrigin(target, size: capsule.bounds.size)
             defaults.set("\(capsule.frame.minX),\(capsule.frame.minY)", forKey: capsuleKey)
         }
+        // After the move, so the frame shows what this state produced: a nonzero translation with an unchanged frame is
+        // our clamp or origin, a zero translation is the input, and no line at all means the pan never recognised.
+        NSLog("[ZGuide] capsule drag state=%ld translation=(%.1f,%.1f) origin=(%.1f,%.1f) frame=%@",
+              recognizer.state.rawValue, translation.x, translation.y,
+              capsuleOrigin.x, capsuleOrigin.y, NSCoder.string(for: capsule.frame))
     }
 
     /// The one place the capsule gets its position: the physical screen plus the shared floating-control clamp, so it
