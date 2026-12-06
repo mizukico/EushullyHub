@@ -418,3 +418,10 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 2 **新增跳变判据（2026-12-07 二次修订）**：同一次 present 内**内容高序列必须只有一种值**。本轮 Release 的 `content-heights=347 / 347 / 327`（20pt 跳变），卡片尺寸始终 `856×364`；Debug 同样 347/347/327。**layout 条数只报不判**——同尺寸重复布局无害，拿条数判会把「同尺寸重排」误判成跳变。
 3 **一处更正**：`384 → 364` 的卡片尺寸变化发生在**预热阶段**（`17:12:52.6`，`sheets prebuilt count=2` 前后），**不在 present 窗口内**；present 窗口里卡片一直是 364，真正跳的是内容高度。结论（卡片出现后跳一下 20pt）不变，但归因是「内容高 347→327」，不是「卡片高度二次协商」。
 4 机器判据：`ios/UITests/check_sheet_layout.py`（已挂进 workflow → `sheet-layout-check.txt`），输出 present / 首次 layout / 内容稳定 / 内容高序列 / layout 条数；判据是「内容高只有一种值 且 首次 layout ≤120ms」，layout 条数只报。本轮 Release 与 Debug 均 **NO-GO**（内容高两种）。
+
+## 历史值标注 · 2026-12-07（拖动专用时钟的 108.2ms）
+
+- 值：`[ZControl] drag frames max=108.2ms count=203`（约 11:37 的 run，commit **`0f80e96`**），出自 `test_perf_drag_frame_intervals` 的 3 秒连续拖拽段。它量的是**拖动专用时钟**（拖拽期间自己的 CADisplayLink），**不是** probe 的整窗口 `frameMaxMs/frameP1LowMs`，两者不是一回事。
+- 现行版本复核（run `47676566460`，产品 `8b7f3fd`，Release）：同一条用例的 6 次拖拽 **全部 16.7 / 16.7ms**（count 15 / 15 / 15 / 17 / 16 / 16，整条用例逐次都在日志里）；整轮 19 条拖动时钟里，唯一 >33ms 的是 `test_bar_drag_follow_error_stepwise` 开头那次 **1.6s 长按**（99.3 / 99.3ms，count 87）——那是长按弹菜单的手势，不是拖拽，已由 `ef8378f` 修（预热菜单磨砂）。
+- 驱动形态差异要写清：`count=203` 那次是**单次长拖**（约 3.4s），本轮用例是 6 次短拖（count 15–17）；但本轮**没有任何一次拖拽**（含 3 秒连续段的每一段）超过 **19.7ms**。
+- 结论：**108.2ms 是历史值（commit `0f80e96`），现行版本不再复现**；不得当作现行缺陷引用。
