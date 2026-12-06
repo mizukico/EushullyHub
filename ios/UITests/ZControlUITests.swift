@@ -1404,6 +1404,32 @@ final class ZControlUITests: XCTestCase {
         // 要么产品侧把 ZGuide 的 frame+ratio 也塞进 probe，要么改看截图字节，等裁定。
     }
 
+    /// 8 按钮的攻略入口（2026-12-07 定稿）：点它必须真的走攻略入口，不是占位。
+    /// 入口的真实链路是 openGuide() → 选文件/最近打开的浮层（首次）或回到上次内容（已有），
+    /// 所以判据是「出现攻略浮窗 guide-collapse」或「出现选文件的浮层（Cancel/Recent 一类）」。
+    func test_guide_button_opens_guide() {
+        _ = expand()
+        let entry = app.buttons["zcontrol.button.guide"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "找不到攻略入口 zcontrol.button.guide")
+        XCTAssertEqual(entry.label, "Guide", "攻略入口 label 应为 Guide，实际 \(entry.label)")
+        save("guide-entry-before")
+        entry.tap()
+        let guideWindow = app.buttons["guide-collapse"]
+        let cancel = app.buttons["Cancel"]
+        let done = app.buttons["Done"]
+        var appeared = false
+        for _ in 0..<24 {
+            if guideWindow.exists || cancel.exists || done.exists || app.buttons["Recent"].exists {
+                appeared = true
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        save("guide-entry-after")
+        XCTAssertTrue(appeared, "点攻略入口后既没打开攻略浮窗，也没出现选文件浮层：入口是占位的")
+        print("GUIDE-ENTRY window=\(guideWindow.exists) cancel=\(cancel.exists) done=\(done.exists)")
+    }
+
     // MARK: - 浅面板对比度（用户 2026-12-07 定稿：white α0.30 + 深字）
 
     /// 从真实截图像素算对比度（WCAG 相对亮度），不用 tint 合成估算。
