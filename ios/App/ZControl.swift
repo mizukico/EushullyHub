@@ -1066,9 +1066,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             button.accessibilityIdentifier = spec.id
             button.addTarget(self, action: #selector(sideButtonTapped(_:)), for: .touchUpInside)
             // The identifier is for the acceptance tests only; the action id lives on the button itself, otherwise
-        // sideButtonTapped's switch (which matched the identifier) fell through to default and every button was dead.
-        (button as? ZHitButton)?.actionID = spec.id
-        button.accessibilityIdentifier = "zcontrol.button.\(sideButtons.count)"
+            // sideButtonTapped's switch (which matched the identifier) fell through to default and every button was dead.
+            (button as? ZHitButton)?.actionID = spec.id
+            // The numeric suffix is the append order, and that order differs between the docked columns and the floating
+            // row (the guide would be .3 on a side edge and .7 on the top/bottom edge). The guide keeps a stable semantic
+            // id instead, so one query addresses it in both forms (2026-12-07); everything else keeps its number.
+            button.accessibilityIdentifier = spec.id == "guide"
+                ? "zcontrol.button.guide"
+                : "zcontrol.button.\(sideButtons.count)"
             stack.addArrangedSubview(button)
             sideButtons.append(button)
         }
@@ -1343,18 +1348,22 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     // ZS has no expand transition: the column appears within one frame, so there is no animation helper here.
 
-    /// Repositions the open column beside the bar without ever recomputing the bar's own frame.
+    /// Repositions the open cluster beside the bar without ever recomputing the bar's own frame.
+    ///
+    /// Only the floating row is a single visible stack; it is placed with the very same frames `layoutExpanded` uses, so
+    /// dragging its handle cannot re-shape it. The docked forms are two columns / two rows that `layoutExpanded` places
+    /// itself, and their `sideRow` is hidden — this used to re-frame it through the legacy single-column cluster, which is
+    /// how the floating row could turn into a tall thin box mid-drag (2026-12-07).
     private func layoutClusterOnly() {
-        guard expanded else { return }
+        guard expanded, form == .floating else { return }
         let physical = physicalBounds
-        let cluster = clusterForExpandedBar()
-        guard let first = cluster.buttons.first, let last = cluster.buttons.last else { return }
-        let horizontalRow = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
-        sideRow.frame = horizontalRow
-            ? CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                     width: last.maxX - first.minX, height: first.height)
-            : CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                     width: first.width, height: last.maxY - first.minY)
+        let row = ZControlSpec.metrics.floatingRowFrames(screenWidth: physical.width,
+                                                        screenHeight: physical.height,
+                                                        iconOrigin: floatingOrigin)
+        guard row.count > 1, let last = row.last else { return }
+        let first = row[1]      // row[0] is the handle, the buttons start after it
+        sideRow.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                               width: last.maxX - first.minX, height: first.height)
     }
 
     /// Which side of the bar the buttons open to: the inside of the screen, whatever edge the bar sits on.

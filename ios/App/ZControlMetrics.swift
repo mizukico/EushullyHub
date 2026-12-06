@@ -319,19 +319,25 @@ struct ZControlMetrics {
         return (left.map(flip), right.map(flip))
     }
 
-    /// The two rows a top/bottom docked bar opens into: the right row (4) nearest the edge, the left row (3) inside it.
-    /// A bar docked on the top or bottom edge opens as two horizontal rows, measured from the ZS recording (f1390):
-    /// four buttons at y=75.0 (x 413.5/474.0/534.2/594.8) and three at y=133.2 (x 443.1/504.0/565.5, offset +30).
-    /// The bottom edge mirrors it: four below, three above, arrow pointing down.
+    /// The two rows a top/bottom docked bar opens into: the row nearer the edge (4) and the row inside it (4). The four
+    /// buttons per row keep the measured 60.3 pitch and the rows keep their measured 58.2 pt vertical distance and 30 pt
+    /// horizontal stagger. The ZS recording only had 4+3 at absolute x (413.5 / 443.1); with eight buttons the pair is
+    /// centred on the screen instead, so both outer margins match (2026-12-07).
+    /// The bottom edge mirrors it vertically.
     func twoRowFrames(screenWidth: CGFloat, screenHeight: CGFloat, fromTop: Bool)
         -> (left: [CGRect], right: [CGRect]) {
         let size = expandButton
         let pitch = rowPitchX
+        let stagger = expandLeftOffset
+        let rowSpan = pitch * 3 + size
+        // Centre the pair (stagger + one row), which leaves each row half a stagger off centre — the only way to keep the
+        // measured 30 pt stagger and still be symmetric against both edges.
+        let start = max(measured(8.0), (screenWidth - rowSpan - stagger) / 2)
         let topRow = (0..<4).map { index in
-            CGRect(x: measured(413.5) + CGFloat(index) * pitch, y: rowOneY, width: size, height: size)
+            CGRect(x: start + CGFloat(index) * pitch, y: rowOneY, width: size, height: size)
         }
         let bottomRow = (0..<4).map { index in
-            CGRect(x: measured(443.1) + CGFloat(index) * pitch, y: rowTwoY, width: size, height: size)
+            CGRect(x: start + stagger + CGFloat(index) * pitch, y: rowTwoY, width: size, height: size)
         }
         guard fromTop else {
             func flip(_ rect: CGRect) -> CGRect {
