@@ -434,7 +434,7 @@ final class ZMouseSurface: UIView {
             let delta = point.y - lastScrollY
             if abs(delta) >= 12 {
                 onScroll?(delta > 0 ? -1 : 1)
-                lastScrollY = point
+                lastScrollY = point.y
             }
             return
         }
