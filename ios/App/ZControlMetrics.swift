@@ -106,9 +106,11 @@ struct ZControlMetrics {
     var guideHeight: CGFloat { pt(500) }            // 279.2
     var guideRadius: CGFloat { pt(22) }             // 12.3
     var guideHeader: CGFloat { pt(40) }             // 22.3
-    var capsuleWidth: CGFloat { pt(58) }            // 32.4
-    var capsuleHeight: CGFloat { pt(96) }           // 53.6
-    var capsuleRadius: CGFloat { pt(29) }           // 16.2
+    // The guide capsule is the same floating control as the collapsed gamepad icon: one 52 pt squircle with one
+    // radius, so the two never drift apart again (they were 32.4 x 53.6 at 16.2 against a 52 pt icon at 22.7).
+    var capsuleWidth: CGFloat { floatingSquareSize }
+    var capsuleHeight: CGFloat { floatingSquareSize }
+    var capsuleRadius: CGFloat { expandRadius }
 
     /// A hairline is impossible to hit; every control gets at least this touch band.
     static let minimumHit: CGFloat = 44
@@ -131,9 +133,20 @@ struct ZControlMetrics {
     /// Start-snapshot accounting for a drag: the view origin for a finger translation, clamped to the screen. The delta
     /// is 1:1 with the finger — no scale, no offset — so a 100 pt drag moves the view 100 pt (#W484).
     func draggedOrigin(start: CGPoint, translation: CGPoint, size: CGSize, screen: CGRect) -> CGPoint {
-        let raw = CGPoint(x: start.x + translation.x, y: start.y + translation.y)
-        return CGPoint(x: min(max(screen.minX, raw.x), max(screen.minX, screen.maxX - size.width)),
-                       y: min(max(screen.minY, raw.y), max(screen.minY, screen.maxY - size.height)))
+        clampedFloatingOrigin(CGPoint(x: start.x + translation.x, y: start.y + translation.y),
+                              size: size, screen: screen)
+    }
+
+    /// Where any draggable floating control (the collapsed icon, the guide capsule) may sit: on the physical screen,
+    /// inset by the bar's edge inset — never the safe area, which used to leave dead strips at the edges — and clamped
+    /// on every drag sample, so it cannot be dragged out and only snapped back on release. One pure function for both
+    /// surfaces, so their rules cannot drift apart.
+    func clampedFloatingOrigin(_ origin: CGPoint, size: CGSize, screen: CGRect) -> CGPoint {
+        let area = screen.insetBy(dx: barEdgeInset, dy: barEdgeInset)
+        let maxX = max(area.minX, area.maxX - size.width)
+        let maxY = max(area.minY, area.maxY - size.height)
+        return CGPoint(x: min(max(area.minX, origin.x), maxX),
+                       y: min(max(area.minY, origin.y), maxY))
     }
 
     /// The 44 pt touch band around a hairline bar, whichever way it lies.

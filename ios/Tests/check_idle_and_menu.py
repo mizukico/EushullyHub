@@ -164,6 +164,17 @@ def main() -> int:
     if "pdfScroll" not in guide:
         problems.append("pdf guide remembers its position: pdfScroll state is missing")
 
+
+    # 11. hiding the controls hides the pad, never the bar
+    hide = function_body(text, "private func hideControls()")
+    if "bar.isHidden = true" in hide or "barHit.isHidden = true" in hide:
+        problems.append("hide controls keeps the bar: hideControls still hides bar/barHit")
+    if "sideRow.isHidden = true" not in hide:
+        problems.append("hide controls hides the pad: sideRow is not hidden")
+    hit = function_body(text, "override func hitTest(")
+    if "if controlsHidden {" not in hit or "barBand().contains(point)" not in hit:
+        problems.append("hidden bar stays tappable: hitTest does not route the bar band while hidden")
+
     for problem in problems:
         print("VIOLATION", problem)
     print(f"{'FAIL' if problems else 'PASS'} ({len(problems)} problem(s))")

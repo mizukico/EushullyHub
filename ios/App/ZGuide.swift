@@ -299,7 +299,25 @@ final class ZGuideView: UIView {
         self.session = persisted
         remember(source)
         showWindow()
+        logOpen(persisted)
         renderWhenSized(persisted)
+    }
+
+    /// One line per open, before the body is laid out: acceptance can see which branch a file took (the self-test's
+    /// sample.pdf must come out as `kind=pdf`) and how many pages it has, instead of guessing from the screen. The count
+    /// opens the catalogue only — no new state, and the renderer opens its own document.
+    private func logOpen(_ source: ZGuideSource) {
+        switch source {
+        case .pdf(let url):
+            NSLog("[ZGuide] open kind=pdf url=%@ pageCount=%d", url.path,
+                  PDFDocument(url: url)?.pageCount ?? -1)
+        case .images(let urls):
+            NSLog("[ZGuide] open kind=images url=%@ pageCount=%d", urls.first?.path ?? "nil", urls.count)
+        case .text(let url):
+            NSLog("[ZGuide] open kind=text url=%@ pageCount=1", url.path)
+        case .web(let url):
+            NSLog("[ZGuide] open kind=web url=%@ pageCount=1", url.absoluteString)
+        }
     }
 
     /// Renders once the body actually has a size. The window is laid out right after being unhidden, so a single
@@ -326,6 +344,22 @@ final class ZGuideView: UIView {
         layoutWindow()
         configureHeaderButtons()
         playHint()
+        logCapsule(step: "window")
+    }
+
+    /// Whether the capsule is in the tree right now, logged at every transition (`showWindow`, `showCapsule`,
+    /// `closeGuide`). The capsule exists only after the guide is collapsed, so acceptance reads this line instead of
+    /// concluding from a missing element that the document never opened.
+    private func logCapsule(step: String) {
+        guard let capsule else {
+            NSLog("[ZGuide] capsule exists=no frame=null ax=none step=%@", step)
+            return
+        }
+        NSLog("[ZGuide] capsule exists=yes frame=%@ ax=%@ hidden=%@ step=%@",
+              NSCoder.string(for: capsule.frame),
+              capsule.accessibilityIdentifier ?? "none",
+              capsule.isHidden ? "yes" : "no",
+              step)
     }
 
     private func layoutWindow() {
@@ -370,6 +404,7 @@ final class ZGuideView: UIView {
         capsule = nil
         source = nil
         session = nil
+        logCapsule(step: "close")
     }
 
     /// The capsule that stands for the collapsed guide.
@@ -378,6 +413,7 @@ final class ZGuideView: UIView {
     private func showCapsule() {
         guard capsule == nil else {
             capsule?.isHidden = false
+            logCapsule(step: "show-again")
             return
         }
         let button = ZGlassButton(symbol: "book.closed.fill", label: HubLanguage.text("Guide"))
@@ -399,12 +435,14 @@ final class ZGuideView: UIView {
         let drag = UIPanGestureRecognizer(target: self, action: #selector(capsuleDragged(_:)))
         button.addGestureRecognizer(drag)
         if let stored = defaults.string(forKey: capsuleKey), let origin = parsePoint(stored, safe: physicalBounds) {
-            button.frame.origin = origin
+            // A place saved under the old 32.4 x 53.6 size would now hang off the edge: the same clamp answers it.
+            button.frame.origin = capsulePlacedOrigin(origin, size: button.bounds.size)
         }
         capsuleOrigin = button.frame.origin
         addSubview(button)
         capsule = button
         isUserInteractionEnabled = true
+        logCapsule(step: "collapse")
     }
 
     @objc private func capsuleTapped() {
@@ -425,19 +463,24 @@ final class ZGuideView: UIView {
 
     @objc private func capsuleDragged(_ recognizer: UIPanGestureRecognizer) {
         guard let capsule else { return }
-        let translation = recognizer.translation(in: self)
         if recognizer.state == .began { capsuleOrigin = capsule.frame.origin }
+        let translation = recognizer.translation(in: self)
+        let target = CGPoint(x: capsuleOrigin.x + translation.x, y: capsuleOrigin.y + translation.y)
+        // The collapsed-icon clamp, on every sample: the capsule used to clamp to the safe area and only on release, so
+        // it could be dragged out mid-gesture and stopped short of both screen edges.
         if recognizer.state == .changed {
-            capsule.frame.origin = CGPoint(x: capsuleOrigin.x + translation.x,
-                                           y: capsuleOrigin.y + translation.y)
+            capsule.frame.origin = capsulePlacedOrigin(target, size: capsule.bounds.size)
         }
         if recognizer.state == .ended || recognizer.state == .cancelled {
-            let safe = safeBounds
-            capsule.frame.origin = CGPoint(
-                x: min(max(safe.minX, capsule.frame.minX), safe.maxX - capsule.frame.width),
-                y: min(max(safe.minY, capsule.frame.minY), safe.maxY - capsule.frame.height))
+            capsule.frame.origin = capsulePlacedOrigin(target, size: capsule.bounds.size)
             defaults.set("\(capsule.frame.minX),\(capsule.frame.minY)", forKey: capsuleKey)
         }
+    }
+
+    /// The one place the capsule gets its position: the physical screen plus the shared floating-control clamp, so it
+    /// cannot disagree with the collapsed icon.
+    private func capsulePlacedOrigin(_ origin: CGPoint, size: CGSize) -> CGPoint {
+        ZControlSpec.metrics.clampedFloatingOrigin(origin, size: size, screen: physicalBounds)
     }
 
     private func toggleCapsuleMenu() { showCapsuleMenu(capsuleMenu == nil) }
@@ -739,6 +782,8 @@ final class ZGuideView: UIView {
             return
         }
         let scroll = ZPDFScrollView(document: document)
+        // The acceptance's proof that a PDF really went through our own column instead of a page flipper.
+        NSLog("[ZGuide] pdf renderer=ZPDFScrollView pages=%d", document.pageCount)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.onScroll = { [weak self] ratio in
             guard let self else { return }
@@ -759,6 +804,13 @@ final class ZGuideView: UIView {
             guard let self, let scroll else { return }
             scroll.layoutIfNeeded()
             scroll.restore(ratio: self.position.ratio)
+            // "Still swipes sideways" is exactly this number: at zoom 1 the content is as wide as the view, so a
+            // sideways swipe must find nothing to move; only a pinch may make hScroll=yes.
+            NSLog("[ZGuide] pdfScroll content=%@ bounds=%@ zoom=%.2f hScroll=%@",
+                  NSCoder.string(for: scroll.contentSize),
+                  NSCoder.string(for: scroll.bounds),
+                  scroll.zoomScale,
+                  scroll.contentSize.width > scroll.bounds.width + 0.5 ? "yes" : "no")
         }
     }
 

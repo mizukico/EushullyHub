@@ -83,3 +83,16 @@ XCUITest 每个动作前都要等 App idle，实测启动页那一次的 `Wait f
 2. **面板宽度的口径要确认**：`ZControlMetrics.panelWidth` 在 874×402 横屏上是 **393.2 pt**（设计 704 × 0.5585），
    而用户给的上限是 **≤340 pt**。如果 340 是按 402 pt 那一维（屏幕短边）算的，那现在的面板是超的；
    如果用户是想要「不超过屏宽 45%」，那现在正好。等真机/用户口径确认，我再把阈值定死。
+
+
+## 8b7f3fd 攻略日志判据（本轮 PDF 定性）
+
+python3 ios/UITests/check_guide_logs.py --log artifacts/app.log --out artifacts/guide-log-check.txt 把下面几条判成 PASS/FAIL，缺行一律报 NODATA（不当通过）。只分析**最后一次 open kind=pdf 的那次启动**，分段标记是 [ZControl] mouse mode restore=。
+
+| 判据 | 原句 | 通过条件 |
+|---|---|---|
+| 打开的是 PDF | [ZGuide] open kind=pdf url=<path> pageCount=<n> | kind=pdf，pageCount ≥1，该次启动内没有 kind=images |
+| 渲染器 | [ZGuide] pdf renderer=ZPDFScrollView pages=<n> | 每次 open 至少一条 |
+| 横向可滚 | [ZGuide] pdfScroll content=… bounds=… zoom=<z> hScroll=<yes/no> | zoom=1.00 的样本全为 hScroll=no |
+| 胶囊 | [ZGuide] capsule exists=<yes/no> frame=… ax=<id/none> [hidden=<yes/no>] step=<window/show-again/collapse/close> | 打开后第一条是 exists=no step=window；点 guide-collapse 后 exists=yes ax=zguide.capsule step=collapse |
+| 鼠标状态 | [ZControl] mouse mode restore=<on/off> selftest=<yes/no> stored=<on/off> | restore=off selftest=yes（stored=on 说明前面的用例污染过，setUp 已用 -zcontrol.mouse.zcontrol-selftest NO 清） |

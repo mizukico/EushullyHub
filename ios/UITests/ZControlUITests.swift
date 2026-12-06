@@ -20,6 +20,9 @@ final class ZControlUITests: XCTestCase {
         // 形态会存进 UserDefaults（zcontrol.form），上一条用例切到悬浮会把后面全带偏；
         // 用 NSArgumentDomain 强制每条用例从贴边侧栏开始。
         app.launchArguments += ["-zcontrol.form", "sidebar"]
+        // 鼠标模式也是 UserDefaults 状态，键是 `zcontrol.mouse.<game.id>`；自检 mock 游戏 id 是目录名
+        // `zcontrol-selftest`。上一条用例开过鼠标模式，后面「点空白」就会被合成点击吃掉（passthrough 0→0）。
+        app.launchArguments += ["-zcontrol.mouse.zcontrol-selftest", "NO"]
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
     }
@@ -1236,16 +1239,25 @@ final class ZControlUITests: XCTestCase {
         XCTAssertLessThanOrEqual(worst, 120.0, "修改器首帧最差 \(worst)ms > 120ms（样本 \(samples)）")
     }
 
-    /// PDF：内置 sample.pdf → 连续竖滑 3 秒读帧间隔；再收起/展开，位置与尺寸是否复原。
+    /// PDF：内置 sample.pdf → 连续竖滑 3 秒读帧间隔；再收起成胶囊、点胶囊展开，位置与尺寸是否复原。
     func test_perf_pdf_scroll() {
         app.terminate()
-        app.launchArguments = ["-ZControlSelfTest", "1", "-zcontrol.form", "sidebar",
+        // 帧统计靠 `-ZPerfTrace 1` 打开；漏了它 probe 里就没有 frameMaxMs/frameP1LowMs。
+        app.launchArguments = ["-ZControlSelfTest", "1", "-ZControlTouchTrace", "1", "-ZPerfTrace", "1",
+                               "-zcontrol.form", "sidebar",
+                               "-zcontrol.mouse.zcontrol-selftest", "NO",
                                "-ZGuideSelfTest", "sample.pdf"]
         app.launch()
-        Thread.sleep(forTimeInterval: 3.0)
+        // 攻略打开时是浮窗，胶囊只在收起态才被创建（ZGuide.swift:383 collapseToCapsule）；
+        // 所以先等头部的 guide-collapse，不能直接等 zguide.capsule。
+        let collapse = app.buttons["guide-collapse"]
+        XCTAssertTrue(collapse.waitForExistence(timeout: 20),
+                      "sample.pdf 没打开（找不到 guide-collapse）：ZGuide 浮窗没建起来")
+        Thread.sleep(forTimeInterval: 1.0)
         save("pdf-open")
-        XCTAssertTrue(element("zguide.capsule").waitForExistence(timeout: 8), "sample.pdf 没打开（找不到 zguide.capsule）")
-        let firstFrame = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
+        let guide = probeJSON()?["guide"] as? [String: Any]
+        XCTAssertEqual(guide?["kind"] as? String, "pdf", "sample.pdf 没走 .pdf 分支，probe guide.kind=\(String(describing: guide?["kind"]))")
+        let firstFrame = guide?["frame"] as? [Any]
         let deadline = Date().addingTimeInterval(3.0)
         while Date() < deadline { app.swipeUp(velocity: .fast) }
         Thread.sleep(forTimeInterval: 0.4)
@@ -1256,18 +1268,19 @@ final class ZControlUITests: XCTestCase {
             XCTAssertLessThanOrEqual(maxMs, 33.0, "PDF 滚动帧间隔 max \(maxMs)ms > 33ms")
             XCTAssertLessThanOrEqual(p1, 17.0, "PDF 滚动 p1low \(p1)ms > 17ms")
         } else {
-            XCTFail("PDF 滚动后 probe 里没有帧统计")
+            XCTFail("PDF 滚动后 probe 里没有帧统计（是否带了 -ZPerfTrace 1？）")
         }
+        // 收起 → 胶囊必须出现 → 点胶囊展开，位置/尺寸是否复原。
+        collapse.tap()
         let capsule = element("zguide.capsule")
-        if capsule.exists {
-            let before = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
-            capsule.tap()
-            Thread.sleep(forTimeInterval: 0.8)
-            if capsule.exists { capsule.tap(); Thread.sleep(forTimeInterval: 0.8) }
-            let after = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
-            print("PERF-PDF frame before=\(String(describing: before)) after=\(String(describing: after)) first=\(String(describing: firstFrame))")
-            XCTAssertNotNil(after, "收起/展开后攻略不见了")
-        }
+        XCTAssertTrue(capsule.waitForExistence(timeout: 8), "点了 guide-collapse 后找不到 zguide.capsule（胶囊没建出来）")
+        Thread.sleep(forTimeInterval: 0.5)
+        let collapsedFrame = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
+        capsule.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        let after = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
+        print("PERF-PDF frame first=\(String(describing: firstFrame)) collapsed=\(String(describing: collapsedFrame)) after=\(String(describing: after))")
+        XCTAssertNotNil(after, "收起/展开后攻略不见了")
     }
 
     /// 鼠标模式轻点：日志应出现 `mouse up … tap=1` 与 `mouse click -> engine xy=`。

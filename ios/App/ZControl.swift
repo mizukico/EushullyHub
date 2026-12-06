@@ -354,9 +354,12 @@ final class ZGlassSheetHost: UIViewController {
         ])
     }
 
-    /// Called once, the first time the card is actually on screen.
+    /// Called once per presentation, the first time the card is actually on screen.
     var onFirstAppear: (() -> Void)?
     private var reportedAppear = false
+
+    /// A reused card has to report its first frame again on the next present (#W1172 follow-up).
+    func resetFirstAppear() { reportedAppear = false }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -383,7 +386,11 @@ final class ZMouseSurface: UIView {
     var onClick: ((CGPoint, Double, CGFloat, Int) -> Void)?
     var onRightClick: ((CGPoint) -> Void)?
     var onMove: ((CGPoint) -> Void)?
-    var onScroll: ((CGFloat) -> Void)?
+    /// Signed wheel steps from a two-finger drag (+1 up, -1 down).
+    var onScroll: ((Int) -> Void)?
+    /// Press and release of a held left button (hold, then move = drag).
+    var onHoldStart: ((CGPoint) -> Void)?
+    var onHoldEnd: (() -> Void)?
 
     private var started: TimeInterval = 0
     private var startPoint: CGPoint = .zero
@@ -393,6 +400,11 @@ final class ZMouseSurface: UIView {
     private var moved = false
     private var held = false
     private var twoFinger = false
+    private var beganAt: TimeInterval = 0
+    private var lastScrollY: CGFloat = 0
+    /// Hold-to-drag: 0.35 s and 6 pt, matching the ZS help text ("按住后移动可拖拽").
+    private let holdDelay: TimeInterval = 0.35
+    private let holdTravel: CGFloat = 6
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         let all = event?.allTouches ?? touches
@@ -402,8 +414,10 @@ final class ZMouseSurface: UIView {
             return
         }
         started = touch.timestamp
+        beganAt = touch.timestamp
         startPoint = touch.location(in: self)
         lastPoint = startPoint
+        lastScrollY = startPoint.y
         travel = 0
         moved = false
         held = false
@@ -413,10 +427,26 @@ final class ZMouseSurface: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard !twoFinger, let touch = touches.first else { return }
+        guard let touch = touches.first else { return }
         let point = touch.location(in: self)
+        if twoFinger {
+            // Two-finger drag = wheel: every 12 pt turns one notch.
+            let delta = point.y - lastScrollY
+            if abs(delta) >= 12 {
+                onScroll?(delta > 0 ? -1 : 1)
+                lastScrollY = point.y
+            }
+            return
+        }
         travel = max(travel, hypot(point.x - startPoint.x, point.y - startPoint.y))
         if travel > 2 { moved = true }
+        // Hold, then move: press the left button and keep it down while the finger moves.
+        if !held, touch.timestamp - beganAt >= holdDelay, travel >= holdTravel {
+            held = true
+            onHoldStart?(point)
+            NSLog("[ZControl] mouse hold start travel=%.1fpt dt=%.0fms", travel,
+                  (touch.timestamp - beganAt) * 1000)
+        }
         lastPoint = point
         onMove?(point)
     }
@@ -431,8 +461,15 @@ final class ZMouseSurface: UIView {
         }
         let point = touch.location(in: self)
         let duration = touch.timestamp - started
-        if moved && !held {
-            // A drag: the cursor already followed; no click on release.
+        if held {
+            // A held drag ends: release the button, no click.
+            held = false
+            onHoldEnd?()
+            NSLog("[ZControl] mouse hold end travel=%.1fpt", travel)
+            return
+        }
+        if moved {
+            // A drag moved the cursor only; no click on release.
             NSLog("[ZControl] mouse drag end travel=%.1fpt", travel)
             return
         }
@@ -784,8 +821,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
     private var dragFollowError: CGFloat = 0
     private var dragLink: CADisplayLink?
-    /// The pending button-up of a synthesised click; a new click cancels the old release.
-    private var pendingClickUp: DispatchWorkItem?
+    /// A hold-drag currently owns the left button (#W1179).
+    private var holdButtonDown = false
     /// Last finger position, for relative mouse movement (#W1173 4).
     private var lastMousePoint: CGPoint = .zero
     /// True between touch-down and release; layout passes are ignored while it is set.
@@ -820,7 +857,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         backgroundColor = .clear
         isMultipleTouchEnabled = true
-        mouseMode = UserDefaults.standard.bool(forKey: "zcontrol.mouse.\(game.id)")
+        // A real game restores the mouse mode its player left on. The self-test must not: its mock game keeps one
+        // fixed id across every launch of one acceptance run, so a case that turned mouse mode on left a full-screen
+        // mouse layer behind and the next case's blank tap became a synthesised click instead of reaching the game
+        // (#passthrough 0->0). The state is still written, it is only never restored under -ZControlSelfTest.
+        let selfTesting = ProcessInfo.processInfo.arguments.contains("-ZControlSelfTest")
+        let storedMouseMode = UserDefaults.standard.bool(forKey: mouseKey)
+        mouseMode = !selfTesting && storedMouseMode
+        // The acceptance greps this line to tell "the state was clean" from "the state was polluted and is now ignored".
+        NSLog("[ZControl] mouse mode restore=%@ selftest=%@ stored=%@",
+              mouseMode ? "on" : "off", selfTesting ? "yes" : "no", storedMouseMode ? "on" : "off")
         ZControlSpec.scale = ZControlMetrics.scale(forScreenWidth:
             host.view.window?.bounds.width ?? UIScreen.main.bounds.width)
         // Nothing is built here: the first landscape layout builds the chrome exactly once (see rebuildChrome).
@@ -1434,8 +1480,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     @objc private func onBarTap() {
         markBarActive()
-        controlsHidden = false
-        barHit.isHidden = false
+        if controlsHidden {
+            // Tapping the bar while hidden restores the pad and opens the column in one step.
+            restoreControls(openColumn: true)
+            return
+        }
         expanded.toggle()
         // One frame, no animation: the recording shows the swap finishing between two frames (#W358 5).
         CATransaction.begin()
@@ -1507,7 +1556,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         guard !frameSamples.isEmpty else { return }
         let sorted = frameSamples.sorted()
         frameMaxMs = sorted.last ?? 0
-        let index = max(0, min(sorted.count - 1, Int(Double(sorted.count) * 0.01)))
+        // The slowest 1% of frames: the 99th percentile, not the 1st (#W1172 follow-up).
+        let index = max(0, min(sorted.count - 1, Int(Double(sorted.count) * 0.99)))
         frameP1LowMs = sorted[index]
         NSLog("[ZControl] perf frames max=%.1fms p1low=%.1fms n=%d", frameMaxMs, frameP1LowMs, sorted.count)
         updateProbe()
@@ -2336,18 +2386,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// written first, then the button goes down, and the release waits at least one tick.
     private func synthesizeClick(button: Int32, label: String) {
         let (x, y) = cursorPixels()
-        pendingClickUp?.cancel()
-        pendingClickUp = nil
-        ome_input_pointer_move(x, y)                       // 2. position strictly before the button
-        ome_input_mouse_button(button, 1, x, y)            // 1. down
-        let delay = max(1.0 / 60.0, 0.016)                 // 1. at least one 16–20 ms engine tick
-        let work = DispatchWorkItem {
-            ome_input_mouse_button(button, 0, x, y)        // up, on a later tick
-            NSLog("[ZControl] mouse click engine xy=(%d,%d) release after=%.1fms", x, y, delay * 1000)
-        }
-        pendingClickUp = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-        NSLog("[ZControl] mouse click engine xy=(%d,%d) downTick=%.1fms button=%d", x, y, delay * 1000, button)
+        // The bridge presses now and releases on the engine's own tick, which is the rule the Switch build follows
+        // (main_sdl.c:1568); a timer here cannot know where the tick boundary is (#W1179).
+        eushully_ios_click(button, x, y)
+        // The release tick count is the bridge's business: it logs `click btn=… releaseAfterTick=…` itself, so a number
+        // written here would contradict it whenever the bridge changes (#W1241).
+        NSLog("[ZControl] mouse click engine xy=(%d,%d) button=%d label=%@",
+              x, y, button, label)
     }
 
     private func leftClick() {
@@ -2406,6 +2451,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // The sheet is presented without animation: the slide-in itself was counted in the "first frame" measurement,
         // and 230–480 ms of it was animation, not layout (#W1172 1). The timing point is the card's own viewDidAppear.
         let presentStart = CFAbsoluteTimeGetCurrent()
+        sheetFirstFrameMs = 0
+        card.resetFirstAppear()
         card.onFirstAppear = { [weak self, weak card] in
             guard let self else { return }
             let firstFrame = (CFAbsoluteTimeGetCurrent() - presentStart) * 1000
@@ -2474,12 +2521,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         closeMenu()
         closePanel()
         releaseAllInputs()
-        // ZScripter's semantics (#W338 2): the long press hides the *whole* control layer — nothing is left on screen —
-        // and a swipe down anywhere brings it back.
+        // Only the gamepad/keyboard surface goes away: the bar (or the floating icon) stays on screen, and tapping it
+        // brings the pad back, which is the rule the product owner set (#W1180).
         controlsHidden = true
         expanded = false
-        bar.isHidden = true
-        barHit.isHidden = true
         sideRow.isHidden = true
         leftColumn.isHidden = true
         rightColumn.isHidden = true
@@ -2493,11 +2538,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         swipe.direction = .down
         host?.view.addGestureRecognizer(swipe)
         restoreSwipe = swipe
+        NSLog("[ZControl] hide controls barVisible=%@ barHitVisible=%@ padHidden=%@ cursorHidden=%@",
+              bar.isHidden ? "no" : "yes", barHit.isHidden ? "no" : "yes",
+              sideRow.isHidden ? "yes" : "no", cursor.isHidden ? "yes" : "no")
         UIAccessibility.post(notification: .announcement,
-                             argument: HubLanguage.text("Controls hidden. Swipe down to restore."))
+                             argument: HubLanguage.text("Controls hidden. Tap the bar to restore."))
     }
 
-    @objc private func onRestoreSwipe(_ recognizer: UISwipeGestureRecognizer) {
+    private func restoreControls(openColumn: Bool) {
         guard controlsHidden else { return }
         controlsHidden = false
         if let swipe = restoreSwipe {
@@ -2506,11 +2554,19 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         bar.isHidden = false
         barHit.isHidden = false
-        bar.isHidden = false
+        bar.alpha = 1
+        if openColumn { expanded = true }
         layoutBar()
         layoutExpanded()
         applyMouseMode(mouseMode)
+        updateProbe()
+        NSLog("[ZControl] controls restored barHidden=%@ padHidden=%@",
+              bar.isHidden ? "yes" : "no", mouseLayer.isHidden ? "yes" : "no")
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Controls restored"))
+    }
+
+    @objc private func onRestoreSwipe(_ recognizer: UISwipeGestureRecognizer) {
+        restoreControls(openColumn: false)
     }
 
     // MARK: - Mouse mode (kept from the previous round)
@@ -2522,7 +2578,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         mouseLayer.isHidden = true
         // Touches are handled by the surface itself: no recogniser can cancel the click (#W1161 1).
         mouseLayer.onClick = { [weak self] point, duration, travel, taps in
-            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            guard let self else { return }
+            guard self.mouseMode, !self.controlsHidden else {
+                NSLog("[ZControl] mouse click skipped mouseMode=%@ hidden=%@",
+                      self.mouseMode ? "yes" : "no", self.controlsHidden ? "yes" : "no")
+                return
+            }
             self.moveCursor(to: point)
             NSLog("[ZControl] mouse tap dt=%.0fms travel=%.1f tap=%d", duration * 1000, travel, taps)
             self.leftClick()
@@ -2531,6 +2592,32 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             guard let self, self.mouseMode, !self.controlsHidden else { return }
             self.moveCursor(to: point)
             self.rightClick()
+        }
+        mouseLayer.onHoldStart = { [weak self] point in
+            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            // A held drag owns the button now. A click that fired just before still has its release pending inside the
+            // bridge; cancel it so that release cannot come up under the hold. The cancel never sends the up itself
+            // (#W1241), so the button the hold presses stays down on the engine side.
+            let canceled = eushully_ios_click_cancel()
+            self.holdButtonDown = true
+            NSLog("[ZControl] mouse hold cancel pending up=%d", canceled)
+            self.moveCursor(to: point)
+            let (x, y) = self.cursorPixels()
+            ome_input_pointer_move(x, y)
+            ome_input_mouse_button(0, 1, x, y)
+            NSLog("[ZControl] mouse hold engine xy=(%d,%d) down", x, y)
+        }
+        mouseLayer.onHoldEnd = { [weak self] in
+            guard let self, self.holdButtonDown else { return }
+            self.holdButtonDown = false
+            let (x, y) = self.cursorPixels()
+            ome_input_mouse_button(0, 0, x, y)
+            NSLog("[ZControl] mouse hold engine xy=(%d,%d) up", x, y)
+        }
+        mouseLayer.onScroll = { [weak self] steps in
+            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            ome_input_mouse_wheel(Int32(120 * steps))
+            NSLog("[ZControl] mouse scroll steps=%d", steps)
         }
         mouseLayer.onMove = { [weak self] point in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
@@ -2789,7 +2876,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard !controlsHidden else { return nil }
+        // Hidden means "gamepad UI off", not "bar off": the bar (or the floating icon) must stay tappable so the player
+        // can always bring the controls back (#W1180).
+        if controlsHidden {
+            return barBand().contains(point) ? self : nil
+        }
         // "Outside" must mean outside every visible overlay: the palette, the menu, the button column and the bar band.
         // Both the palette and the long-press menu close on an outside tap and let the tap through to the game, which is
         // the rule the palette already used (#W367 P0, #W515 3).

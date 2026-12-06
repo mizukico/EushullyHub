@@ -152,6 +152,16 @@ jobs:
           tail -40 artifacts/app.log 2>/dev/null || true
           ls artifacts/crash 2>/dev/null | head -10 || true
 
+      # 攻略那条判据只能从日志读（XCUITest 看不到 NSLog）：缺钩子报 NODATA，不许当通过。
+      # 不 gate 整个 job（用例红/绿仍由 xcresult 判），但结果写进 artifact 与 step summary。
+      - name: Check the guide log hooks
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 ios/UITests/check_guide_logs.py \
+            --log artifacts/app.log --out artifacts/guide-log-check.txt || true
+          cat artifacts/guide-log-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Write the report
         if: always()
         run: |
