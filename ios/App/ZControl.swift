@@ -383,10 +383,15 @@ final class ZGlassSheetHost: UIViewController {
         super.viewDidAppear(animated)
         guard !reportedAppear else { return }
         reportedAppear = true
-        // The warm-up assumed the sheet's height; this is the height UIKit actually gave this present. If the two ever
-        // disagree the constant drifts with the device or safe area, and the fixed-height detent is the next step.
+        // The warm-up assumed the height the card can actually use (the sheet's safe area). Compare it with the same
+        // rectangle here, not with the sheet's raw bounds: the sheet's view is the full screen, and the 20 pt difference
+        // is the bottom safe-area inset, so `got = bounds` alone always looked like a mismatch. `safe=` prints both
+        // insets so a real drift can be told apart from the home indicator.
         if ZControlOverlay.perfTrace, warmedHeight > 0 {
-            NSLog("[ZPerf] sheet height want=%.1f got=%.1f", warmedHeight, view.bounds.height)
+            let safe = view.safeAreaInsets
+            let usable = view.bounds.height - safe.top - safe.bottom
+            NSLog("[ZPerf] sheet height want=%.1f got=%.1f bounds=%.1f safe=%.1f/%.1f",
+                  warmedHeight, usable, view.bounds.height, safe.top, safe.bottom)
         }
         onFirstAppear?()
     }
