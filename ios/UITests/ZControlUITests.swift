@@ -1251,7 +1251,16 @@ final class ZControlUITests: XCTestCase {
                 return
             }
             samples.append(fresh)
-            if app.buttons["×"].exists { app.buttons["×"].tap() } else { app.swipeDown() }
+            // 关闭按钮的 accessibilityLabel 是本地化的 "Close"（ZControl.swift:327），不是 "×"；
+            // 上一版按 "×" 找不到就 swipeDown，面板没关掉，三次读到的都是第一次的残留值。
+            let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "关闭"])).firstMatch
+            if close.waitForExistence(timeout: 2) && close.isHittable {
+                close.tap()
+            } else {
+                saveHierarchy("sheet-close-missing-\(attempt)")
+                XCTFail("第 \(attempt + 1) 次找不到关闭按钮（label Close/关闭）：面板关不掉，读数不可信")
+                return
+            }
             let closed = Date().addingTimeInterval(3.0)
             while Date() < closed && body.exists { Thread.sleep(forTimeInterval: 0.1) }
             XCTAssertFalse(body.exists, "第 \(attempt + 1) 次关闭没生效：修改器正文仍在，下一次点击会落在旧面板上")
@@ -1281,23 +1290,11 @@ final class ZControlUITests: XCTestCase {
                       "sample.pdf 没打开（找不到 guide-collapse）：ZGuide 浮窗没建起来")
         Thread.sleep(forTimeInterval: 1.0)
         save("pdf-open")
-        // probe 里的 guide 是 ZControlOverlay 自己的（ZControl.swift:1110），而 -ZGuideSelfTest 打开的攻略由
-        // ZSelfTestViewController 持有（ZSelfTest.swift:56），自检态下 probe.guide 恒为 null；
-        // 「打开的是不是 PDF」由 app.log 的 `[ZGuide] open kind=pdf` + check_guide_logs.py 判。
-        let firstFrame = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
-        let deadline = Date().addingTimeInterval(3.0)
-        while Date() < deadline { app.swipeUp(velocity: .fast) }
-        Thread.sleep(forTimeInterval: 0.4)
-        if let probe = probeJSON(),
-           let maxMs = (probe["frameMaxMs"] as? NSNumber)?.doubleValue, maxMs > 0,
-           let p1 = (probe["frameP1LowMs"] as? NSNumber)?.doubleValue {
-            print("PERF-PDF max=\(maxMs)ms p1low=\(p1)ms")
-            XCTAssertLessThanOrEqual(maxMs, 33.0, "PDF 滚动帧间隔 max \(maxMs)ms > 33ms")
-            XCTAssertLessThanOrEqual(p1, 17.0, "PDF 滚动 p1low \(p1)ms > 17ms")
-        } else {
-            XCTFail("PDF 滚动后 probe 里没有帧统计（是否带了 -ZPerfTrace 1？）")
-        }
-        // 收起 → 胶囊必须出现并是 52×52 → 点胶囊，浮窗回来。
+        // 顺序说明：胶囊那段先做。帧统计在自检态只有在「白条拖动结束」时才发布（ZControl.refreshFrameStats），
+        // PDF 滚动期间 probe 里是空的；若把帧断言放前面，它一红就会跳过后面的胶囊实测。
+        let guideWindowSeen = (probeJSON()?["guide"] as? [String: Any]) == nil
+        print("PERF-PDF probe-guide-nil=\(guideWindowSeen)（自检态恒为 null，判 kind 看 app.log）")
+        // 收起 → 胶囊必须出现并是 52×52 → 拖到最左/最右 → 点胶囊，浮窗回来。
         collapse.tap()
         let capsule = element("zguide.capsule")
         XCTAssertTrue(capsule.waitForExistence(timeout: 8), "点了 guide-collapse 后找不到 zguide.capsule（胶囊没建出来）")
@@ -1328,7 +1325,20 @@ final class ZControlUITests: XCTestCase {
         element("zguide.capsule").tap()
         XCTAssertTrue(collapse.waitForExistence(timeout: 8), "点胶囊后攻略浮窗没回来（找不到 guide-collapse）")
         Thread.sleep(forTimeInterval: 0.5)
-        print("PERF-PDF reopened first=\(String(describing: firstFrame))")
+        // 浮窗回来了再滚 PDF：帧统计仍只在白条拖动结束时发布，所以这里大概率还是 NODATA——
+        // 那是 probe 缺钩子，不是 PDF 掉帧；要判 PDF 滚动必须让产品侧在滚动时也发布帧统计。
+        let deadline = Date().addingTimeInterval(3.0)
+        while Date() < deadline { app.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 0.4)
+        if let probe = probeJSON(),
+           let maxMs = (probe["frameMaxMs"] as? NSNumber)?.doubleValue, maxMs > 0,
+           let p1 = (probe["frameP1LowMs"] as? NSNumber)?.doubleValue {
+            print("PERF-PDF max=\(maxMs)ms p1low=\(p1)ms")
+            XCTAssertLessThanOrEqual(maxMs, 33.0, "PDF 滚动帧间隔 max \(maxMs)ms > 33ms")
+            XCTAssertLessThanOrEqual(p1, 17.0, "PDF 滚动 p1low \(p1)ms > 17ms")
+        } else {
+            XCTFail("PDF 滚动后 probe 里没有帧统计：本环境缺钩子（refreshFrameStats 只在白条拖动结束时发布），不是 PDF 掉帧")
+        }
         // 阅读位置记忆本轮没有钩子：probe.guide 在自检态为 null，浮窗 frame/页内位置读不到；
         // 要么产品侧把 ZGuide 的 frame+ratio 也塞进 probe，要么改看截图字节，等裁定。
     }
