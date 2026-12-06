@@ -150,6 +150,16 @@ final class ZControlUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
     }
 
+    /// app.frame 若还是竖屏空间（width < height），绝对坐标要按 (W − y, x) 旋转，否则整体偏 90°。
+    /// 胶囊第五项（左右 2pt）就是被这个坐标空间问题卡住的：触点落在 (161,37)，胶囊在 (11.17,215)–(63.17,267)。
+    private func appPoint(_ point: CGPoint) -> CGPoint {
+        let frame = app.frame
+        guard frame.width < frame.height else { return point }
+        let converted = CGPoint(x: frame.width - point.y, y: point.x)
+        print("ZCONTROL coordinate-space convert app.frame=\(frame.size) \(point) -> \(converted)")
+        return converted
+    }
+
     // MARK: - screenshot capture for the three-way comparison
 
     private func probeJSON() -> [String: Any]? {
@@ -718,6 +728,8 @@ final class ZControlUITests: XCTestCase {
             if let sheet { args += ["-ZSheetSelfTest", sheet] }
             app.launchArguments = args
             app.launch()
+            // 用例内部重启 App 后方向要重设：只在 setUp 设一次时，重启后 app.frame 可能退回竖屏空间。
+            XCUIDevice.shared.orientation = .landscapeLeft
             Thread.sleep(forTimeInterval: 2.2)
         }
 
@@ -769,6 +781,7 @@ final class ZControlUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-ZSheetSelfTest", "gamepad"]
         app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 2.0)
         save("no-control-selftest")
         XCTAssertFalse(app.buttons["A"].exists, "只带 -ZSheetSelfTest 时槽位列表可见：钩子漏进了正常启动")
@@ -1299,6 +1312,11 @@ final class ZControlUITests: XCTestCase {
                                "-zcontrol.mouse.zcontrol-selftest", "NO",
                                "-ZGuideSelfTest", "sample.pdf"]
         app.launch()
+        // 这条用例内部重启过 App：方向必须重设。Info.plist 同时声明竖屏+横屏，重启后 app.frame 可能
+        // 退回竖屏 402×874，绝对坐标会被整体转 90°（胶囊触点落到 (161,37) 就是 (37.17,241.01) 旋转后的点）。
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1.0)
+        print("ZCONTROL pdf-launch app.frame=\(app.frame) orientation=\(XCUIDevice.shared.orientation.rawValue)")
         // 攻略打开时是浮窗，胶囊只在收起态才被创建（ZGuide.swift:383 collapseToCapsule）；
         // 所以先等头部的 guide-collapse，不能直接等 zguide.capsule。
         let collapse = app.buttons["guide-collapse"]
@@ -1324,21 +1342,22 @@ final class ZControlUITests: XCTestCase {
         // 这是测试侧问题，不许写成 NODATA，也不许当成钳制错误。
         let screenSize = app.frame.size
         XCTAssertTrue(capsule.isHittable, "胶囊不可命中（isHittable=false）：驱动不可达，先别判钳制")
-        func dragCapsuleOnce(from start: XCUICoordinate, toX x: CGFloat, dy: CGFloat) {
-            start.press(forDuration: 0.3,
-                        thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: dy)),
-                        withVelocity: .slow, thenHoldForDuration: 0.15)
+        func dragCapsuleOnce(from start: CGPoint, toX x: CGFloat, dy: CGFloat) {
+            let from = appPoint(start)
+            let to = appPoint(CGPoint(x: x, y: dy))
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.x, dy: from.y))
+                .press(forDuration: 0.3,
+                       thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: to.x, dy: to.y)),
+                       withVelocity: .slow, thenHoldForDuration: 0.15)
             Thread.sleep(forTimeInterval: 0.5)
         }
         func moveCapsule(toX x: CGFloat, tag: String) -> CGFloat {
             let before = element("zguide.capsule").frame
-            dragCapsuleOnce(from: app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: before.midX, dy: before.midY)), toX: x, dy: before.midY)
+            dragCapsuleOnce(from: CGPoint(x: before.midX, y: before.midY), toX: x, dy: before.midY)
             var after = element("zguide.capsule").frame
             if abs(after.minX - before.minX) < 0.5 {
                 // 第二次：从元素自己的坐标起手，排除坐标换算问题。
-                dragCapsuleOnce(from: element("zguide.capsule").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
-                                toX: x, dy: before.midY)
+                dragCapsuleOnce(from: CGPoint(x: before.midX, y: before.midY), toX: x, dy: before.midY)
                 after = element("zguide.capsule").frame
             }
             print("PERF-PDF capsule-\(tag) before=\(before.minX) after=\(after.minX) hittable=\(element("zguide.capsule").isHittable)")
