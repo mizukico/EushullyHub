@@ -1670,6 +1670,36 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         dragLink?.isPaused = true
     }
 
+    /// Whether the press-down effect swap has been through one composite; the warm-up runs once per process.
+    private var pressPathWarmed = false
+
+    /// The press-down frame cost 34 ms while the three property writes in it cost 1 ms and the display link's first tick
+    /// came 3.9 ms later: the time is the first commit that sees the bar's effect tree change from the live blur to a
+    /// flat tint (`bar.effect = nil`, see `.began`). Warm that transition once on the quiet path: flatten the bar and
+    /// let one frame composite it, then put the blur back on the next turn. The bar shows the flat tint for a single
+    /// frame during the chrome build (before the game is on screen), which is not visible in use; the blur, the tint and
+    /// the rasterisation flags all end up exactly as they were.
+    private func warmPressPath() {
+        guard !pressPathWarmed else { return }
+        pressPathWarmed = true
+        // The chrome build runs inside layoutSubviews, so the warm frame waits for the next turn rather than committing
+        // a half-built tree from inside a layout pass.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let effect = self.bar.effect
+            let tint = self.bar.backgroundColor
+            self.bar.effect = nil
+            self.bar.backgroundColor = ZGlass.capsuleTint
+            CATransaction.flush()
+            NSLog("[ZControl] press path warm frame")
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.bar.effect = effect
+                self.bar.backgroundColor = tint
+            }
+        }
+    }
+
     /// One display-link tick: move the layer, never the layout.
     /// Moves the capsule to the recorded target right now, without layout or implicit animation.
     private func applyDragPosition() {
@@ -2151,6 +2181,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         startFrameSampler()
         prepareDragChrome()
         warmMenuGlass()
+        warmPressPath()
     }
 
     private func setForm(_ next: ZForm) {
