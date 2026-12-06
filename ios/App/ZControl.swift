@@ -354,9 +354,12 @@ final class ZGlassSheetHost: UIViewController {
         ])
     }
 
-    /// Called once, the first time the card is actually on screen.
+    /// Called once per presentation, the first time the card is actually on screen.
     var onFirstAppear: (() -> Void)?
     private var reportedAppear = false
+
+    /// A reused card has to report its first frame again on the next present (#W1172 follow-up).
+    func resetFirstAppear() { reportedAppear = false }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -1507,7 +1510,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         guard !frameSamples.isEmpty else { return }
         let sorted = frameSamples.sorted()
         frameMaxMs = sorted.last ?? 0
-        let index = max(0, min(sorted.count - 1, Int(Double(sorted.count) * 0.01)))
+        // The slowest 1% of frames: the 99th percentile, not the 1st (#W1172 follow-up).
+        let index = max(0, min(sorted.count - 1, Int(Double(sorted.count) * 0.99)))
         frameP1LowMs = sorted[index]
         NSLog("[ZControl] perf frames max=%.1fms p1low=%.1fms n=%d", frameMaxMs, frameP1LowMs, sorted.count)
         updateProbe()
@@ -2407,6 +2411,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // The sheet is presented without animation: the slide-in itself was counted in the "first frame" measurement,
         // and 230–480 ms of it was animation, not layout (#W1172 1). The timing point is the card's own viewDidAppear.
         let presentStart = CFAbsoluteTimeGetCurrent()
+        sheetFirstFrameMs = 0
+        card.resetFirstAppear()
         card.onFirstAppear = { [weak self, weak card] in
             guard let self else { return }
             let firstFrame = (CFAbsoluteTimeGetCurrent() - presentStart) * 1000
@@ -2475,12 +2481,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         closeMenu()
         closePanel()
         releaseAllInputs()
-        // ZScripter's semantics (#W338 2): the long press hides the *whole* control layer — nothing is left on screen —
         // and a swipe down anywhere brings it back.
+        // Only the gamepad/keyboard surface goes away: the bar (or the floating icon) stays on screen so the user can
+        // always get back, which is the rule the product owner set (#hide-controls).
         controlsHidden = true
         expanded = false
-        bar.isHidden = true
-        barHit.isHidden = true
         sideRow.isHidden = true
         leftColumn.isHidden = true
         rightColumn.isHidden = true
