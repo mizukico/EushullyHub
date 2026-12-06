@@ -685,9 +685,10 @@ enum ZGlass {
     static let inkSecondary = UIColor(white: 0.30, alpha: 1)
     /// Section captions on the light panel: ink at 62 %, the light-glass counterpart of the old white 62 %.
     static let inkCaption = UIColor(white: 0.10, alpha: 0.62)
-    /// A row wash on the light glass. It used to be white 22 %, which is invisible on a light base; a 6 % black wash
-    /// keeps the rows readable without making them look like solid buttons.
-    static let rowTint = UIColor(white: 0, alpha: 0.06)
+    /// A row wash on the light glass. It used to be white 22 %, which is invisible on a light base. 6 % black was still
+    /// too faint on a dark scene (a 0.026 sRGB step at panel 0.44), so it is 10 %: the step is 0.044 there and the row's
+    /// ink keeps ~3.0:1, while the rows still read as a wash rather than as solid buttons (2026-12-07).
+    static let rowTint = UIColor(white: 0, alpha: 0.10)
     /// Cool white edge on the light glass; a soft shadow instead of a dark one.
     static let border = UIColor(white: 1.0, alpha: 0.55)
 
