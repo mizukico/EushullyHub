@@ -16,6 +16,10 @@ on:
         description: '只跑这些用例（ZControlUITests 里的方法名，逗号分隔多条；留空则跑整套）'
         required: false
         default: ''
+      extra_test_args:
+        description: '额外传给 xcodebuild test 的参数（如 -test-timeouts-enabled YES …；留空不改行为）'
+        required: false
+        default: ''
 
 concurrency:
   group: ui-verify-${{ github.ref }}
@@ -124,6 +128,9 @@ jobs:
             done
           fi
           echo "only-testing: ${only_args[*]}"
+          # 可选的额外 xcodebuild 参数：诊断 run 用 -test-timeouts-enabled YES … 让卡住的用例 3 分钟内判红。
+          extra="${{ inputs.extra_test_args }}"
+          echo "extra-test-args: ${extra:-<none>}"
           set -o pipefail
           xcodebuild test \
             -project ios/EushullyHub.xcodeproj \
@@ -133,6 +140,7 @@ jobs:
             -derivedDataPath ios/build/uitest \
             -resultBundlePath artifacts/ui-verify.xcresult \
             "${only_args[@]}" \
+            $extra \
             -parallel-testing-enabled NO \
             HVF_LDFLAGS="$hvf_ldflags" \
             2>&1 | tee artifacts/xcodebuild-test.log
