@@ -859,7 +859,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         backgroundColor = .clear
         isMultipleTouchEnabled = true
-        mouseMode = UserDefaults.standard.bool(forKey: "zcontrol.mouse.\(game.id)")
+        // A real game restores the mouse mode its player left on. The self-test must not: its mock game keeps one
+        // fixed id across every launch of one acceptance run, so a case that turned mouse mode on left a full-screen
+        // mouse layer behind and the next case's blank tap became a synthesised click instead of reaching the game
+        // (#passthrough 0->0). The state is still written, it is only never restored under -ZControlSelfTest.
+        let selfTesting = ProcessInfo.processInfo.arguments.contains("-ZControlSelfTest")
+        mouseMode = !selfTesting && UserDefaults.standard.bool(forKey: mouseKey)
         ZControlSpec.scale = ZControlMetrics.scale(forScreenWidth:
             host.view.window?.bounds.width ?? UIScreen.main.bounds.width)
         // Nothing is built here: the first landscape layout builds the chrome exactly once (see rebuildChrome).
