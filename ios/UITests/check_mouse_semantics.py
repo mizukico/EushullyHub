@@ -17,12 +17,15 @@ import sys
 CLICK = re.compile(r"\[ZControl\] mouse click -> engine xy=\((-?\d+),(-?\d+)\) "
                    r"cursorBefore=\(([\d.\-]+),\s*([\d.\-]+)\) cursorAfter=\(([\d.\-]+),\s*([\d.\-]+)\)")
 DOWN = re.compile(r"\[ZControl\] mouse down at=\(?([\d.\-]+)[, ]+([\d.\-]+)\)? cursor=\(([\d.\-]+),\s*([\d.\-]+)\)")
-RIGHT = re.compile(r"\[ZControl\] mouse right click -> engine xy=\((-?\d+),(-?\d+)\)")
+RIGHT = re.compile(r"\[ZControl\] mouse right click -> engine xy=\((-?\d+),(-?\d+)\) "
+                   r"cursor=\(([\d.\-]+),\s*([\d.\-]+)\)")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--log", required=True)
+    parser.add_argument("--canvas-width", type=float, default=1280.0)
+    parser.add_argument("--canvas-height", type=float, default=720.0)
     parser.add_argument("--out")
     args = parser.parse_args()
 
@@ -48,8 +51,10 @@ def main():
         report.append(line)
         if deltas[0] > 0.01 or deltas[1] > 0.01:
             failures.append(f"click#{index} moved the cursor")
-        if abs(float(ex) - float(ax)) > 1.5 or abs(float(ey) - float(ay)) > 1.5:
-            failures.append(f"click#{index} engine coords != cursorAfter")
+        want_x = float(ax) * args.canvas_width
+        want_y = float(ay) * args.canvas_height
+        if abs(float(ex) - want_x) > 2.0 or abs(float(ey) - want_y) > 2.0:
+            failures.append(f"click#{index} engine=({ex},{ey}) != cursorAfter*canvas=({want_x:.0f},{want_y:.0f})")
     report.append("VERDICT " + ("GO" if (clicks or downs) and not failures else ("NO-GO " + "; ".join(failures) if failures else "NODATA")))
     if rights:
         report.append(f"right-click lines={len(rights)} (双指轻点必须在光标处右键、不移动)")

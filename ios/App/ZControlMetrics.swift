@@ -352,10 +352,12 @@ struct ZControlMetrics {
     /// sliders / bug. The gamepad slot is gone (#W681). ZS's running figure has no counterpart here yet, so it is bound
     /// to the keep-fast-forward action for now.
     /// The ZS glyph for every slot, used by both the side column and the floating row so the two look the same (#W1165 1).
+    /// 2026-12-07 (user): the session-log slot takes the old rewind glyph, and the fast-forward slot takes a running
+    /// figure so it reads as "skip".
     static let icons: [String: String] = [
         "exit": "power",
-        "session": "square.grid.2x2",
-        "fast-forward": "backward.end.fill",
+        "session": "backward.end.fill",
+        "fast-forward": "figure.run",
         "right-click": "cursorarrow.click",
         "settings": "slider.horizontal.3",
         "gamepad": "gamecontroller",

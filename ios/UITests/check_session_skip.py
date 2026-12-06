@@ -14,15 +14,16 @@ import argparse
 import re
 import sys
 
-SESSION = re.compile(r"\[ZControl\] session log wheel sign=(\S+) steps=(\d+)")
-SKIP = re.compile(r"\[ZControl\] skip on=(yes|no)")
+SESSION = re.compile(r"\[ZControl\] session log wheel sign=(\w+) steps=(\d+)")
+SKIP = re.compile(r"\[ZControl\] skip on=(yes|no) icon=(\S+) tint=(\S+)")
 ENGINE_WHEEL = re.compile(r"\[input\] wheel|ome_input_mouse_wheel|wheel steps=(\d+)")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--log", required=True)
-    parser.add_argument("--expect-sign", default="+1")
+    parser.add_argument("--expect-sign", default="up",
+                        help="dde4cb1 起日志写 sign=up（向上滚=+120），锁定为 up")
     parser.add_argument("--out")
     args = parser.parse_args()
 
@@ -41,7 +42,7 @@ def main():
     if sessions:
         for sign, steps in sessions[-3:]:
             report.append(f"session log sign={sign} steps={steps}")
-        if sessions[-1][0] not in (args.expect_sign, str(abs(int(float(args.expect_sign))))):
+        if sessions[-1][0] != args.expect_sign:
             failures.append(f"session log sign={sessions[-1][0]} != expected {args.expect_sign}")
         if not engine:
             report.append("engine wheel evidence: NODATA（发了滚轮但日志里没有引擎侧响应）")
@@ -51,10 +52,11 @@ def main():
         report.append("NODATA no `[ZControl] session log wheel` line (log 按钮没点或没触发)")
 
     if skips:
-        report.append(f"skip lines={skips}")
-        if "yes" not in skips:
+        report.append(f"skip lines={skips}（on/icon/tint 三元组）")
+        values = [entry[0] for entry in skips]
+        if "yes" not in values:
             failures.append("skip 从未 on=yes")
-        elif not any(s == "no" for s in skips[skips.index("yes"):]):
+        elif not any(v == "no" for v in values[values.index("yes"):]):
             failures.append("skip 开了以后没有 on=no（没有关掉）")
     else:
         report.append("NODATA no `[ZControl] skip on=` line (skip 按钮没点或没实现状态)")

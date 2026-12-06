@@ -421,6 +421,9 @@ final class ZGlassSheetHost: UIViewController {
 final class ZMouseSurface: UIView {
     var onClick: ((CGPoint, Double, CGFloat, Int) -> Void)?
     var onRightClick: ((CGPoint) -> Void)?
+    /// A finger went down. It must NOT move the cursor: the caller only takes note of where the deltas start from, so a
+    /// press never jumps the pointer (2026-12-07).
+    var onTouchDown: ((CGPoint) -> Void)?
     var onMove: ((CGPoint) -> Void)?
     /// Signed wheel steps from a two-finger drag (+1 up, -1 down).
     var onScroll: ((Int) -> Void)?
@@ -458,7 +461,9 @@ final class ZMouseSurface: UIView {
         moved = false
         held = false
         tapCount = touch.tapCount
-        onMove?(startPoint)
+        // Only records where the deltas start: pressing must not move the pointer (the old onMove here made the cursor
+        // jump to the finger on touch-down).
+        onTouchDown?(startPoint)
         NSLog("[ZControl] mouse down t=%.3f tap=%d", started, tapCount)
     }
 
@@ -484,7 +489,9 @@ final class ZMouseSurface: UIView {
                   (touch.timestamp - beganAt) * 1000)
         }
         lastPoint = point
-        onMove?(point)
+        // A tap must not move the pointer: ignore the sub-2 pt jitter a real finger always has, with the same threshold
+        // that decides whether this touch is a drag at all. The deltas still start from the touch-down point.
+        if travel > 2 { onMove?(point) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -1063,6 +1070,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         NSLog("[ZControl] sideButtons count=%d last=%@ form=%@",
               sideButtons.count, sideButtons.last?.accessibilityIdentifier ?? "none",
               form == .sideBar ? "sidebar" : "floating")
+        // A chrome rebuild must not lose the latch's colour: the skip state lives in the runtime, not on the button.
+        updateSkipButton()
     }
 
     private func addColumn(_ specs: [(id: String, symbol: String, title: String)], to stack: UIStackView) {
@@ -1960,7 +1969,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             presentGamepadSettings()
         case "exit": askExit()
         case "session": sessionLog()
-        case "fast-forward", "auto": runtime?.toggleSkip()   // ZS's running-figure slot drives the same action
+        case "fast-forward", "auto":
+            runtime?.toggleSkip()
+            updateSkipButton()
+            NSLog("[ZControl] skip on=%@ icon=%@ tint=%@", (runtime?.skipEnabled ?? false) ? "yes" : "no",
+                  ZControlMetrics.icons["fast-forward"] ?? "figure.run",
+                  (runtime?.skipEnabled ?? false) ? "blue" : "ink")   // ZS's running-figure slot drives the same action
         case "right-click": rightClick()
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()
@@ -1974,14 +1988,31 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// "Open session log": the game's own backlog, reached by scrolling up over the play area. The pointer is moved to
     /// the middle first — without that the engine ignores the wheel, which is why this button looked dead (#W1165 2).
+    /// Skip is a latch (key 17 is held while it is on), so the button has to show it: blue while skipping, ink while not.
+    /// The colour is the hub theme's primary (0x3F51B5): the glyphs sit on light glass, where that indigo reads, while the
+    /// theme's dark-mode variant (0xA9B6FF) would wash out (2026-12-07).
+    static let skipOnTint = UIColor(red: 63.0 / 255, green: 81.0 / 255, blue: 181.0 / 255, alpha: 1)
+
+    private func updateSkipButton() {
+        let on = runtime?.skipEnabled ?? false
+        for button in sideButtons where (button as? ZHitButton)?.actionID == "fast-forward" {
+            button.tintColor = on ? ZControlOverlay.skipOnTint : ZGlass.ink
+        }
+    }
+
     private func sessionLog() {
         let size = canvas()
         let x = Int32(size.width / 2)
         let y = Int32(size.height / 2)
         ome_input_pointer_move(x, y)
-        for _ in 0..<6 { ome_input_mouse_wheel(-120) }
+        // Wheel UP (+120), six notches. The engine maps delta > 0 to the game's WheelKeyUpAction and delta < 0 to
+        // WheelKeyDownAction (openmaid/engine/Ome.Engine.Vm/VirtualMachine.cs:433, reached through
+        // InputAndWaits.Events.cs:210-227); the backlog is bound to the wheel-up action in AGE, so the old -120 sent six
+        // wheel-downs and only advanced the text. The sign matches the runtime's own wheel mapping
+        // (RuntimeGamepad.swift:201 and native/eushully_sdl/src/main_sdl.c:1559).
+        for _ in 0..<6 { ome_input_mouse_wheel(120) }
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Session log"))
-        NSLog("[ZControl] session log wheel x=%d y=%d steps=6", x, y)
+        NSLog("[ZControl] session log wheel sign=up steps=6 x=%d y=%d", x, y)
     }
 
     // MARK: - Long-press menu
@@ -2767,6 +2798,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         mouseLayer.isMultipleTouchEnabled = true
         mouseLayer.isHidden = true
         // Touches are handled by the surface itself: no recogniser can cancel the click (#W1161 1).
+        mouseLayer.onTouchDown = { [weak self] point in
+            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            // No move here: this is only where the deltas of this press start, so the pointer stays where it is.
+            self.lastMousePoint = point
+            NSLog("[ZControl] mouse down at=(%.1f,%.1f) cursor=(%.4f,%.4f)",
+                  point.x, point.y, self.cursorPoint.x, self.cursorPoint.y)
+        }
         mouseLayer.onClick = { [weak self] point, duration, travel, taps in
             guard let self else { return }
             guard self.mouseMode, !self.controlsHidden else {
@@ -2774,13 +2812,24 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                       self.mouseMode ? "yes" : "no", self.controlsHidden ? "yes" : "no")
                 return
             }
-            self.moveCursor(to: point)
-            NSLog("[ZControl] mouse tap dt=%.0fms travel=%.1f tap=%d", duration * 1000, travel, taps)
+            // Tap = click where the pointer already is; the finger's absolute position is not a cursor position
+            // (2026-12-07: the old moveCursor here made a tap also move the pointer).
+            let before = self.cursorPoint
+            let (x, y) = self.cursorPixels()
+            // The old documented line keeps its shape (`mouse click -> engine xy=`), and `before`/`after` are printed
+            // together so "a tap did not move the pointer" is visible in the same line (2026-12-07).
+            NSLog("[ZControl] mouse click -> engine xy=(%d,%d) cursorBefore=(%.4f,%.4f) cursorAfter=(%.4f,%.4f) "
+                  + "at=(%.1f,%.1f) dt=%.0fms travel=%.1f tap=%d",
+                  x, y, before.x, before.y, self.cursorPoint.x, self.cursorPoint.y,
+                  point.x, point.y, duration * 1000, travel, taps)
             self.leftClick()
         }
         mouseLayer.onRightClick = { [weak self] point in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
-            self.moveCursor(to: point)
+            // Two-finger tap = right click at the pointer, with the pointer left alone.
+            let (x, y) = self.cursorPixels()
+            NSLog("[ZControl] mouse right click -> engine xy=(%d,%d) cursor=(%.4f,%.4f) at=(%.1f,%.1f)",
+                  x, y, self.cursorPoint.x, self.cursorPoint.y, point.x, point.y)
             self.rightClick()
         }
         mouseLayer.onHoldStart = { [weak self] point in
@@ -2791,7 +2840,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             let canceled = eushully_ios_click_cancel()
             self.holdButtonDown = true
             NSLog("[ZControl] mouse hold cancel pending up=%d", canceled)
-            self.moveCursor(to: point)
+            // The hold keeps the button down where the pointer already is; only the following moves may move it.
             let (x, y) = self.cursorPixels()
             ome_input_pointer_move(x, y)
             ome_input_mouse_button(0, 1, x, y)
@@ -2829,6 +2878,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutCursor()
         let (x, y) = cursorPixels()
         ome_input_pointer_move(x, y)
+        // The slide evidence: the finger delta and the cursor delta it produced, in the same units (normalised cursor
+        // space), so "cursor moved ≈ finger moved × speed" can be checked without guessing.
+        if ZControlOverlay.perfTrace {
+            NSLog("[ZControl] mouse move fingerDelta=(%.1f,%.1f)pt cursor=(%.4f,%.4f) engine=(%d,%d)",
+                  delta.x, delta.y, cursorPoint.x, cursorPoint.y, x, y)
+        }
     }
 
     private func buildCursor() {

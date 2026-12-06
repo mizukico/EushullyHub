@@ -74,3 +74,16 @@ Debug 那几轮的数只作对照，不作结论。
 - 用例撞到单条执行上限（如 `Test exceeded execution time allowance`）。
 
 判定原则：**几何类结论（尺寸、内容高序列、frame）不受负载影响，照常判**；耗时类只作趋势，不给产品红。已归档实例：run `47684866911`（launch **36.55s**、首次 layout **74.5ms**、`expandMs` **74.98 / 360.54ms**、撞 120s 上限）——同比例抬高，形态与 run `47682022439` 对比即可看出。
+
+## 七、2026-12-07 新增判据（鼠标模式 / log / skip）
+
+**鼠标模式**（`check_mouse_semantics.py`，只读日志，不反推）：
+- `mouse click -> engine xy=(x,y) cursorBefore=(…) cursorAfter=(…)`：**before 与 after 差 ≤0.01** = 轻点不移动光标；`engine` 必须 ≈ `cursorAfter × canvas(1280×720)`（≤2px）= 点的是光标位置，不是手指点；
+- `mouse down at=… cursor=…`：按下不改光标（与上一次 cursor 同值）；
+- `mouse right click -> engine xy=(…) cursor=(…)`：双指轻点必须在光标处右键；
+- 缺行一律 NODATA。
+
+**log 按钮（第 2 个）**：`[ZControl] session log wheel sign=up steps=6 x=… y=…`。
+判据分两级：**发出「向上滚」= 产品侧达标**；**引擎有响应/真的打开履歴 = 作品配置层**（`VirtualMachine.cs:433-435`，SYS4INI 未绑 `WheelKeyUpAction` 时返回 `Dropped`）——没打开写成「调用正确、作品未绑定」，不算产品红。
+
+**skip 按钮（第 3 个）**：`[ZControl] skip on=yes icon=figure.run tint=blue` → `on=no … tint=ink`，两次点击必须翻转；图标 `figure.run`、开启色 #3F51B5。视觉项在 probe 里读不到就标「视觉项待真机」。
