@@ -1473,8 +1473,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     @objc private func onBarTap() {
         markBarActive()
-        controlsHidden = false
-        barHit.isHidden = false
+        if controlsHidden {
+            // Tapping the bar while hidden restores the pad and opens the column in one step.
+            restoreControls(openColumn: true)
+            return
+        }
         expanded.toggle()
         // One frame, no animation: the recording shows the swap finishing between two frames (#W358 5).
         CATransaction.begin()
@@ -2511,9 +2514,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         closeMenu()
         closePanel()
         releaseAllInputs()
-        // and a swipe down anywhere brings it back.
-        // Only the gamepad/keyboard surface goes away: the bar (or the floating icon) stays on screen so the user can
-        // always get back, which is the rule the product owner set (#hide-controls).
+        // Only the gamepad/keyboard surface goes away: the bar (or the floating icon) stays on screen, and tapping it
+        // brings the pad back, which is the rule the product owner set (#W1180).
         controlsHidden = true
         expanded = false
         sideRow.isHidden = true
@@ -2529,11 +2531,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         swipe.direction = .down
         host?.view.addGestureRecognizer(swipe)
         restoreSwipe = swipe
+        NSLog("[ZControl] hide controls barVisible=%@ barHitVisible=%@ padHidden=%@ cursorHidden=%@",
+              bar.isHidden ? "no" : "yes", barHit.isHidden ? "no" : "yes",
+              sideRow.isHidden ? "yes" : "no", cursor.isHidden ? "yes" : "no")
         UIAccessibility.post(notification: .announcement,
-                             argument: HubLanguage.text("Controls hidden. Swipe down to restore."))
+                             argument: HubLanguage.text("Controls hidden. Tap the bar to restore."))
     }
 
-    @objc private func onRestoreSwipe(_ recognizer: UISwipeGestureRecognizer) {
+    private func restoreControls(openColumn: Bool) {
         guard controlsHidden else { return }
         controlsHidden = false
         if let swipe = restoreSwipe {
@@ -2542,11 +2547,19 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         bar.isHidden = false
         barHit.isHidden = false
-        bar.isHidden = false
+        bar.alpha = 1
+        if openColumn { expanded = true }
         layoutBar()
         layoutExpanded()
         applyMouseMode(mouseMode)
+        updateProbe()
+        NSLog("[ZControl] controls restored barHidden=%@ padHidden=%@",
+              bar.isHidden ? "yes" : "no", mouseLayer.isHidden ? "yes" : "no")
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Controls restored"))
+    }
+
+    @objc private func onRestoreSwipe(_ recognizer: UISwipeGestureRecognizer) {
+        restoreControls(openColumn: false)
     }
 
     // MARK: - Mouse mode (kept from the previous round)
@@ -2854,7 +2867,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard !controlsHidden else { return nil }
+        // Hidden means "gamepad UI off", not "bar off": the bar (or the floating icon) must stay tappable so the player
+        // can always bring the controls back (#W1180).
+        if controlsHidden {
+            return barBand().contains(point) ? self : nil
+        }
         // "Outside" must mean outside every visible overlay: the palette, the menu, the button column and the bar band.
         // Both the palette and the long-press menu close on an outside tap and let the tap through to the game, which is
         // the rule the palette already used (#W367 P0, #W515 3).
