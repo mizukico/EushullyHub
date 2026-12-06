@@ -357,9 +357,24 @@ final class ZGlassSheetHost: UIViewController {
     /// Called once per presentation, the first time the card is actually on screen.
     var onFirstAppear: (() -> Void)?
     private var reportedAppear = false
+    /// Set by the overlay right before each present; the zero point for the two `-ZPerfTrace` timing lines below.
+    var presentAnchor: CFTimeInterval = 0
+    private var loggedFirstLayout = false
 
     /// A reused card has to report its first frame again on the next present (#W1172 follow-up).
-    func resetFirstAppear() { reportedAppear = false }
+    func resetFirstAppear() {
+        reportedAppear = false
+        loggedFirstLayout = false
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Where the present stopped spending time: the UIKit transition ends here, the SwiftUI content lays out after.
+        if ZControlOverlay.perfTrace, presentAnchor > 0 {
+            let now = CACurrentMediaTime()
+            NSLog("[ZPerf] sheet willAppear t=%.3f dt=%.1fms", now, (now - presentAnchor) * 1000)
+        }
+    }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -370,6 +385,11 @@ final class ZGlassSheetHost: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if ZControlOverlay.perfTrace, !loggedFirstLayout, presentAnchor > 0 {
+            loggedFirstLayout = true
+            let now = CACurrentMediaTime()
+            NSLog("[ZPerf] sheet firstLayout t=%.3f dt=%.1fms", now, (now - presentAnchor) * 1000)
+        }
         // Logged so one run settles "is the content zero height?" without another build (#W1019 3).
         NSLog("[ZControl] sheet host card=%@ title=%@ content=%@",
               NSCoder.string(for: card.frame), NSCoder.string(for: titleLabel.frame),
@@ -2009,6 +2029,15 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         _ = renderer.image { context in
             card.view.layer.render(in: context.cgContext)
         }
+        // The warm-up lays the card out against the container it was loaded into (the screen, 402 pt), while the sheet
+        // gives it a 20.2 pt shorter view (381.8 pt). The frames left behind by the warm-up were reused for the first
+        // layout passes of the present, so the content height stepped 347 -> 327 after the card had already appeared.
+        // Clearing them makes the first present layout solve at the real sheet height. A card that is already on
+        // screen (the warm-up after the first appear) keeps its frames.
+        if card.view.window == nil {
+            card.view.frame = .zero
+            card.view.setNeedsLayout()
+        }
     }
 
     /// Builds the secondary pages once, off the tap path (#W1101 1). They stay hidden until presented.
@@ -2517,6 +2546,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // The sheet is presented without animation: the slide-in itself was counted in the "first frame" measurement,
         // and 230–480 ms of it was animation, not layout (#W1172 1). The timing point is the card's own viewDidAppear.
         let presentStart = CFAbsoluteTimeGetCurrent()
+        card.presentAnchor = CACurrentMediaTime()
         sheetFirstFrameMs = 0
         card.resetFirstAppear()
         card.onFirstAppear = { [weak self, weak card] in
