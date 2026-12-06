@@ -141,7 +141,8 @@ def main():
                 pass  # 第 2/3 次无 layout，内容高没有日志是正常的
             else:
                 failures.append(f"{title} content-height NODATA")
-        elif len(set(contents)) > 1:
+        elif max(contents) - min(contents) > 1.0:
+            # 1pt 以内是量化噪声（326.667 vs 327.0 是同一个几何），超过 1pt 才算跳变。
             failures.append(f"{title} content jumped: {contents}")
         if p["first"]:
             line += f" settled={p['first']['ms']:.1f}ms"
