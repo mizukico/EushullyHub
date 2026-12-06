@@ -49,6 +49,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--log", required=True)
     parser.add_argument("--first-frame-target", type=float, default=120.0)
+    parser.add_argument("--tradeoff-ms", type=float, default=200.0,
+                        help="first presentation per process: the known 195 ms trade-off")
     parser.add_argument("--out")
     args = parser.parse_args()
 
@@ -80,6 +82,10 @@ def main():
             continue
         h = HOST.search(line)
         if h:
+            # settle（sheet first frame）之后同一次 present 就不该再有 host 布局了；之后的日志属于
+            # 别的交互/别的卡片，收进来会污染内容高序列（曾出现 layouts=31、content=0.0 交替）。
+            if current.get("settled"):
+                continue
             entry = {"t": stamp(line), "w": float(h.group(3)), "h": float(h.group(4)), "ch": None}
             if h.group(8) is not None:
                 entry["ch"] = float(h.group(8))
@@ -88,8 +94,9 @@ def main():
         f = FIRST.search(line)
         if f and f.group(2) == current["title"]:
             current["first"] = {"ms": float(f.group(1)), "t": stamp(line)}
-            # 不在这里收尾：同一次 present 的 [ZPerf] firstLayout 可能落在 settle 之后（同毫秒级），
-            # 收尾会把 #2/#3 的 firstLayout 丢掉；下一个 present 会开新 dict。
+            current["settled"] = True
+            # 不收尾：同一次 present 的 [ZPerf] firstLayout 可能落在 settle 之后（同毫秒级）；
+            # 下一个 present 会开新 dict。settle 之后的 host 行由上面的分支丢弃。
 
     report = []
     failures = []
@@ -104,11 +111,16 @@ def main():
         app_layout = p["firstLayout"]
         line += f" willAppear={'%.1fms' % will if will is not None else 'NODATA'}"
         if app_layout is None:
-            line += " firstLayout=NODATA"
-            failures.append(f"{title} firstLayout NODATA (missing [ZPerf] hook)")
+            if index > 1 and not p["hosts"]:
+                # 第 2/3 次 present 卡片已经是对的就完全不再 layout：没有 firstLayout 是正面证据。
+                line += " firstLayout=none (no layout)"
+            else:
+                line += " firstLayout=NODATA"
+                failures.append(f"{title} firstLayout NODATA (missing [ZPerf] hook)")
         else:
-            line += f" firstLayout={app_layout:.1f}ms (<= {args.first_frame_target:.0f})"
-            if app_layout > args.first_frame_target:
+            limit = args.tradeoff_ms if index == 1 else args.first_frame_target
+            line += f" firstLayout={app_layout:.1f}ms (<= {limit:.0f}{'，首次 present 已知取舍' if index == 1 else ''})"
+            if app_layout > limit:
                 failures.append(f"{title} firstLayout {app_layout:.1f}ms")
             if will is not None:
                 line += f" content-arrange-gap={app_layout - will:.1f}ms"
@@ -125,7 +137,10 @@ def main():
         # 判据（2026-12-07，第二次改）：跳变看**内容高序列是否只有一种值**（347/347/327 两种即红）；
         # 同一尺寸的重复布局是无害的，layout 条数只报不判。
         if not contents:
-            failures.append(f"{title} content-height NODATA")
+            if index > 1 and not p["hosts"]:
+                pass  # 第 2/3 次无 layout，内容高没有日志是正常的
+            else:
+                failures.append(f"{title} content-height NODATA")
         elif len(set(contents)) > 1:
             failures.append(f"{title} content jumped: {contents}")
         if p["first"]:

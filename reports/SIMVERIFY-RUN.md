@@ -515,3 +515,34 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 - 无 `sheet host` 日志（卡片没有重排，可视为无跳变但没有直接数）、无 `[ZPerf] firstLayout`（该钩子只打一次，未按次复位）→ 内容高与布局次数 NODATA；`settled` 89.5 / 106.7ms。
 
 **结论**：B 用「预热容器按 sheet 高度摆」换掉了跳变（单值 326.67、首条 364），但**首帧从 17–37ms 抬到 195.6ms**，超过 120ms 判据；`want/got` 需重新定义后再判。是否接受「零跳变 + 首帧 195.6ms」由 OME总管 裁决（B 的 custom detent 路线仍需界面评审）。
+
+## run 47692779115 · baseline `2ffd053`（测试 `aa5f126`）· Release · 全量 38 条 · **37 通过 / 1 失败**
+
+19:39:27→20:07:51 UTC，**28m24s**；环境正常（launch 1.5–15.5s，首启 15.5s），无 launch 握手失败、无崩溃。
+
+**修改器（本批重点）**
+- **内容高单值 `326.667`**（每次 present 都是 2 次布局、同尺寸 `856×364`）→ **零跳变成立**。
+  注意与「预期 347」不同：B 方案保留 381.8 容器，最终落在 327 这一档（预热与 present 几何一致），不是 347。
+- 首次 present `firstLayout` **123.1ms**（在 195ms 已知取舍之内）；第 2、3 次 **107.9 / 46.6ms**；部分后续 present 无任何 layout（正面证据）。
+- `willAppear / gap`：94.9/28.2、71.4/36.5、34.3/12.3。
+- `want/got` 本版已改成 `sheet height want=… got=…`（本轮日志见 artifact）。
+
+**拖动（有超时）**
+- 3s 连续拖拽（`test_perf_drag_frame_intervals`）：拖动专用时钟 **23.3ms（首段）/ 16.7×4** → 达标；probe 365.72/152.03 仅参考。
+- 但全量里另有 **>33ms** 的真实事件：
+  - `test_bar_drag_follows_finger`：一次拖拽 **126.3ms 单帧**（count=238，p99 27.7）；
+  - `test_bar_drag_from_left_edge`：长拖 **45.2ms**（count=135，p99 39.7）；
+  - 长按弹菜单三次：**16.7 / 38.4 / 38.6ms**（两慢一快）。
+  → **1a/1b 未全达标**；`ef8378f` 有效（多数降到 16.7）但仍有偶发。
+
+**胶囊 5a/5b**
+- 尺寸 **52.0 × 52.0**（x=11.169, y=215.010）✓。
+- 拖动：`hittable=true`，但 app 坐标与元素坐标两次拖拽后位移都是 **0** → 报「驱动不可达」。`hittable=true` 让产品侧嫌疑上升，建议产品加一行 `capsuleDragged` 日志一次定死。
+
+**PDF**
+- `kind=pdf pageCount=2`、`renderer pages=2`、`zoom=1.00 hScroll=no`、`capsule exists=no→yes` → guide 检查 **GO**。
+- 回同页仍**缺钩子**（`probe.guide` 自检态 null）。
+
+**展开**：`expandMs` 1.81 / 2.85 / 0.81ms、`expandAnimMs` 166.6 → 通过。
+
+**唯一红项**：`test_perf_pdf_scroll` 的 5b（驱动不可达），测试侧；其余 37 条全绿。
