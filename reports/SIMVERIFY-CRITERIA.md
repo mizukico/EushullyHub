@@ -1,12 +1,14 @@
 # 模拟器验收判据表（口径 · 目标 · 实测）
 
-更新：2026-12-07（第三次修订）。产品冻结点 `8b7f3fd`；下一批冻结点将包含 `1f6df84` 的 probe 字段。
+更新：2026-12-07（第四次修订）。产品冻结点 `8b7f3fd`；下一批冻结点将包含 `1f6df84`（probe `expandMs/expandAnimMs`）与 sheet detent 修复。
 口径按 OME总管 2026-12-07 拍板：
 1 **拖动流畅度看「拖动专用时钟」**（`drag frames max/p99`），probe 整窗口帧统计只作参考；
 2 **跟手**＝「落位精度 ≤0.5pt」+「lag ≤1.5×(速度×16.7ms)」，撞边与吸附单列；
 3 **首拖与后续拖分开列**，首拖单独成判据（≤33ms）；
 4 **展开首帧只看产品侧 probe 字段**：`expandMs ≤50ms`、`expandAnimMs ≤250ms`；
-5 **凡是时间数，报告必须写清来源**：App 自己写进 probe 的（可信）还是 XCUITest 从外部量的（含定位/打断检查/合成/idle 等待，不可信）。
+5 **sheet 的时间必须三分**：`present`（构造/缓存）/ 首次 `sheet host layout`（卡片首帧）/ `sheet first frame`（内容稳定）；首帧判据用「首次 layout 距 present ≤120ms」，`sheetFirstFrameMs` 只作内容稳定参考；
+6 **sheet 不得跳变**：同一次 present 内布局记录数必须 = 1；
+7 **凡是时间数，报告必须写清来源**：App 自己写进 probe/日志的（可信）还是 XCUITest 从外部量的（含定位/打断检查/合成/idle 等待，不可信）。
 
 Debug 那几轮的数只作对照，不作结论。
 
@@ -21,7 +23,9 @@ Debug 那几轮的数只作对照，不作结论。
 | 2b | **样本间隔折算**：lag ≤1.5×(速度×16.7ms) | 需 `.changed` 样本到达间隔日志 | App | 不超 1.5 帧位移 | NODATA | **NODATA**（不得拿 lag 反推） | ⏳ 待钩子 |
 | 2c | 参考：每次拖拽峰值 `followMaxError` | `drag ended … followMaxError=` | App | 不作判据 | free p50 0.00 / p95 18.67 / max 28.67 | free p50 9.33 / p95 28.33 / max 28.33 | 🔎 仅记录 |
 | 2d | 净位移（sanity） | 测试自己量 | XCUITest | 不作判据 | 45/45/45/29→钳 | 45/45/45/29→钳 | —— |
-| 3 | 修改器首帧 | `probe.sheetFirstFrameMs`（每次打开重置）+ `[ZControl] sheet first frame ms=` | **App**（可信） | ≤120ms | 229.3（三次同值＝陈旧读数） | **204.5**（唯一真实样本） | ❌ 未达标 |
+| 3a | **卡片首帧** | 第一条 `[ZControl] sheet host card=` 距 `[ZControl] sheet present ms=` 的时间（`check_sheet_layout.py` 算） | **App 日志**（可信） | ≤120ms | 进程首个 present 191ms，其余 30–88ms | **31ms**（Release pid 39028） | ✅ 通过 |
+| 3b | 内容稳定（旧 `sheetFirstFrameMs`） | `probe.sheetFirstFrameMs` / `sheet first frame ms=` | **App**（可信） | 参考值，不判红 | 229.3（陈旧读数） | **204.5ms** | 🔎 仅参考 |
+| 3c | **卡片不得跳变** | 同一次 present 内 `sheet host` 布局记录数必须 = 1；>1 即判跳变 | **App 日志** | 1 次布局 | 3 次（内容高 347→327） | **3 次**（`sizes=364/364/364`、`content-heights=347/347/327`） | ❌ 未达标（产品侧用 custom detent / 按最终高度预热修） |
 | 4 | **展开首帧** | `probe.expandMs`（App 侧 tap→expanded 发布）+ `probe.expandAnimMs`（动画时长） | **App**（可信） | **expandMs ≤50ms、expandAnimMs ≤250ms** | NODATA（旧字段不存在） | NODATA（`8b7f3fd` 无此字段） | ⏳ 待新冻结点（含 `1f6df84`） |
 | 4b | ~~展开首帧（旧量法）~~ | 外部：tap → 读 probe 变 true | XCUITest（不可信） | —— | 593/558/453ms | 417/381/671ms | ⛔️ **作废**：含定位/打断检查/合成/idle；671ms 里 270ms 是 `Check for interrupting elements` |
 | 5 | 攻略胶囊几何 | `zguide.capsule` AX frame + 拖动后距边 | App（AX） | 52×52；左右 2pt | NODATA | **NODATA**（用例在帧断言处先红） | ⏳ 待下一批 |
@@ -39,6 +43,8 @@ Debug 那几轮的数只作对照，不作结论。
 - **XCUITest 外层**：从测试侧量的「tap → 读到某状态」→ 含定位、`Check for interrupting elements`、合成事件、idle 等待、每次 10ms 的 AX 快照（`probeJSON()` 本身就是一次快照）→ **不可作判据**，只能当趋势。
 
 旧的「展开首帧 417/381/671ms」属第二种，已作废；同理「tap → probe 变 true」这类量法以后不再用于任何判据。
+
+**sheet 的三分口径（每个 run 必报）**：`present`（`sheet present ms=`）、首次 `sheet host layout`（距 present 的毫秒数）、`sheet first frame`（内容稳定），外加**同一次 present 的 layout 条数**。三者不许混成一个「首帧」；layout 条数 >1 即判跳变。
 
 ## 三、样本间隔分布（每个 run 都要报）
 

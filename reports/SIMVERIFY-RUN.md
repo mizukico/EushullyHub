@@ -405,3 +405,16 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
    - **XCUITest 外层**：「tap → 读到某状态」这类外部量法 → 含上述开销 → **不可作判据**，只当趋势。
 3 `sheetFirstFrameMs` 属 App 侧，可信；Release 204.5ms 仍是**有效**的未达标数。
 4 下一批冻结点（含 `1f6df84`）全量时，展开按新字段判；本节之前的旧展开数只留档，不作结论。
+
+## 口径修订 · 2026-12-07（sheet 三分 + 布局次数判据）
+
+依据：前端对 pid 39028 的分段，加上本轮对原始日志的复核。
+
+1 **sheet 的时间三分**（报告必报，不许再混成一个「首帧」）：
+   - `present`：`[ZControl] sheet present ms=0.1 cached=yes`（构造/缓存，0.1ms）
+   - 首次 layout：第一条 `sheet host card=` 距 present = **31ms**（`17:12:57.589` → `.620`）
+   - 内容稳定：`sheet first frame ms=**204.5**`
+   首帧判据改为「首次 layout 距 present ≤120ms」→ 本轮**通过**；`sheetFirstFrameMs` 降为**内容稳定参考值**，204.5 不再当首帧红项。
+2 **新增跳变判据**：同一次 present 内 `sheet host` 布局记录数必须 **= 1**。本轮 Release 是 **3 次**（`17:12:57.620 / .664 / .764`），卡片尺寸始终 `856×364`，但**内容高 347 → 347 → 327**（20pt 跳变）。Debug 同样 3 次、347/347/327。
+3 **一处更正**：`384 → 364` 的卡片尺寸变化发生在**预热阶段**（`17:12:52.6`，`sheets prebuilt count=2` 前后），**不在 present 窗口内**；present 窗口里卡片一直是 364，真正跳的是内容高度。结论（卡片出现后跳一下 20pt）不变，但归因是「内容高 347→327」，不是「卡片高度二次协商」。
+4 机器判据：`ios/UITests/check_sheet_layout.py`（已挂进 workflow → `sheet-layout-check.txt`），输出 present / 首次 layout / 内容稳定 / layout 条数 / 尺寸与内容高序列。本轮 Release 与 Debug 均 **NO-GO**（layout 3 次）。

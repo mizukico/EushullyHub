@@ -214,6 +214,16 @@ jobs:
             --log artifacts/app.log --out artifacts/follow-error-check.txt || true
           cat artifacts/follow-error-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
+      # 修改器/sheet 的判据（2026-12-07）：卡片首帧=首条 sheet host layout 距 present；
+      # 同一次 present 内布局必须只发生一次（否则就是卡片出现后内容跳变）。
+      - name: Check the sheet layout
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 ios/UITests/check_sheet_layout.py \
+            --log artifacts/app.log --out artifacts/sheet-layout-check.txt || true
+          cat artifacts/sheet-layout-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Write the report
         if: always()
         run: |
