@@ -251,3 +251,20 @@ guard expanded else {
 另外两条**已有**的体感判据在 `45c3227` 上是红的，也一并记下：
 - `test_bar_drag_follow_error_stepwise`：误差 `[0, 10, 41, 41, 41, 41]` —— 前两段跟手，第三段起白条不再跟手指（判据 ≤12pt/段）。
 - `test_bar_expand_first_frame_latency`：点击后 1.5s 内 `expanded` 没变 true，需要先确认是"点击没生效"还是"probe 没更新"。
+
+## 体感判据首轮真数：run 47637574814 · baseline `7a03aa4` · 37 条 33 通过 / 4 失败
+
+App 这版把日志补齐了（`sheet first frame ms=` / `sheet present ms=… cached=` / `drag frames max=… p99=…` /
+`followMaxError=`），三项终于有数字。**`45c3227` 那版没有这些日志，所以基线只能是"无数据"。**
+
+| 判据 | 阈值 | `7a03aa4` 实测 | 判定 |
+| --- | --- | --- | --- |
+| 卡片首帧（点修改器） | ≤120ms | 采样 **487.8 / 382.7 / 318.9 / 231.7 / 230.4 / 70.5** ms（`cached=yes` 全部）；手柄卡 229.4 / 52.3 ms | ❌ 最差 487.8ms |
+| 拖动帧间隔（连续 3s） | max ≤33ms、p99 ≤17ms | **max 16.7ms / p99 16.7ms**（count 249、209 两次） | ✅ |
+| 会话内**第一次**拖动 | 同上 | max **36.9 / 56.2 / 64.3 / 64.8 / 69.1 / 77.6 / 77.9** ms | ❌ 首拖掉帧（疑似预热） |
+| `followMaxError` | ≤1pt | **5.07 / 9.33 / 9.67 / 56.00** pt | ❌ 最好也只到 5.07pt |
+| PDF 滚动 | max ≤33ms、p99 ≤17ms | **无数据**：`-ZGuideSelfTest` 只收文件路径，simulator 容器我写不进去 | ❌ 缺内置样例 |
+
+另外两条：
+- `test_bar_expand_first_frame_latency`：点白条到 `probe.expanded=true` 用了 **988ms**（>250ms）。可能是 probe 更新滞后，也可能是展开真的慢，待查。
+- `test_bar_drag_follow_error_stepwise`：逐段误差 `[0, 10, 41, 41, 41, 41]`（沿用上一轮）。
