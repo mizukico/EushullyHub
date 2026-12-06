@@ -289,7 +289,7 @@ enum ZKeys {
 /// look as the control panel, so no native form ever appears (#W333 ③).
 final class ZGlassSheetHost: UIViewController {
     /// Pre-rendered glass asset, not a live UIVisualEffectView (#W1161 2).
-    private let card = ZGlassCardView(tint: ZGlass.panelTint, radius: ZControlSpec.pt(18))
+    private let card = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.pt(18), light: true)
     private let titleLabel = UILabel()
     private let content: UIViewController
 
@@ -315,17 +315,18 @@ final class ZGlassSheetHost: UIViewController {
             card.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -ZControlSpec.pt(16))
         ])
 
-        // The card is dark glass: force the dark appearance so SwiftUI's Form and Text draw light text on it (#W715 3).
-        overrideUserInterfaceStyle = .dark
-        card.overrideUserInterfaceStyle = .dark
-        titleLabel.textColor = .white   // dark card (#W715 1)
+        // The card is light glass since 2026-12-07 (user ruling, priority over the ZS recording): force the light
+        // appearance so SwiftUI's Form and Text draw dark text on it (#W715 3).
+        overrideUserInterfaceStyle = .light
+        card.overrideUserInterfaceStyle = .light
+        titleLabel.textColor = ZGlass.ink   // light card (#W715 1)
         titleLabel.font = .systemFont(ofSize: ZControlSpec.panelTitleSize, weight: .bold)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         card.contentView.addSubview(titleLabel)
 
         let close = UIButton(type: .system)
         close.setImage(ZControlSpec.symbolImage("xmark", pointSize: 20), for: .normal)
-        close.tintColor = .white
+        close.tintColor = ZGlass.ink
         close.accessibilityLabel = HubLanguage.text("Close")
         close.translatesAutoresizingMaskIntoConstraints = false
         close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
@@ -675,15 +676,18 @@ enum ZGlass {
     static let barTint = UIColor(white: 0.38, alpha: 0.55)      // renders ≈ 38% grey over a dark scene, as sampled
     /// The guide capsule and its menu stay on the denser glass: they are small and read against a dark picture.
     static let capsuleTint = UIColor(white: 1, alpha: ZControlMetrics.capsuleOpacity)
-    /// Panels, menus and sheets: a light base at low opacity so the scene shows through.
+    /// Panels, menus and sheets: one light set — a light base at low opacity so the scene shows through. The user fixed
+    /// this on 2026-12-07 (light glass white α0.30 + dark ink), priority over the ZS recording's dark cards; the panel,
+    /// the long-press menu and the sheet cards all read this one value, and they must not drift apart.
     static let lightPanelTint = UIColor(white: 1, alpha: 0.30)
     /// Text and glyphs on the light glass.
     static let ink = UIColor(white: 0.10, alpha: 1)
     static let inkSecondary = UIColor(white: 0.30, alpha: 1)
-    // ZS: the palette and the sheets are dark cards with white text (#W658 1). Light is only for the round buttons,
-    // the long-press menu and the bar.
-    static let panelTint = UIColor(red: 12.0 / 255, green: 15.0 / 255, blue: 22.0 / 255, alpha: 0.72)
-    static let rowTint = UIColor(white: 0.55, alpha: 0.22)
+    /// Section captions on the light panel: ink at 62 %, the light-glass counterpart of the old white 62 %.
+    static let inkCaption = UIColor(white: 0.10, alpha: 0.62)
+    /// A row wash on the light glass. It used to be white 22 %, which is invisible on a light base; a 6 % black wash
+    /// keeps the rows readable without making them look like solid buttons.
+    static let rowTint = UIColor(white: 0, alpha: 0.06)
     /// Cool white edge on the light glass; a soft shadow instead of a dark one.
     static let border = UIColor(white: 1.0, alpha: 0.55)
 
@@ -820,7 +824,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var cachedMenuHeight: CGFloat?
 
     // Control panel
-    private let panel = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.panelTint)
+    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -2189,7 +2193,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
 
         panelTitle.text = HubLanguage.text("Control")
-        panelTitle.textColor = .white
+        panelTitle.textColor = ZGlass.ink
         panelTitle.font = .systemFont(ofSize: ZControlSpec.metrics.panelTitleFont, weight: .bold)
         panelTitle.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView.addSubview(panelTitle)
@@ -2197,7 +2201,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let close = UIButton(type: .system)
         close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.metrics.panelCloseGlyph, weight: .semibold)),
                        for: .normal)
-        close.tintColor = .white
+        close.tintColor = ZGlass.ink
         close.accessibilityLabel = HubLanguage.text("Close")
         close.translatesAutoresizingMaskIntoConstraints = false
         close.addTarget(self, action: #selector(closePanel), for: .touchUpInside)
@@ -2305,7 +2309,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func sectionTitle(_ text: String) -> UILabel {
         let label = UILabel()
         label.text = text
-        label.textColor = UIColor(white: 1, alpha: 0.62)
+        label.textColor = ZGlass.inkCaption
         label.font = .systemFont(ofSize: ZControlSpec.metrics.panelSectionFont, weight: .semibold)
         return label
     }
@@ -2377,7 +2381,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         config.title = title
         config.imagePadding = ZControlSpec.pt(8)
         // The long-press menu sits on light glass, so its rows use the dark ink (#W692 1).
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = ZGlass.ink
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
             outgoing.font = .systemFont(ofSize: ZControlSpec.buttonTitleSize, weight: .medium)
@@ -2416,7 +2420,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         config.image = UIImage(systemName: symbol,
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: ZControlSpec.pt(18), weight: .medium))
         config.title = title.isEmpty ? nil : title
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = ZGlass.ink
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
             outgoing.font = .systemFont(ofSize: ZControlSpec.buttonTitleSize, weight: .medium)

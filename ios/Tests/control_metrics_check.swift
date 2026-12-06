@@ -294,7 +294,7 @@ check("floating row has nine cells with the handle", ZControlMetrics.floatingRow
 check("floating cells are nine", ZControlMetrics.floatingRow.count + 1 == 9)
 let floatingIds = ZControlMetrics.floatingRow.map { $0.id }
 check("floating order", floatingIds == ["exit", "session", "fast-forward", "right-click",
-                                        "settings", "gamepad", "modifier"])
+                                        "settings", "gamepad", "modifier", "guide"])
 check("gamepad slot restored", floatingIds.contains("gamepad"))
 check("no collapse button in the row", !floatingIds.contains("collapse"))
 let floatingSymbols = ZControlMetrics.floatingRow.map { $0.symbol }
