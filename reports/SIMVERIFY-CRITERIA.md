@@ -44,7 +44,7 @@ Debug 那几轮的数只作对照，不作结论。
 
 旧的「展开首帧 417/381/671ms」属第二种，已作废；同理「tap → probe 变 true」这类量法以后不再用于任何判据。
 
-**sheet 的三分口径（每个 run 必报）**：`present`（`sheet present ms=`）、首次 `sheet host layout`（距 present 的毫秒数）、`sheet first frame`（内容稳定），外加**同一次 present 的 layout 条数**。三者不许混成一个「首帧」；layout 条数 >1 即判跳变。
+**sheet 的四项（每个 run 必报）**：`present`（`sheet present ms=`）、首次 `sheet host layout`（距 present 的毫秒数）、`sheet first frame`（内容稳定）、**内容高序列**；layout 条数顺带列出但只作信息。四项不许混成一个「首帧」；跳变只看内容高序列是否只有一种值（同尺寸重复布局无害）。
 
 ## 三、样本间隔分布（每个 run 都要报）
 
