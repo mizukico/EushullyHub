@@ -139,6 +139,31 @@ def main() -> int:
     if ".contentShape(Rectangle())" not in pad:
         problems.append("slot row is fully tappable: contentShape is missing")
 
+
+    # 8. the sheet is warmed before its first present, and both the present and the first frame are timed
+    if "sheet first frame ms=" not in text:
+        problems.append("sheet latency is measured: no first-frame log line")
+    if "func warmUp(" not in text:
+        problems.append("sheet is warmed: warmUp is missing")
+
+    # 9. the drag is display-link driven, rasterised while dragging, and reports frame intervals
+    drag = function_body(text, "@objc private func onBarDrag(")
+    if "startDragLink()" not in drag:
+        problems.append("drag uses a display link: onBarDrag does not start it")
+    if "bar.layer.shouldRasterize = true" not in drag:
+        problems.append("drag rasterises: the layer is not rasterised while dragging")
+    if "drag frames max=" not in text:
+        problems.append("drag frame cost is measured: no frame interval log line")
+    if "stepDrag" not in text:
+        problems.append("drag uses a display link: stepDrag is missing")
+
+    # 10. the PDF guide is one continuous column with lazy pages
+    guide = (SOURCE.parent / "ZGuide.swift").read_text(encoding="utf-8")
+    if "ZPDFScrollView(document:" not in guide:
+        problems.append("pdf guide scrolls continuously: the page flipper is still in use")
+    if "pdfScroll" not in guide:
+        problems.append("pdf guide remembers its position: pdfScroll state is missing")
+
     for problem in problems:
         print("VIOLATION", problem)
     print(f"{'FAIL' if problems else 'PASS'} ({len(problems)} problem(s))")

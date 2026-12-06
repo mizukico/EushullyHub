@@ -117,7 +117,8 @@ final class ZGuideView: UIView {
     private var imageScroll: UIScrollView?
     private var imageUrls: [URL] = []
     private var imageIndex = 0
-    private var pdfView: PDFView?
+    private var pdfScroll: ZPDFScrollView?
+    private var pdfDocument: PDFDocument?
     private var textScroll: UIScrollView?
     private var textLabel: UILabel?
     private var webView: WKWebView?
@@ -646,10 +647,10 @@ final class ZGuideView: UIView {
     }
 
     private func clearBody() {
-        NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: nil)
         for view in body.subviews { view.removeFromSuperview() }
         imageScroll = nil
-        pdfView = nil
+        pdfScroll = nil
+        pdfDocument = nil
         textScroll = nil
         textLabel = nil
         webView = nil
@@ -731,41 +732,36 @@ final class ZGuideView: UIView {
         scroll.setZoomScale(scroll.zoomScale > 1.01 ? 1 : 2, animated: true)
     }
 
-    // PDF: one page at a time, swiping left and right, with the page number.
+    /// PDF: one continuous vertical column with normal inertia, lazy per-page rendering and pinch zoom (#W1142 3).
     private func renderPDF(_ url: URL) {
         guard let document = PDFDocument(url: url) else {
             showMessage(HubLanguage.text("PDF could not be opened"))
             return
         }
-        let view = PDFView()
-        view.document = document
-        view.displayMode = .singlePage
-        view.displayDirection = .horizontal
-        view.usePageViewController(true, withViewOptions: nil)
-        view.autoScales = true
-        view.backgroundColor = .clear
-        view.translatesAutoresizingMaskIntoConstraints = false
-        body.addSubview(view)
+        let scroll = ZPDFScrollView(document: document)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.onScroll = { [weak self] ratio in
+            guard let self else { return }
+            self.position.ratio = ratio
+            self.position.page = 0
+        }
+        body.addSubview(scroll)
         NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: body.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: body.trailingAnchor),
-            view.topAnchor.constraint(equalTo: body.topAnchor),
-            view.bottomAnchor.constraint(equalTo: body.bottomAnchor)
+            scroll.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: body.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: body.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: body.bottomAnchor)
         ])
-        pdfView = view
-        NotificationCenter.default.addObserver(self, selector: #selector(pdfPageChanged),
-                                               name: .PDFViewPageChanged, object: view)
-        updatePDFFooter()
+        pdfScroll = scroll
+        pdfDocument = document
+        footer.text = "\(document.pageCount) \(HubLanguage.text("pages"))"
+        DispatchQueue.main.async { [weak self, weak scroll] in
+            guard let self, let scroll else { return }
+            scroll.layoutIfNeeded()
+            scroll.restore(ratio: self.position.ratio)
+        }
     }
 
-    @objc private func pdfPageChanged() { updatePDFFooter() }
-
-    private func updatePDFFooter() {
-        guard let pdfView, let page = pdfView.currentPage,
-              let document = pdfView.document else { footer.text = ""; return }
-        position.page = max(0, document.index(for: page))
-        footer.text = "\(position.page + 1) / \(document.pageCount)"
-    }
 
     // TXT: codepage detection (GBK is the common case for guides), three font sizes, vertical scroll.
     private func renderText(_ url: URL) {
@@ -874,9 +870,10 @@ final class ZGuideView: UIView {
             position.zoom = min(4, max(1, scroll.zoomScale))
             let scrollable = max(1, scroll.contentSize.height - scroll.bounds.height)
             ratio = min(1, max(0, scroll.contentOffset.y / scrollable))
-        } else if let pdfView, let document = pdfView.document, let page = pdfView.currentPage {
-            position.page = max(0, document.index(for: page))
-            ratio = 0
+        } else if let pdfScroll {
+            position.page = 0
+            position.zoom = min(4, max(1, pdfScroll.zoomScale))
+            ratio = pdfScroll.currentRatio
         } else if let scroll = textScroll {
             let scrollable = max(1, scroll.contentSize.height - scroll.bounds.height)
             ratio = min(1, max(0, scroll.contentOffset.y / scrollable))
@@ -899,9 +896,12 @@ final class ZGuideView: UIView {
                 }
                 let scrollable = max(0, scroll.contentSize.height - scroll.bounds.height)
                 scroll.setContentOffset(CGPoint(x: 0, y: scrollable * self.position.ratio), animated: false)
-            } else if let pdfView = self.pdfView, let document = pdfView.document,
-                      self.position.page < document.pageCount, let page = document.page(at: self.position.page) {
-                pdfView.go(to: page)
+            } else if let pdfScroll = self.pdfScroll {
+                pdfScroll.layoutIfNeeded()
+                if self.position.zoom > 1.01 {
+                    pdfScroll.setZoomScale(self.position.zoom, animated: false)
+                }
+                pdfScroll.restore(ratio: self.position.ratio)
             } else if let scroll = self.textScroll {
                 scroll.layoutIfNeeded()
                 let scrollable = max(0, scroll.contentSize.height - scroll.bounds.height)

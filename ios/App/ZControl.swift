@@ -688,6 +688,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var idleTimer: Timer?
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
     private var dragFollowError: CGFloat = 0
+    private var dragLink: CADisplayLink?
+    private var dragTargetOrigin: CGPoint?
+    private var dragTickTimestamp: CFTimeInterval = 0
+    private var dragFrameIntervals: [CFTimeInterval] = []
     private var lastDragPoint: CGPoint = .zero
     private var snapStartDistance: CGFloat = 0
     /// Whether the docked layout was a single horizontal row last time (buttons are rebuilt when it changes).
@@ -1366,6 +1370,47 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// ZS's snap is an exponential ease-out: each frame keeps 73% of the remaining distance (measured ratio 0.72–0.75),
     /// about 14 frames for 133.7 pt, and it never overshoots. A CADisplayLink keeps it frame-exact (#W516 1).
+    /// Starts the drag clock.
+    private func startDragLink() {
+        stopDragLink()
+        let link = CADisplayLink(target: self, selector: #selector(stepDrag))
+        link.add(to: .main, forMode: .common)
+        dragLink = link
+    }
+
+    private func stopDragLink() {
+        dragLink?.invalidate()
+        dragLink = nil
+    }
+
+    /// One display-link tick: move the layer, never the layout.
+    @objc private func stepDrag() {
+        guard let targetOrigin = dragTargetOrigin else { return }
+        if dragTickTimestamp > 0, let link = dragLink {
+            dragFrameIntervals.append(link.timestamp - dragTickTimestamp)
+        }
+        dragTickTimestamp = dragLink?.timestamp ?? 0
+        let size = bar.bounds.size
+        let centre = CGPoint(x: targetOrigin.x + size.width / 2, y: targetOrigin.y + size.height / 2)
+        let lag = hypot(bar.layer.position.x - centre.x, bar.layer.position.y - centre.y)
+        dragFollowError = max(dragFollowError, lag)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bar.layer.position = centre
+        barHit.center = centre
+        CATransaction.commit()
+        if form == .floating { floatingOrigin = targetOrigin }
+        if expanded { layoutClusterOnly() }
+    }
+
+    /// The worst frame interval and the 99th percentile of the current drag, in milliseconds.
+    private func dragFrameReport() -> (max: Double, p99: Double) {
+        guard dragFrameIntervals.count > 1 else { return (0, 0) }
+        let sorted = dragFrameIntervals.sorted()
+        let index = min(sorted.count - 1, Int(Double(sorted.count) * 0.99))
+        return ((sorted.last ?? 0) * 1000, sorted[index] * 1000)
+    }
+
     private func startSnap(to target: CGRect) {
         stopSnap()
         snapTarget = target
@@ -1455,6 +1500,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             menuOpenedByLongPress = false
             dragFollowError = 0
             lastDragPoint = recognizer.location(in: self)
+            dragTargetOrigin = dragOrigin
+            dragFrameIntervals = []
+            dragTickTimestamp = 0
+            // Rasterise while the finger is down: the capsule then cost one cached layer instead of a per-frame
+            // composite of its own layer tree (#W1142 2).
+            bar.layer.shouldRasterize = true
+            bar.layer.rasterizationScale = UIScreen.main.scale
+            startDragLink()
             // A UIVisualEffectView re-renders its blur whenever it moves; on a per-frame drag that is the frame drop.
             // A flat tint of the same colour is visually equivalent while the finger is down.
             dragEffect = bar.effect
@@ -1466,55 +1519,39 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                              target: self, selector: #selector(holdTimerFired),
                                              userInfo: nil, repeats: false)
         case .changed:
+            // Touch only records where the bar should be; the display link does the moving, so the motion is driven by
+            // the refresh clock rather than by the (rougher) touch event rate (#W1142 2).
             let point = recognizer.location(in: self)
             let dx = point.x - dragStartPoint.x
             let dy = point.y - dragStartPoint.y
-            // Per-frame logging and the probe JSON are only emitted on request: an NSLog to stderr plus a JSON
-            // serialisation every frame is enough to miss the 16.7 ms budget and makes the bar trail the finger.
-            if ZControlOverlay.touchTrace {
-                NSLog("[ZControl] drag frame d=(%.1f,%.1f) view=%@", dx, dy, NSCoder.string(for: bar.frame))
-            }
             if abs(dx) > 1 || abs(dy) > 1 {
                 dragMoved = true
                 holdTimer?.invalidate()
                 holdTimer = nil
             }
             guard dragMoved else { break }
-            let fingerStep = lastDragPoint == .zero ? 0 : hypot(point.x - lastDragPoint.x,
-                                                                point.y - lastDragPoint.y)
-            let viewOriginBefore = bar.frame.origin
-            // Start snapshot + incremental translation, clamped to the screen: 1:1 with the finger.
-            let moved = ZControlSpec.metrics.draggedOrigin(start: dragOrigin,
-                                                           translation: CGPoint(x: dx, y: dy),
-                                                           size: bar.frame.size,
-                                                           screen: physical)
-            let target = CGRect(origin: moved, size: bar.frame.size)
-            // Following the finger must be frame-exact: no implicit animation on every frame (the cause of the "hard to
-            // drag" feel).
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            bar.frame = target
-            barHit.frame = target
-            CATransaction.commit()
-            if lastDragPoint != .zero {
-                // What the view actually travelled this frame versus what the finger travelled.
-                let viewStep = hypot(bar.frame.minX - viewOriginBefore.x, bar.frame.minY - viewOriginBefore.y)
-                dragFollowError = max(dragFollowError, abs(fingerStep - viewStep))
-            }
-            lastDragPoint = point
-            if form == .floating { floatingOrigin = target.origin }
-            // Do NOT run layoutExpanded() here: its collapsed branch calls layoutBar(), which recomputes the bar from
-            // placement and snapped every dragged frame straight back to the edge (the "it never moves" bug). Only the
-            // open column follows the drag, and that path never touches bar.frame.
-            layoutClusterOnly()
+            dragTargetOrigin = ZControlSpec.metrics.draggedOrigin(start: dragOrigin,
+                                                                  translation: CGPoint(x: dx, y: dy),
+                                                                  size: bar.frame.size,
+                                                                  screen: physical)
         case .ended:
             NSLog("[ZControl] drag ended p=(%.1f,%.1f) view=%@ followMaxError=%.2fpt",
                   recognizer.location(in: self).x, recognizer.location(in: self).y,
                   NSCoder.string(for: bar.frame), dragFollowError)
             holdTimer?.invalidate()
             holdTimer = nil
+            stopDragLink()
+            if let targetOrigin = dragTargetOrigin {
+                bar.frame = CGRect(origin: targetOrigin, size: bar.bounds.size)
+                barHit.frame = bar.frame
+            }
+            dragTargetOrigin = nil
+            bar.layer.shouldRasterize = false
             endCapsuleGrowth()
             restoreBarBlur()
+            let frames = dragFrameReport()
+            NSLog("[ZControl] drag frames max=%.1fms p99=%.1fms count=%d",
+                  frames.max, frames.p99, dragFrameIntervals.count)
             guard dragMoved else {
                 // A press that never travelled is the tap — unless the 1.06 s long press already took it.
                 if !menuOpenedByLongPress { onBarTap() }
@@ -1533,7 +1570,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             }
             layoutExpanded()
         case .cancelled, .failed:
-            NSLog("[ZControl] drag cancelled")
+            NSLog("[ZControl] drag cancelled lag=%.2fpt", dragFollowError)
+            stopDragLink()
+            dragTargetOrigin = nil
+            bar.layer.shouldRasterize = false
             holdTimer?.invalidate()
             holdTimer = nil
             endCapsuleGrowth()
@@ -1664,6 +1704,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     // MARK: - Form
 
+    /// Forces one full layout and render of a card so the SwiftUI form and the blur are already composed the first time
+    /// it is shown; a card that is merely built still pays that cost on the present frame (#W1142 1).
+    private func warmUp(_ card: ZGlassSheetHost) {
+        card.loadViewIfNeeded()
+        card.view.setNeedsLayout()
+        card.view.layoutIfNeeded()
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1))
+        _ = renderer.image { context in
+            card.view.layer.render(in: context.cgContext)
+        }
+    }
+
     /// Builds the secondary pages once, off the tap path (#W1101 1). They stay hidden until presented.
     private func prebuildSheets() {
         guard sheetCache.isEmpty else { return }
@@ -1692,6 +1744,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             presentation.preferredCornerRadius = ZControlSpec.pt(18)
         }
         sheetCache[title] = card
+        warmUp(card)
         return card
     }
 
@@ -2154,7 +2207,17 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let elapsed = (CFAbsoluteTimeGetCurrent() - started) * 1000
         NSLog("[ZControl] sheet present ms=%.1f cached=%@ title=%@", elapsed,
               wasCached ? "yes" : "no", title)
+        // Time the whole visible path: the present call, its animation and the card's first layout.
+        let presentStart = CFAbsoluteTimeGetCurrent()
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self, weak card] in
+            guard let self, let card else { return }
+            NSLog("[ZControl] sheet first frame ms=%.1f title=%@",
+                  (CFAbsoluteTimeGetCurrent() - presentStart) * 1000, title)
+            self.warmUp(card)
+        }
         host.present(card, animated: true)
+        CATransaction.commit()
     }
 
     /// `-ZSheetSelfTest modifier|gamepad` opens a secondary page straight away, so the acceptance can scan its pixels
