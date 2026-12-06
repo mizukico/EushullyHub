@@ -10,9 +10,33 @@ static EushullyRuntimeSetup configureRuntime;
 static EushullyRuntimeTick tickRuntime;
 static EushullyRuntimePointer moveRuntimePointer;
 
+// A synthesised click keeps its button down until the engine has advanced at least one tick, the same rule the Switch
+// build uses (native/eushully_sdl/src/main_sdl.c:1568 "Defer synthetic quick-tap release ~50 ms"), because the engine
+// derives down/up by polling the mouse state from scripts (op 0x108) (#W1179).
+static int pendingClickButton = -1;
+static int pendingClickX = 0;
+static int pendingClickY = 0;
+static int pendingClickTicks = 0;
+
+void eushully_ios_click(int button, int x, int y)
+{
+    ome_input_pointer_move(x, y);
+    ome_input_mouse_button(button, 1, x, y);
+    pendingClickButton = button;
+    pendingClickX = x;
+    pendingClickY = y;
+    pendingClickTicks = 2;
+    NSLog(@"[ZControl] click btn=%d xy=(%d,%d) releaseAfterTick=%d", button, x, y, pendingClickTicks);
+}
+
 void eushully_ios_tick(void)
 {
     if (tickRuntime) tickRuntime();
+    if (pendingClickButton >= 0 && --pendingClickTicks <= 0) {
+        ome_input_mouse_button(pendingClickButton, 0, pendingClickX, pendingClickY);
+        NSLog(@"[ZControl] click btn=%d release at tick", pendingClickButton);
+        pendingClickButton = -1;
+    }
 }
 
 void eushully_ios_pointer_moved(int x, int y)

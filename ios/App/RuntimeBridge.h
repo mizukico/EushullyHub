@@ -16,6 +16,8 @@ int eushully_ios_selftest(const char *shot);
 void eushully_ios_exit_game(void);
 void eushully_ios_tick(void);
 void eushully_ios_pointer_moved(int x, int y);
+/// Synthetic click: pointer + press now, release on the next engine tick.
+void eushully_ios_click(int button, int x, int y);
 void eushully_ios_canvas_size(int *width, int *height);
 int eushully_ios_screenshot(const char *path);
 

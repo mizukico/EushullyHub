@@ -823,6 +823,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var dragLink: CADisplayLink?
     /// The pending button-up of a synthesised click; a new click cancels the old release.
     private var pendingClickUp: DispatchWorkItem?
+    /// A hold-drag currently owns the left button (#W1179).
+    private var holdButtonDown = false
     /// Last finger position, for relative mouse movement (#W1173 4).
     private var lastMousePoint: CGPoint = .zero
     /// True between touch-down and release; layout passes are ignored while it is set.
@@ -2376,17 +2378,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let (x, y) = cursorPixels()
         pendingClickUp?.cancel()
         pendingClickUp = nil
-        ome_input_pointer_move(x, y)                       // 2. position strictly before the button
-        ome_input_mouse_button(button, 1, x, y)            // 1. down
-        // 50 ms, the same hold the engine uses for its own synthetic taps, so a per-tick poll cannot miss the press.
-        let delay = 0.050
-        let work = DispatchWorkItem {
-            ome_input_mouse_button(button, 0, x, y)        // up, on a later tick
-            NSLog("[ZControl] mouse click engine xy=(%d,%d) release after=%.1fms", x, y, delay * 1000)
-        }
-        pendingClickUp = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-        NSLog("[ZControl] mouse click engine xy=(%d,%d) downTick=%.1fms button=%d", x, y, delay * 1000, button)
+        // The bridge presses now and releases on the engine's own tick, which is the rule the Switch build follows
+        // (main_sdl.c:1568); a timer here cannot know where the tick boundary is (#W1179).
+        eushully_ios_click(button, x, y)
+        NSLog("[ZControl] mouse click engine xy=(%d,%d) releaseAfterTick=1 button=%d label=%@",
+              x, y, button, label)
     }
 
     private func leftClick() {
@@ -2582,6 +2578,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             // A held drag owns the button now; drop any click release still pending.
             self.pendingClickUp?.cancel()
             self.pendingClickUp = nil
+            self.holdButtonDown = true
             self.moveCursor(to: point)
             let (x, y) = self.cursorPixels()
             ome_input_pointer_move(x, y)
@@ -2589,7 +2586,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             NSLog("[ZControl] mouse hold engine xy=(%d,%d) down", x, y)
         }
         mouseLayer.onHoldEnd = { [weak self] in
-            guard let self else { return }
+            guard let self, self.holdButtonDown else { return }
+            self.holdButtonDown = false
             let (x, y) = self.cursorPixels()
             ome_input_mouse_button(0, 0, x, y)
             NSLog("[ZControl] mouse hold engine xy=(%d,%d) up", x, y)
