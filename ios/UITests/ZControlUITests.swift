@@ -681,6 +681,7 @@ final class ZControlUITests: XCTestCase {
             "只带 -ZSheetSelfTest 时修改器空态可见：钩子漏进了正常启动")
         // 启动页本身有导航栏，这里只断言"没有卡片内容"
     }
+
     /// 没带 `-ZSheetSelfTest` 时不许自动弹任何卡片（调试入口不能漏进正常流程）。
     func test_sheet_hook_is_inert_without_the_flag() {
         _ = requireBar()
