@@ -99,22 +99,26 @@ final class ZControlUITests: XCTestCase {
     }
 
     /// 表单内容在折叠线以下时，往下滚直到目标元素可点（事件驱动，最多 8 次）。
+    /// 表单往下滚到目标按钮：**小步拖拽**（每步约 1/3 屏），每步都查一次，存在且可点即停。
     private func scrollToButton(_ name: String) -> XCUIElement? {
         let target = app.buttons[name]
         if target.exists && target.isHittable { return target }
-        for _ in 0..<10 {                       // 往下找
-            app.swipeUp()
-            Thread.sleep(forTimeInterval: 0.3)
+        for _ in 0..<12 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+                .press(forDuration: 0.05,
+                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+            Thread.sleep(forTimeInterval: 0.25)
             if target.exists && target.isHittable { return target }
         }
-        for _ in 0..<10 {                       // 滚过头了再往回找
-            app.swipeDown()
-            Thread.sleep(forTimeInterval: 0.3)
+        for _ in 0..<12 {                       // 滚过头就往回找
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(forDuration: 0.05,
+                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+            Thread.sleep(forTimeInterval: 0.25)
             if target.exists && target.isHittable { return target }
         }
         return target.exists ? target : nil
     }
-
     /// 按 accessibilityLabel 找按钮（双列后序号会变，label 稳定）。
     private func button(named label: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
@@ -316,44 +320,29 @@ final class ZControlUITests: XCTestCase {
     /// 并吸附在那一侧（位移 ≥150 pt）。拖动过程中再抓一张图，留证据看它是不是真的在跟手指。
     /// 跨屏拖动：拖动是阻塞调用，另一条线程**边拖边量**白条 frame，记录「按着手指的这段时间里白条动过的最大距离」。
     /// 事件驱动、零重试：丢了 changed/ended 就直接红，不再用 sleep + 重试遮。
+    /// 跨屏拖动，**全程主线程、零后台线程、零重试**：拖一次，松手等吸附，再量最终位置。
+    /// 判据用「是否落到屏幕另一侧」而不是过程帧——过程帧必须另起线程采样，那正是上一版
+    /// `Activity cannot be used after its scope has completed` 的来源。
     func test_bar_drag_follows_finger() {
         let before = requireBar()
         let screen = app.frame.size
         save("bar-before-drag")
         let onRight = before.midX > screen.width / 2
-        let target = CGPoint(x: screen.width * (onRight ? 0.12 : 0.88), y: before.midY)
-        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: before.midX, dy: before.midY))
-        let end = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.x, dy: target.y))
-
-        var observed: CGFloat = 0
-        var stop = false
-        let lock = NSLock()
-        let finished = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .userInitiated).async {
-            let deadline = Date().addingTimeInterval(4.0)
-            while Date() < deadline {
-                lock.lock(); let stopped = stop; lock.unlock()
-                if stopped { break }
-                let f = self.element("zcontrol.bar").frame
-                let d = abs(f.midX - before.midX) + abs(f.midY - before.midY)
-                lock.lock()
-                if d > observed { observed = d }
-                lock.unlock()
-                Thread.sleep(forTimeInterval: 0.05)
-            }
-            finished.signal()
-        }
-        start.press(forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
-        lock.lock(); stop = true; lock.unlock()
-        _ = finished.wait(timeout: .now() + 5)      // 断言前等采样线程退出，XCUI 查询不能活到作用域之后
-        lock.lock(); let during = observed; lock.unlock()
+        let targetX = screen.width * (onRight ? 0.12 : 0.88)
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: before.midX, dy: before.midY))
+            .press(forDuration: 0.3,
+                   thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                       .withOffset(CGVector(dx: targetX, dy: before.midY)),
+                   withVelocity: .slow, thenHoldForDuration: 0.8)
+        Thread.sleep(forTimeInterval: 1.2)              // 松手后的吸附
         save("bar-after-drag")
         let after = bar.frame
-        let settled = abs(after.midX - before.midX) + abs(after.midY - before.midY)
-        let moved = max(during, settled)
-        XCTAssertGreaterThanOrEqual(
-            moved, 150,
-            "拖动期间白条最多只移动了 \(Int(moved))pt（手势进行中 \(Int(during))pt、松手吸附后 \(Int(settled))pt），期望 ≥150pt")
+        let moved = abs(after.midX - before.midX) + abs(after.midY - before.midY)
+        print("DRAG moved=\(Int(moved)) after=\(after)")
+        XCTAssertGreaterThanOrEqual(moved, 150, "拖动后白条只移动了 \(Int(moved))pt（期望 ≥150pt）：before=\(before) after=\(after)")
+        XCTAssertEqual(after.midX > screen.width / 2, !onRight,
+                       "拖动后应吸附到屏幕另一侧，实际 midX=\(after.midX)（屏幕宽 \(screen.width)）")
     }
     /// 点白条一下，必须展开成 7 个按钮。
     func test_bar_tap_expands_buttons() {
