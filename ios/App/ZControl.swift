@@ -102,17 +102,17 @@ enum ZControlSpec {
     /// The floating row after the handle: seven buttons (the handle collapses the row itself).
     static let floatingRow = ZControlMetrics.floatingRow
 
-    /// The docked expanded form, two columns (prototype 874-02 / ZScripter).
+    /// The docked expanded form, two columns, ZS icons from the one table (#W1165 1).
     static let dockedLeft: [(id: String, symbol: String, title: String)] = [
-        ("settings", "gearshape", "Control menu"),
-        ("gamepad", "gamecontroller", "Game settings"),
-        ("modifier", "pencil", "Modifier")
+        ("settings", ZControlMetrics.icons["settings"] ?? "slider.horizontal.3", "Control menu"),
+        ("gamepad", ZControlMetrics.icons["gamepad"] ?? "gamecontroller", "Game settings"),
+        ("modifier", ZControlMetrics.icons["modifier"] ?? "ladybug.fill", "Modifier")
     ]
     static let dockedRight: [(id: String, symbol: String, title: String)] = [
-        ("exit", "power", "Exit game"),
-        ("session", "square.grid.2x2", "Open session log"),
-        ("fast-forward", "backward.end.fill", "Keep fast-forward"),
-        ("right-click", "computermouse", "Right click")
+        ("exit", ZControlMetrics.icons["exit"] ?? "power", "Exit game"),
+        ("session", ZControlMetrics.icons["session"] ?? "square.grid.2x2", "Open session log"),
+        ("fast-forward", ZControlMetrics.icons["fast-forward"] ?? "backward.end.fill", "Keep fast-forward"),
+        ("right-click", ZControlMetrics.icons["right-click"] ?? "cursorarrow.click", "Right click")
     ]
 
     static let floatingMenu: [(id: String, symbol: String, title: String)] = [
@@ -352,6 +352,17 @@ final class ZGlassSheetHost: UIViewController {
             content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -ZControlSpec.pt(12)),
             content.view.heightAnchor.constraint(greaterThanOrEqualToConstant: 120)
         ])
+    }
+
+    /// Called once, the first time the card is actually on screen.
+    var onFirstAppear: (() -> Void)?
+    private var reportedAppear = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !reportedAppear else { return }
+        reportedAppear = true
+        onFirstAppear?()
     }
 
     override func viewDidLayoutSubviews() {
@@ -773,6 +784,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
     private var dragFollowError: CGFloat = 0
     private var dragLink: CADisplayLink?
+    /// The pending button-up of a synthesised click; a new click cancels the old release.
+    private var pendingClickUp: DispatchWorkItem?
+    /// Last finger position, for relative mouse movement (#W1173 4).
+    private var lastMousePoint: CGPoint = .zero
     /// True between touch-down and release; layout passes are ignored while it is set.
     private var dragging = false
     private var dragTargetOrigin: CGPoint?
@@ -1498,33 +1513,37 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         updateProbe()
     }
 
+    /// Creates the drag clock once, paused, so the first touch does not pay for its creation (#W1172 2).
+    private func prepareDragChrome() {
+        if dragLink == nil {
+            let link = CADisplayLink(target: self, selector: #selector(stepDrag))
+            link.add(to: .main, forMode: .common)
+            link.isPaused = true
+            dragLink = link
+        }
+        // Rasterise the capsule from the start: switching it on at touch-down cost the first drag 37–78 ms.
+        bar.layer.shouldRasterize = true
+        bar.layer.rasterizationScale = UIScreen.main.scale
+    }
+
     /// Starts the drag clock.
     private func startDragLink() {
-        stopDragLink()
-        let link = CADisplayLink(target: self, selector: #selector(stepDrag))
-        link.add(to: .main, forMode: .common)
-        dragLink = link
+        prepareDragChrome()
+        dragLink?.isPaused = false
     }
 
     private func stopDragLink() {
-        dragLink?.invalidate()
-        dragLink = nil
+        // Keep the clock alive (paused) so the next drag starts immediately.
+        dragLink?.isPaused = true
     }
 
     /// One display-link tick: move the layer, never the layout.
-    @objc private func stepDrag() {
+    /// Moves the capsule to the recorded target right now, without layout or implicit animation.
+    private func applyDragPosition() {
         guard let targetOrigin = dragTargetOrigin else { return }
-        if dragTickTimestamp > 0, let link = dragLink {
-            dragFrameIntervals.append(link.timestamp - dragTickTimestamp)
-        }
-        dragTickTimestamp = dragLink?.timestamp ?? 0
         let size = bar.bounds.size
         let centre = CGPoint(x: targetOrigin.x + size.width / 2, y: targetOrigin.y + size.height / 2)
         let lag = hypot(bar.layer.position.x - centre.x, bar.layer.position.y - centre.y)
-        if ZControlOverlay.perfTrace {
-            NSLog("[ZControl] drag tick target=(%.1f,%.1f) view=(%.1f,%.1f) lag=%.2f",
-                  centre.x, centre.y, bar.layer.position.x, bar.layer.position.y, lag)
-        }
         dragFollowError = max(dragFollowError, lag)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1533,6 +1552,15 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         CATransaction.commit()
         if form == .floating { floatingOrigin = targetOrigin }
         if expanded { layoutClusterOnly() }
+    }
+
+    @objc private func stepDrag() {
+        guard dragTargetOrigin != nil else { return }
+        if dragTickTimestamp > 0, let link = dragLink {
+            dragFrameIntervals.append(link.timestamp - dragTickTimestamp)
+        }
+        dragTickTimestamp = dragLink?.timestamp ?? 0
+        applyDragPosition()
     }
 
     /// The worst frame interval and the 99th percentile of the current drag, in milliseconds.
@@ -1673,6 +1701,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                                                   translation: CGPoint(x: dx, y: dy),
                                                                   size: bar.frame.size,
                                                                   screen: physical)
+            // Apply on the touch immediately, then let the display link fill the gaps: waiting for the next tick is what
+            // left 5–56 pt of lag on the first drag (#W1172 3).
+            applyDragPosition()
         case .ended:
             NSLog("[ZControl] drag ended p=(%.1f,%.1f) view=%@ followMaxError=%.2fpt",
                   recognizer.location(in: self).x, recognizer.location(in: self).y,
@@ -1748,9 +1779,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
     }
 
-    /// "Open session log": the game's own backlog — scrolling back through the text history.
+    /// "Open session log": the game's own backlog, reached by scrolling up over the play area. The pointer is moved to
+    /// the middle first — without that the engine ignores the wheel, which is why this button looked dead (#W1165 2).
     private func sessionLog() {
-        for _ in 0..<3 { ome_input_mouse_wheel(-120) }
+        let size = canvas()
+        let x = Int32(size.width / 2)
+        let y = Int32(size.height / 2)
+        ome_input_pointer_move(x, y)
+        for _ in 0..<6 { ome_input_mouse_wheel(-120) }
+        UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Session log"))
+        NSLog("[ZControl] session log wheel x=%d y=%d steps=6", x, y)
     }
 
     // MARK: - Long-press menu
@@ -1899,6 +1937,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // Build the secondary pages now, on the quiet path, so the first tap only presents them (#W1101 1).
         prebuildSheets()
         startFrameSampler()
+        prepareDragChrome()
     }
 
     private func setForm(_ next: ZForm) {
@@ -2292,22 +2331,35 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         ome_input_key(code, 0)
     }
 
-    private func leftClick() {
+    /// ONS reads the mouse as a *state* (`set_pointer` / `set_mouse`) and derives down/up by diffing consecutive engine
+    /// ticks. Sending down and up in the same runloop therefore produces no click at all (#W1173). The pointer is
+    /// written first, then the button goes down, and the release waits at least one tick.
+    private func synthesizeClick(button: Int32, label: String) {
         let (x, y) = cursorPixels()
-        ome_input_pointer_move(x, y)
-        ome_input_mouse_button(0, 1, x, y)
-        ome_input_mouse_button(0, 0, x, y)
+        pendingClickUp?.cancel()
+        pendingClickUp = nil
+        ome_input_pointer_move(x, y)                       // 2. position strictly before the button
+        ome_input_mouse_button(button, 1, x, y)            // 1. down
+        let delay = max(1.0 / 60.0, 0.016)                 // 1. at least one 16–20 ms engine tick
+        let work = DispatchWorkItem {
+            ome_input_mouse_button(button, 0, x, y)        // up, on a later tick
+            NSLog("[ZControl] mouse click engine xy=(%d,%d) release after=%.1fms", x, y, delay * 1000)
+        }
+        pendingClickUp = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        NSLog("[ZControl] mouse click engine xy=(%d,%d) downTick=%.1fms button=%d", x, y, delay * 1000, button)
+    }
+
+    private func leftClick() {
+        synthesizeClick(button: 0, label: "left")
     }
 
     private func rightClick() {
         if let runtime {
-            runtime.rightClick()
+            runtime.rightClick()          // the runtime already holds the button for 55 ms
             return
         }
-        let (x, y) = cursorPixels()
-        ome_input_pointer_move(x, y)
-        ome_input_mouse_button(1, 1, x, y)
-        ome_input_mouse_button(1, 0, x, y)
+        synthesizeClick(button: 1, label: "right")
     }
 
     // MARK: - The entries that must stay (modifier, settings, exit)
@@ -2351,18 +2403,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         NSLog("[ZControl] sheet present ms=%.1f cached=%@ title=%@", elapsed,
               wasCached ? "yes" : "no", title)
         // Time the whole visible path: the present call, its animation and the card's first layout.
+        // The sheet is presented without animation: the slide-in itself was counted in the "first frame" measurement,
+        // and 230–480 ms of it was animation, not layout (#W1172 1). The timing point is the card's own viewDidAppear.
         let presentStart = CFAbsoluteTimeGetCurrent()
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self, weak card] in
-            guard let self, let card else { return }
+        card.onFirstAppear = { [weak self, weak card] in
+            guard let self else { return }
             let firstFrame = (CFAbsoluteTimeGetCurrent() - presentStart) * 1000
             self.sheetFirstFrameMs = firstFrame
-            NSLog("[ZControl] sheet first frame ms=%.1f title=%@", firstFrame, title)
+            NSLog("[ZControl] sheet first frame ms=%.1f title=%@ animated=no", firstFrame, title)
             self.updateProbe()
-            self.warmUp(card)
+            if let card { self.warmUp(card) }
         }
-        host.present(card, animated: true)
-        CATransaction.commit()
+        host.present(card, animated: false)
     }
 
     /// `-ZSheetSelfTest modifier|gamepad` opens a secondary page straight away, so the acceptance can scan its pixels
@@ -2472,12 +2524,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         mouseLayer.onClick = { [weak self] point, duration, travel, taps in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
             self.moveCursor(to: point)
-            let (x, y) = self.cursorPixels()
-            NSLog("[ZControl] mouse click -> engine xy=(%d,%d) dt=%.0fms travel=%.1f tap=%d",
-                  x, y, duration * 1000, travel, taps)
-            ome_input_pointer_move(x, y)
-            ome_input_mouse_button(0, 1, x, y)
-            ome_input_mouse_button(0, 0, x, y)
+            NSLog("[ZControl] mouse tap dt=%.0fms travel=%.1f tap=%d", duration * 1000, travel, taps)
+            self.leftClick()
         }
         mouseLayer.onRightClick = { [weak self] point in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
@@ -2491,13 +2539,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         insertSubview(mouseLayer, at: 0)
     }
 
-    /// Places the virtual cursor at a point in the layer and tells the engine where it is.
+    /// Moves the virtual cursor by the finger's delta, scaled by the mouse speed: ZS is a trackpad, so only the movement
+    /// maps to the screen, not the absolute touch position (#W1173 4).
     private func moveCursor(to point: CGPoint) {
         let size = canvas()
         let fit = min(bounds.width / size.width, bounds.height / size.height)
         guard fit > 0 else { return }
-        cursorPoint = CGPoint(x: min(1, max(0, 0.5 + (point.x - bounds.midX) / (size.width * fit))),
-                              y: min(1, max(0, 0.5 + (point.y - bounds.midY) / (size.height * fit))))
+        let delta = CGPoint(x: point.x - lastMousePoint.x, y: point.y - lastMousePoint.y)
+        lastMousePoint = point
+        cursorPoint.x = min(1, max(0, cursorPoint.x + delta.x * speed.scale / (size.width * fit)))
+        cursorPoint.y = min(1, max(0, cursorPoint.y + delta.y * speed.scale / (size.height * fit)))
         layoutCursor()
         let (x, y) = cursorPixels()
         ome_input_pointer_move(x, y)
