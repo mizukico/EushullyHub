@@ -2340,7 +2340,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         pendingClickUp = nil
         ome_input_pointer_move(x, y)                       // 2. position strictly before the button
         ome_input_mouse_button(button, 1, x, y)            // 1. down
-        let delay = max(1.0 / 60.0, 0.016)                 // 1. at least one 16–20 ms engine tick
+        // 50 ms, the same hold the engine uses for its own synthetic taps, so a per-tick poll cannot miss the press.
+        let delay = 0.050
         let work = DispatchWorkItem {
             ome_input_mouse_button(button, 0, x, y)        // up, on a later tick
             NSLog("[ZControl] mouse click engine xy=(%d,%d) release after=%.1fms", x, y, delay * 1000)
@@ -2522,7 +2523,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         mouseLayer.isHidden = true
         // Touches are handled by the surface itself: no recogniser can cancel the click (#W1161 1).
         mouseLayer.onClick = { [weak self] point, duration, travel, taps in
-            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            guard let self else { return }
+            guard self.mouseMode, !self.controlsHidden else {
+                NSLog("[ZControl] mouse click skipped mouseMode=%@ hidden=%@",
+                      self.mouseMode ? "yes" : "no", self.controlsHidden ? "yes" : "no")
+                return
+            }
             self.moveCursor(to: point)
             NSLog("[ZControl] mouse tap dt=%.0fms travel=%.1f tap=%d", duration * 1000, travel, taps)
             self.leftClick()
