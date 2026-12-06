@@ -546,3 +546,18 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 **展开**：`expandMs` 1.81 / 2.85 / 0.81ms、`expandAnimMs` 166.6 → 通过。
 
 **唯一红项**：`test_perf_pdf_scroll` 的 5b（驱动不可达），测试侧；其余 37 条全绿。
+
+## run 47696317953 · baseline `742baa0`（测试 `114df7d`）· Release · 定向诊断 · 3 条 2 通过 / 1 失败
+
+**1 胶囊：没有任何胶囊手势日志**
+- 两次合成拖拽前后，`[ZGuide] capsule dragged / tapped / held` **一条都没有**（只有 `capsule exists=yes … step=collapse` 的创建行）。
+- 这不是判读表里的「translation≈0」（那是「有 drag 行、位移 0」），也不是「hold 抢走」（那也是「先 hold state=5、无 drag」）——是**触摸根本没有到达胶囊**这一层。
+- 说明：`isHittable=true` 只代表无障碍命中测试通过，不代表触摸被送到该按钮的手势识别器。下一步需要一层 hitTest 证据（在 `ZGuideView`/胶囊按钮的 `hitTest` 或 `touchesBegan` 打一行，或在测试里点击 `capsule.tap()` 看是否连 `tapped` 都不出现）。
+
+**2 拖动：上轮的两个大值本轮没有复现**
+- `test_bar_drag_follows_finger`：拖动时钟 **23.2 / 16.7ms（count=239）** —— 上轮 **126.3ms** 未复现，用例 PASS。
+- `test_bar_drag_from_left_edge`：**36.1 / 36.1ms（count=95，即 1.6s 长按弹菜单那一下）** + **16.7 / 16.7ms（count=138，长拖）** —— 上轮 **45.2ms** 未复现，用例 PASS。
+- `[ZControl] drag hitch dt=` **0 条**（该日志只打 >50ms，本轮没有）。
+- `[ZControl] touch sample dt=`：275 个样本、14 个 >33ms；最大的 **308.1 / 161.6ms** 经核对是**手势边界**（`drag began 20:24:57.349` → 首个 `.changed` `20:24:57.661`），不是拖动中卡顿。
+
+**结论**：胶囊卡在「触摸到不了按钮」，需要一层 hitTest 证据；拖动侧 126.3/45.2 本轮不可复现，长按弹菜单仍是 **36.1ms（>33）**，属已知偶发。
