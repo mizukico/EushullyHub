@@ -27,7 +27,7 @@ final class RuntimeGamepad: UIView {
     private var lastTick = CACurrentMediaTime()
     private var lastScroll = 0.0
     private var running = true
-    private var skipEnabled = false
+    private(set) var skipEnabled = false
     private var inMovie = false
     /// The ZScripter-style layer owns the controls now: the old ellipsis menu never comes back, not even after a movie.
     private var menuSuppressed = false

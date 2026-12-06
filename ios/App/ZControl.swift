@@ -1070,6 +1070,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         NSLog("[ZControl] sideButtons count=%d last=%@ form=%@",
               sideButtons.count, sideButtons.last?.accessibilityIdentifier ?? "none",
               form == .sideBar ? "sidebar" : "floating")
+        // A chrome rebuild must not lose the latch's colour: the skip state lives in the runtime, not on the button.
+        updateSkipButton()
     }
 
     private func addColumn(_ specs: [(id: String, symbol: String, title: String)], to stack: UIStackView) {
@@ -1967,7 +1969,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             presentGamepadSettings()
         case "exit": askExit()
         case "session": sessionLog()
-        case "fast-forward", "auto": runtime?.toggleSkip()   // ZS's running-figure slot drives the same action
+        case "fast-forward", "auto":
+            runtime?.toggleSkip()
+            updateSkipButton()
+            NSLog("[ZControl] skip on=%@ icon=%@ tint=%@", (runtime?.skipEnabled ?? false) ? "yes" : "no",
+                  ZControlMetrics.icons["fast-forward"] ?? "figure.run",
+                  (runtime?.skipEnabled ?? false) ? "blue" : "ink")   // ZS's running-figure slot drives the same action
         case "right-click": rightClick()
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()
@@ -1981,14 +1988,31 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// "Open session log": the game's own backlog, reached by scrolling up over the play area. The pointer is moved to
     /// the middle first — without that the engine ignores the wheel, which is why this button looked dead (#W1165 2).
+    /// Skip is a latch (key 17 is held while it is on), so the button has to show it: blue while skipping, ink while not.
+    /// The colour is the hub theme's primary (0x3F51B5): the glyphs sit on light glass, where that indigo reads, while the
+    /// theme's dark-mode variant (0xA9B6FF) would wash out (2026-12-07).
+    static let skipOnTint = UIColor(red: 63.0 / 255, green: 81.0 / 255, blue: 181.0 / 255, alpha: 1)
+
+    private func updateSkipButton() {
+        let on = runtime?.skipEnabled ?? false
+        for button in sideButtons where (button as? ZHitButton)?.actionID == "fast-forward" {
+            button.tintColor = on ? ZControlOverlay.skipOnTint : ZGlass.ink
+        }
+    }
+
     private func sessionLog() {
         let size = canvas()
         let x = Int32(size.width / 2)
         let y = Int32(size.height / 2)
         ome_input_pointer_move(x, y)
-        for _ in 0..<6 { ome_input_mouse_wheel(-120) }
+        // Wheel UP (+120), six notches. The engine maps delta > 0 to the game's WheelKeyUpAction and delta < 0 to
+        // WheelKeyDownAction (openmaid/engine/Ome.Engine.Vm/VirtualMachine.cs:433, reached through
+        // InputAndWaits.Events.cs:210-227); the backlog is bound to the wheel-up action in AGE, so the old -120 sent six
+        // wheel-downs and only advanced the text. The sign matches the runtime's own wheel mapping
+        // (RuntimeGamepad.swift:201 and native/eushully_sdl/src/main_sdl.c:1559).
+        for _ in 0..<6 { ome_input_mouse_wheel(120) }
         UIAccessibility.post(notification: .announcement, argument: HubLanguage.text("Session log"))
-        NSLog("[ZControl] session log wheel x=%d y=%d steps=6", x, y)
+        NSLog("[ZControl] session log wheel sign=up steps=6 x=%d y=%d", x, y)
     }
 
     // MARK: - Long-press menu
