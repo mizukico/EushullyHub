@@ -145,6 +145,36 @@ jobs:
             HVF_LDFLAGS="$hvf_ldflags" \
             2>&1 | tee artifacts/xcodebuild-test.log
 
+      # 启动失败的取证（诊断用）：进程在不在、有没有被 jetsam/终止、主线程卡在哪个符号。
+      # 不改产品代码；失败 run 的 artifact 里会有 launch-evidence.txt（有 sample.txt 才有主线程栈）。
+      - name: Capture the launch evidence
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts
+          udid="${{ steps.device.outputs.udid }}"
+          {
+            echo "=== launch args (setUp / relaunch in ZControlUITests) ==="
+            echo "-ZControlSelfTest 1 -ZControlTouchTrace 1 -ZPerfTrace 1 -zcontrol.form sidebar -zcontrol.mouse.zcontrol-selftest NO"
+            echo "=== process ==="
+            pgrep -fal 'EushullyHub.app/EushullyHub' || echo "no EushullyHub process"
+            echo "=== termination / jetsam (last 5m, EushullyHub only) ==="
+            xcrun simctl spawn "$udid" log show --last 5m --style compact 2>/dev/null \
+              | grep -Ei 'EushullyHub.*(jetsam|termination|crash|exited)' | tail -20 || echo "no termination lines"
+            echo "=== main thread sample ==="
+            pid="$(pgrep -f 'EushullyHub.app/EushullyHub' | head -1 || true)"
+            if [ -n "$pid" ]; then
+              echo "sampling pid $pid"
+              sample "$pid" 3 -file artifacts/sample.txt 2>&1 || echo "sample failed"
+            else
+              echo "process not running: sampling skipped"
+            fi
+            echo "=== diagnostic reports ==="
+            ls -lt "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -10 || true
+            cp "$HOME/Library/Logs/DiagnosticReports"/*EushullyHub* artifacts/ 2>/dev/null || true
+            ls -lt "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Library/Logs/CrashReporter" 2>/dev/null | head -10 || true
+          } | tee artifacts/launch-evidence.txt
+
       # 用例红了最常见的原因是 App 在测试里崩了：把 App 自己的日志和崩溃报告一起收进 artifact，
       # 这样「红在哪」不用再猜（这条是 2026-12-05 的 Debug assert 崩溃逼出来的）。
       - name: Collect the app log and crash reports
