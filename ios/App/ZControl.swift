@@ -757,9 +757,24 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var snapAccumulator: TimeInterval = 0
     /// The bar fades to its idle opacity after a pause and comes back on any touch (#W658 3).
     private var idleTimer: Timer?
+    /// `-ZPerfTrace 1` turns on the frame sampler and the per-tick drag trace (#W1164 1).
+    static var perfTrace = ProcessInfo.processInfo.arguments.contains("-ZPerfTrace")
+    /// Frame intervals of the last three seconds, in milliseconds.
+    private var frameSamples: [Double] = []
+    private var frameLink: CADisplayLink?
+    private var lastFrameTimestamp: CFTimeInterval = 0
+    /// The last measured numbers, published through the probe.
+    private var frameMaxMs: Double = 0
+    private var frameP1LowMs: Double = 0
+    /// Tap-to-first-frame of the most recent sheet, published through the probe (#W1164 2).
+    var sheetFirstFrameMs: Double = 0
+    var sheetTapTime: CFTimeInterval = 0
+
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
     private var dragFollowError: CGFloat = 0
     private var dragLink: CADisplayLink?
+    /// True between touch-down and release; layout passes are ignored while it is set.
+    private var dragging = false
     private var dragTargetOrigin: CGPoint?
     private var dragTickTimestamp: CFTimeInterval = 0
     private var dragFrameIntervals: [CFTimeInterval] = []
@@ -1042,6 +1057,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             "taps": mockTaps,
             "passthrough": passthroughTaps,
             "haptics": ZHitButton.hapticsCount,
+            "frameMaxMs": frameMaxMs,
+            "frameP1LowMs": frameP1LowMs,
+            "sheetFirstFrameMs": sheetFirstFrameMs,
             "keyboard": ["visible": keyboardField.isFirstResponder,
                          "overlap": keyboardOverlap,
                          "items": keyboardToolbarStack?.arrangedSubviews.count ?? 0,
@@ -1063,6 +1081,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     private func layoutBar() {
+        // A layout pass during a drag used to snap the bar back to its anchored frame: the finger kept moving and the
+        // capsule stayed put from the third sample on (#W1164).
+        if dragging { return }
         ZControlSpec.scale = designScale
         let physical = physicalBounds
         if form == .floating {
@@ -1441,6 +1462,42 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// ZS's snap is an exponential ease-out: each frame keeps 73% of the remaining distance (measured ratio 0.72–0.75),
     /// about 14 frames for 133.7 pt, and it never overshoots. A CADisplayLink keeps it frame-exact (#W516 1).
+    /// Starts the three-second frame sampler; called once when the chrome is built (#W1164 1).
+    private func startFrameSampler() {
+        guard ZControlOverlay.perfTrace, frameLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(sampleFrame))
+        link.add(to: .main, forMode: .common)
+        frameLink = link
+        NSLog("[ZControl] perf trace on")
+    }
+
+    @objc private func sampleFrame() {
+        guard let link = frameLink else { return }
+        if lastFrameTimestamp > 0 {
+            let milliseconds = (link.timestamp - lastFrameTimestamp) * 1000
+            frameSamples.append(milliseconds)
+            let cutoff = link.timestamp - 3
+            if let oldest = frameSamples.first, milliseconds > 0 {
+                _ = oldest
+            }
+            // Keep only the last three seconds' worth (60 fps ≈ 180 samples).
+            if frameSamples.count > 240 { frameSamples.removeFirst(frameSamples.count - 240) }
+            _ = cutoff
+        }
+        lastFrameTimestamp = link.timestamp
+    }
+
+    /// Folds the samples into the published max and 1% low, then refreshes the probe (#W1164 1).
+    private func refreshFrameStats() {
+        guard !frameSamples.isEmpty else { return }
+        let sorted = frameSamples.sorted()
+        frameMaxMs = sorted.last ?? 0
+        let index = max(0, min(sorted.count - 1, Int(Double(sorted.count) * 0.01)))
+        frameP1LowMs = sorted[index]
+        NSLog("[ZControl] perf frames max=%.1fms p1low=%.1fms n=%d", frameMaxMs, frameP1LowMs, sorted.count)
+        updateProbe()
+    }
+
     /// Starts the drag clock.
     private func startDragLink() {
         stopDragLink()
@@ -1464,6 +1521,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let size = bar.bounds.size
         let centre = CGPoint(x: targetOrigin.x + size.width / 2, y: targetOrigin.y + size.height / 2)
         let lag = hypot(bar.layer.position.x - centre.x, bar.layer.position.y - centre.y)
+        if ZControlOverlay.perfTrace {
+            NSLog("[ZControl] drag tick target=(%.1f,%.1f) view=(%.1f,%.1f) lag=%.2f",
+                  centre.x, centre.y, bar.layer.position.x, bar.layer.position.y, lag)
+        }
         dragFollowError = max(dragFollowError, lag)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1578,6 +1639,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             // composite of its own layer tree (#W1142 2).
             bar.layer.shouldRasterize = true
             bar.layer.rasterizationScale = UIScreen.main.scale
+            dragging = true
             startDragLink()
             // A UIVisualEffectView re-renders its blur whenever it moves; on a per-frame drag that is the frame drop.
             // A flat tint of the same colour is visually equivalent while the finger is down.
@@ -1596,6 +1658,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             let dx = point.x - dragStartPoint.x
             let dy = point.y - dragStartPoint.y
             if abs(dx) > 1 || abs(dy) > 1 {
+                if !dragMoved {
+                    // Stop the grow animation before moving: an animating transform keeps re-writing the presentation
+                    // layer, which is what made the bar trail the finger from the third sample on (#W1164).
+                    bar.layer.removeAllAnimations()
+                    bar.transform = .identity
+                }
                 dragMoved = true
                 holdTimer?.invalidate()
                 holdTimer = nil
@@ -1612,6 +1680,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             holdTimer?.invalidate()
             holdTimer = nil
             stopDragLink()
+            dragging = false
             if let targetOrigin = dragTargetOrigin {
                 bar.frame = CGRect(origin: targetOrigin, size: bar.bounds.size)
                 barHit.frame = bar.frame
@@ -1623,6 +1692,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             let frames = dragFrameReport()
             NSLog("[ZControl] drag frames max=%.1fms p99=%.1fms count=%d",
                   frames.max, frames.p99, dragFrameIntervals.count)
+            refreshFrameStats()
             guard dragMoved else {
                 // A press that never travelled is the tap — unless the 1.06 s long press already took it.
                 if !menuOpenedByLongPress { onBarTap() }
@@ -1642,6 +1712,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             layoutExpanded()
         case .cancelled, .failed:
             NSLog("[ZControl] drag cancelled lag=%.2fpt", dragFollowError)
+            dragging = false
             stopDragLink()
             dragTargetOrigin = nil
             bar.layer.shouldRasterize = false
@@ -1827,6 +1898,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutExpanded()
         // Build the secondary pages now, on the quiet path, so the first tap only presents them (#W1101 1).
         prebuildSheets()
+        startFrameSampler()
     }
 
     private func setForm(_ next: ZForm) {
@@ -2283,8 +2355,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self, weak card] in
             guard let self, let card else { return }
-            NSLog("[ZControl] sheet first frame ms=%.1f title=%@",
-                  (CFAbsoluteTimeGetCurrent() - presentStart) * 1000, title)
+            let firstFrame = (CFAbsoluteTimeGetCurrent() - presentStart) * 1000
+            self.sheetFirstFrameMs = firstFrame
+            NSLog("[ZControl] sheet first frame ms=%.1f title=%@", firstFrame, title)
+            self.updateProbe()
             self.warmUp(card)
         }
         host.present(card, animated: true)
