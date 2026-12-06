@@ -19,6 +19,28 @@ final class ZSelfTestViewController: UIViewController {
         return InstalledGame(folder: folder, root: folder, profile: profile)
     }
 
+    /// The mock game's grey, 0.32 by default. `-ZSelfTestMockBrightness <0…1>` overrides it so the acceptance can measure
+    /// the panel's contrast on a genuinely dark scene (0.12) as well as on the default light-ish grey; it is read only
+    /// when the control self-test is on, and it changes nothing but this view's background (2026-12-07).
+    static let mockBrightnessDefault: CGFloat = 0.32
+
+    static func mockBrightness() -> CGFloat {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("-ZControlSelfTest"),
+              let index = arguments.firstIndex(of: "-ZSelfTestMockBrightness") else {
+            NSLog("[ZSelfTest] mock brightness=%.2f default", mockBrightnessDefault)
+            return mockBrightnessDefault
+        }
+        let raw = index + 1 < arguments.count ? arguments[index + 1] : ""
+        guard let parsed = Double(raw), parsed.isFinite else {
+            NSLog("[ZSelfTest] mock brightness=%.2f default (bad value '%@')", mockBrightnessDefault, raw)
+            return mockBrightnessDefault
+        }
+        let clamped = min(1, max(0, parsed))
+        NSLog("[ZSelfTest] mock brightness=%.2f %@", clamped, clamped == parsed ? "argument" : "clamped")
+        return CGFloat(clamped)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         // The acceptance runner waits for the app to idle; animations made the launch page take 87 s in the first run.
@@ -27,7 +49,7 @@ final class ZSelfTestViewController: UIViewController {
         }
         view.backgroundColor = UIColor(white: 0.18, alpha: 1)
 
-        mockGame.backgroundColor = UIColor(white: 0.32, alpha: 1)
+        mockGame.backgroundColor = UIColor(white: Self.mockBrightness(), alpha: 1)
         mockGame.accessibilityIdentifier = "zcontrol.mockgame"
         mockGame.accessibilityLabel = "passthrough=0"
         mockGame.isUserInteractionEnabled = true
