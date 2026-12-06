@@ -11,10 +11,11 @@ From the app log, one presentation looks like:
 Criteria:
   1 card first frame = first `sheet host` line minus the `sheet present` line, target <= 120 ms
      (`sheetFirstFrameMs` is only the "content settled" reference now, not the first frame);
-  2 the card must NOT jump after it appears: within one present, the `sheet host` size must
-     appear exactly once (2026-12-07: 384/384/364 was a 20 pt content jump, fixed by the detent);
-  3 report the three timings separately (present / first layout / content settled) and the
-     layout count; NODATA when the lines are missing.
+  2 the card must NOT jump after it appears: within one present the **content height** must
+     have a single value (2026-12-07: 347/347/327 is a 20 pt jump). The number of layout passes
+     is reported but NOT a criterion: repeating a layout at the same size is harmless.
+  3 report the three timings separately (present / first layout / content settled), the content
+     height sequence and the layout count; NODATA when the lines are missing.
 """
 
 import argparse
@@ -98,19 +99,21 @@ def main():
         line += f" layouts={len(sizes)} sizes={sizes}"
         if contents:
             line += f" content-heights={contents}"
-        # 判据（2026-12-07）：同一次 present 内布局只该发生一次（尺寸/内容都不再变），
-        # 出现多次即判「卡片出现后跳变」，由产品侧用 custom detent / 按最终高度预热修。
-        if len(p["hosts"]) > 1:
-            failures.append(f"{title} laid out {len(p['hosts'])}x (sizes={sizes}, content={contents})")
-        elif len(set(sizes)) > 1:
-            failures.append(f"{title} jumped: sizes={sizes}")
+        else:
+            line += " content-heights=NODATA"
+        # 判据（2026-12-07，第二次改）：跳变看**内容高序列是否只有一种值**（347/347/327 两种即红）；
+        # 同一尺寸的重复布局是无害的，layout 条数只报不判。
+        if not contents:
+            failures.append(f"{title} content-height NODATA")
+        elif len(set(contents)) > 1:
+            failures.append(f"{title} content jumped: {contents}")
         if p["first"]:
             line += f" settled={p['first']['ms']:.1f}ms"
         else:
             line += " settled=NODATA"
         report.append(line)
     if presentations:
-        report.append("criterion: first-layout <= target and one layout size per present")
+        report.append("criterion: first-layout <= target and one content height per present (layout count is informational)")
         report.append(f"VERDICT {'GO' if not failures else 'NO-GO ' + '; '.join(failures)}")
     text = "\n".join(report) + "\n"
     print(text, end="")

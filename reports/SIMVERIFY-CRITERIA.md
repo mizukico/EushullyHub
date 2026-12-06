@@ -25,7 +25,7 @@ Debug 那几轮的数只作对照，不作结论。
 | 2d | 净位移（sanity） | 测试自己量 | XCUITest | 不作判据 | 45/45/45/29→钳 | 45/45/45/29→钳 | —— |
 | 3a | **卡片首帧** | 第一条 `[ZControl] sheet host card=` 距 `[ZControl] sheet present ms=` 的时间（`check_sheet_layout.py` 算） | **App 日志**（可信） | ≤120ms | 进程首个 present 191ms，其余 30–88ms | **31ms**（Release pid 39028） | ✅ 通过 |
 | 3b | 内容稳定（旧 `sheetFirstFrameMs`） | `probe.sheetFirstFrameMs` / `sheet first frame ms=` | **App**（可信） | 参考值，不判红 | 229.3（陈旧读数） | **204.5ms** | 🔎 仅参考 |
-| 3c | **卡片不得跳变** | 同一次 present 内 `sheet host` 布局记录数必须 = 1；>1 即判跳变 | **App 日志** | 1 次布局 | 3 次（内容高 347→327） | **3 次**（`sizes=364/364/364`、`content-heights=347/347/327`） | ❌ 未达标（产品侧用 custom detent / 按最终高度预热修） |
+| 3c | **卡片不得跳变** | 同一次 present 内**内容高序列只有一种值**（`sheet host … content=` 的 h）；layout 条数只报不判（同尺寸重复布局无害） | **App 日志** | 内容高恒定 | 347/347/327（两种） | **347/347/327（两种）** | ❌ 未达标（产品侧 `.large()`/custom detent 修，须先用日志证明内容高恒定） |
 | 4 | **展开首帧** | `probe.expandMs`（App 侧 tap→expanded 发布）+ `probe.expandAnimMs`（动画时长） | **App**（可信） | **expandMs ≤50ms、expandAnimMs ≤250ms** | NODATA（旧字段不存在） | NODATA（`8b7f3fd` 无此字段） | ⏳ 待新冻结点（含 `1f6df84`） |
 | 4b | ~~展开首帧（旧量法）~~ | 外部：tap → 读 probe 变 true | XCUITest（不可信） | —— | 593/558/453ms | 417/381/671ms | ⛔️ **作废**：含定位/打断检查/合成/idle；671ms 里 270ms 是 `Check for interrupting elements` |
 | 5 | 攻略胶囊几何 | `zguide.capsule` AX frame + 拖动后距边 | App（AX） | 52×52；左右 2pt | NODATA | **NODATA**（用例在帧断言处先红） | ⏳ 待下一批 |

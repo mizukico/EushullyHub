@@ -415,6 +415,6 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
    - 首次 layout：第一条 `sheet host card=` 距 present = **31ms**（`17:12:57.589` → `.620`）
    - 内容稳定：`sheet first frame ms=**204.5**`
    首帧判据改为「首次 layout 距 present ≤120ms」→ 本轮**通过**；`sheetFirstFrameMs` 降为**内容稳定参考值**，204.5 不再当首帧红项。
-2 **新增跳变判据**：同一次 present 内 `sheet host` 布局记录数必须 **= 1**。本轮 Release 是 **3 次**（`17:12:57.620 / .664 / .764`），卡片尺寸始终 `856×364`，但**内容高 347 → 347 → 327**（20pt 跳变）。Debug 同样 3 次、347/347/327。
+2 **新增跳变判据（2026-12-07 二次修订）**：同一次 present 内**内容高序列必须只有一种值**。本轮 Release 的 `content-heights=347 / 347 / 327`（20pt 跳变），卡片尺寸始终 `856×364`；Debug 同样 347/347/327。**layout 条数只报不判**——同尺寸重复布局无害，拿条数判会把「同尺寸重排」误判成跳变。
 3 **一处更正**：`384 → 364` 的卡片尺寸变化发生在**预热阶段**（`17:12:52.6`，`sheets prebuilt count=2` 前后），**不在 present 窗口内**；present 窗口里卡片一直是 364，真正跳的是内容高度。结论（卡片出现后跳一下 20pt）不变，但归因是「内容高 347→327」，不是「卡片高度二次协商」。
-4 机器判据：`ios/UITests/check_sheet_layout.py`（已挂进 workflow → `sheet-layout-check.txt`），输出 present / 首次 layout / 内容稳定 / layout 条数 / 尺寸与内容高序列。本轮 Release 与 Debug 均 **NO-GO**（layout 3 次）。
+4 机器判据：`ios/UITests/check_sheet_layout.py`（已挂进 workflow → `sheet-layout-check.txt`），输出 present / 首次 layout / 内容稳定 / 内容高序列 / layout 条数；判据是「内容高只有一种值 且 首次 layout ≤120ms」，layout 条数只报。本轮 Release 与 Debug 均 **NO-GO**（内容高两种）。
