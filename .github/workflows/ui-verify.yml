@@ -233,6 +233,24 @@ jobs:
             --log artifacts/app.log --out artifacts/sheet-layout-check.txt || true
           cat artifacts/sheet-layout-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
+      # 鼠标模式语义（用户 2026-12-07）：轻点不移动光标、点击用光标坐标、按下不跳、双指右键。
+      - name: Check the mouse semantics
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 ios/UITests/check_mouse_semantics.py \
+            --log artifacts/app.log --out artifacts/mouse-check.txt || true
+          cat artifacts/mouse-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
+      # 第 2 个按钮（log/履歴）与第 3 个（skip）：日志侧判据。
+      - name: Check the log and skip buttons
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 ios/UITests/check_session_skip.py \
+            --log artifacts/app.log --out artifacts/session-log-check.txt || true
+          cat artifacts/session-log-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Write the report
         if: always()
         run: |

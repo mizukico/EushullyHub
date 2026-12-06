@@ -1404,6 +1404,27 @@ final class ZControlUITests: XCTestCase {
         // 要么产品侧把 ZGuide 的 frame+ratio 也塞进 probe，要么改看截图字节，等裁定。
     }
 
+    /// 第 2 个按钮（log / 履歴）与第 3 个按钮（skip）：必须真有作用。
+    /// 判据在日志侧：`[ZControl] session log wheel sign=…` 与 `[ZControl] skip on=yes|no`
+    /// （check_session_skip.py 判）；这里只负责点两下并把状态打出来。
+    func test_log_and_skip_buttons() {
+        _ = expand()
+        let logButton = app.buttons["zcontrol.button.1"]
+        XCTAssertTrue(logButton.waitForExistence(timeout: 5), "找不到第 2 个按钮 zcontrol.button.1（log/履歴）")
+        logButton.tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        save("log-button")
+        let skipButton = app.buttons["zcontrol.button.2"]
+        XCTAssertTrue(skipButton.waitForExistence(timeout: 5), "找不到第 3 个按钮 zcontrol.button.2（skip）")
+        skipButton.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        save("skip-on")
+        skipButton.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        save("skip-off")
+        print("LOG-SKIP tapped log once and skip twice（判据看 session-log-check.txt / skip-check.txt）")
+    }
+
     /// 8 按钮的攻略入口（2026-12-07 定稿）：点它必须真的走攻略入口，不是占位。
     /// 入口的真实链路是 openGuide() → 选文件/最近打开的浮层（首次）或回到上次内容（已有），
     /// 所以判据是「出现攻略浮窗 guide-collapse」或「出现选文件的浮层（Cancel/Recent 一类）」。
