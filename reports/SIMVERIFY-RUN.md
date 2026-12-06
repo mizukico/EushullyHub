@@ -481,3 +481,16 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 - 每 run 必报 `willAppear dt` / `firstLayout dt` / 两者差；缺＝缺钩子（第 3d 条）。
 - 首帧判据改用 App 侧 `[ZPerf] sheet firstLayout dt=`（≤120ms）。
 - 新增「环境异常判读规则」：launch >30s 或上述比例抬高 → 报告头部标注、耗时类只作趋势（本 run 就是归档实例）。
+
+## run 47687487395 · baseline `10453ae`（测试 `7eb9739`）· Release · 定向诊断 · 1 条 PASS
+
+环境正常（launch **14.87s**；`[ZPerf] sheet firstLayout` 17.1 / 93.1 / 43.2ms），本轮数与上轮异常 run 不可比，按正常样本读。
+
+**A 路线（`viewWillAppear` 里强制解算）：NO-GO**
+- 首次 present 内容高 `347 / 347 / 347 / 327 / 327`（5 次布局），**未变成单值 327**；卡片尺寸 `384 / 364 / 364 / 364 / 364`——第一次布局就是预热尺寸 384，说明那次解算仍在 402 容器里。
+- 关键死因：`[ZPerf] sheet willAppear … bounds={{0, 0}, {874, 402}} forced=yes` —— **`viewWillAppear` 时 sheet 的 bounds 还是全屏 402，不是 381.8**，此时强制解算只能按 402 解，这条路原理上不通（与前端预设判据一致）。
+- `forced=yes` **只出现一次**（第一次 present）；第 2、3 次是 `forced=no` ✓。
+- 第 2、3 次 present 仍是**单次布局、单值 327**（新版没有影响这条路径）✓。
+- 首次 layout 17.1ms（≤120 ✓）。
+
+**结论**：A 的两个变体（warmUp 清帧、willAppear 强制解算）都不成立，**不再试 A**；按裁决转 **B**（`.custom` 常量高度，或预热按 present 高度做），动手前需界面评审过门。
