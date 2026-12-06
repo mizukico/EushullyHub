@@ -386,7 +386,11 @@ final class ZMouseSurface: UIView {
     var onClick: ((CGPoint, Double, CGFloat, Int) -> Void)?
     var onRightClick: ((CGPoint) -> Void)?
     var onMove: ((CGPoint) -> Void)?
-    var onScroll: ((CGFloat) -> Void)?
+    /// Signed wheel steps from a two-finger drag (+1 up, -1 down).
+    var onScroll: ((Int) -> Void)?
+    /// Press and release of a held left button (hold, then move = drag).
+    var onHoldStart: ((CGPoint) -> Void)?
+    var onHoldEnd: (() -> Void)?
 
     private var started: TimeInterval = 0
     private var startPoint: CGPoint = .zero
@@ -396,6 +400,11 @@ final class ZMouseSurface: UIView {
     private var moved = false
     private var held = false
     private var twoFinger = false
+    private var beganAt: TimeInterval = 0
+    private var lastScrollY: CGFloat = 0
+    /// Hold-to-drag: 0.35 s and 6 pt, matching the ZS help text ("按住后移动可拖拽").
+    private let holdDelay: TimeInterval = 0.35
+    private let holdTravel: CGFloat = 6
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         let all = event?.allTouches ?? touches
@@ -405,8 +414,10 @@ final class ZMouseSurface: UIView {
             return
         }
         started = touch.timestamp
+        beganAt = touch.timestamp
         startPoint = touch.location(in: self)
         lastPoint = startPoint
+        lastScrollY = startPoint.y
         travel = 0
         moved = false
         held = false
@@ -416,10 +427,26 @@ final class ZMouseSurface: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard !twoFinger, let touch = touches.first else { return }
+        guard let touch = touches.first else { return }
         let point = touch.location(in: self)
+        if twoFinger {
+            // Two-finger drag = wheel: every 12 pt turns one notch.
+            let delta = point.y - lastScrollY
+            if abs(delta) >= 12 {
+                onScroll?(delta > 0 ? -1 : 1)
+                lastScrollY = point
+            }
+            return
+        }
         travel = max(travel, hypot(point.x - startPoint.x, point.y - startPoint.y))
         if travel > 2 { moved = true }
+        // Hold, then move: press the left button and keep it down while the finger moves.
+        if !held, touch.timestamp - beganAt >= holdDelay, travel >= holdTravel {
+            held = true
+            onHoldStart?(point)
+            NSLog("[ZControl] mouse hold start travel=%.1fpt dt=%.0fms", travel,
+                  (touch.timestamp - beganAt) * 1000)
+        }
         lastPoint = point
         onMove?(point)
     }
@@ -434,8 +461,15 @@ final class ZMouseSurface: UIView {
         }
         let point = touch.location(in: self)
         let duration = touch.timestamp - started
-        if moved && !held {
-            // A drag: the cursor already followed; no click on release.
+        if held {
+            // A held drag ends: release the button, no click.
+            held = false
+            onHoldEnd?()
+            NSLog("[ZControl] mouse hold end travel=%.1fpt", travel)
+            return
+        }
+        if moved {
+            // A drag moved the cursor only; no click on release.
             NSLog("[ZControl] mouse drag end travel=%.1fpt", travel)
             return
         }
@@ -2542,6 +2576,28 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             guard let self, self.mouseMode, !self.controlsHidden else { return }
             self.moveCursor(to: point)
             self.rightClick()
+        }
+        mouseLayer.onHoldStart = { [weak self] point in
+            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            // A held drag owns the button now; drop any click release still pending.
+            self.pendingClickUp?.cancel()
+            self.pendingClickUp = nil
+            self.moveCursor(to: point)
+            let (x, y) = self.cursorPixels()
+            ome_input_pointer_move(x, y)
+            ome_input_mouse_button(0, 1, x, y)
+            NSLog("[ZControl] mouse hold engine xy=(%d,%d) down", x, y)
+        }
+        mouseLayer.onHoldEnd = { [weak self] in
+            guard let self else { return }
+            let (x, y) = self.cursorPixels()
+            ome_input_mouse_button(0, 0, x, y)
+            NSLog("[ZControl] mouse hold engine xy=(%d,%d) up", x, y)
+        }
+        mouseLayer.onScroll = { [weak self] steps in
+            guard let self, self.mouseMode, !self.controlsHidden else { return }
+            ome_input_mouse_wheel(Int32(120 * steps))
+            NSLog("[ZControl] mouse scroll steps=%d", steps)
         }
         mouseLayer.onMove = { [weak self] point in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
