@@ -354,6 +354,17 @@ final class ZGlassSheetHost: UIViewController {
         ])
     }
 
+    /// Called once, the first time the card is actually on screen.
+    var onFirstAppear: (() -> Void)?
+    private var reportedAppear = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !reportedAppear else { return }
+        reportedAppear = true
+        onFirstAppear?()
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // Logged so one run settles "is the content zero height?" without another build (#W1019 3).
@@ -1498,33 +1509,37 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         updateProbe()
     }
 
+    /// Creates the drag clock once, paused, so the first touch does not pay for its creation (#W1172 2).
+    private func prepareDragChrome() {
+        if dragLink == nil {
+            let link = CADisplayLink(target: self, selector: #selector(stepDrag))
+            link.add(to: .main, forMode: .common)
+            link.isPaused = true
+            dragLink = link
+        }
+        // Rasterise the capsule from the start: switching it on at touch-down cost the first drag 37–78 ms.
+        bar.layer.shouldRasterize = true
+        bar.layer.rasterizationScale = UIScreen.main.scale
+    }
+
     /// Starts the drag clock.
     private func startDragLink() {
-        stopDragLink()
-        let link = CADisplayLink(target: self, selector: #selector(stepDrag))
-        link.add(to: .main, forMode: .common)
-        dragLink = link
+        prepareDragChrome()
+        dragLink?.isPaused = false
     }
 
     private func stopDragLink() {
-        dragLink?.invalidate()
-        dragLink = nil
+        // Keep the clock alive (paused) so the next drag starts immediately.
+        dragLink?.isPaused = true
     }
 
     /// One display-link tick: move the layer, never the layout.
-    @objc private func stepDrag() {
+    /// Moves the capsule to the recorded target right now, without layout or implicit animation.
+    private func applyDragPosition() {
         guard let targetOrigin = dragTargetOrigin else { return }
-        if dragTickTimestamp > 0, let link = dragLink {
-            dragFrameIntervals.append(link.timestamp - dragTickTimestamp)
-        }
-        dragTickTimestamp = dragLink?.timestamp ?? 0
         let size = bar.bounds.size
         let centre = CGPoint(x: targetOrigin.x + size.width / 2, y: targetOrigin.y + size.height / 2)
         let lag = hypot(bar.layer.position.x - centre.x, bar.layer.position.y - centre.y)
-        if ZControlOverlay.perfTrace {
-            NSLog("[ZControl] drag tick target=(%.1f,%.1f) view=(%.1f,%.1f) lag=%.2f",
-                  centre.x, centre.y, bar.layer.position.x, bar.layer.position.y, lag)
-        }
         dragFollowError = max(dragFollowError, lag)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1533,6 +1548,15 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         CATransaction.commit()
         if form == .floating { floatingOrigin = targetOrigin }
         if expanded { layoutClusterOnly() }
+    }
+
+    @objc private func stepDrag() {
+        guard dragTargetOrigin != nil else { return }
+        if dragTickTimestamp > 0, let link = dragLink {
+            dragFrameIntervals.append(link.timestamp - dragTickTimestamp)
+        }
+        dragTickTimestamp = dragLink?.timestamp ?? 0
+        applyDragPosition()
     }
 
     /// The worst frame interval and the 99th percentile of the current drag, in milliseconds.
@@ -1673,6 +1697,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                                                   translation: CGPoint(x: dx, y: dy),
                                                                   size: bar.frame.size,
                                                                   screen: physical)
+            // Apply on the touch immediately, then let the display link fill the gaps: waiting for the next tick is what
+            // left 5–56 pt of lag on the first drag (#W1172 3).
+            applyDragPosition()
         case .ended:
             NSLog("[ZControl] drag ended p=(%.1f,%.1f) view=%@ followMaxError=%.2fpt",
                   recognizer.location(in: self).x, recognizer.location(in: self).y,
@@ -1906,6 +1933,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // Build the secondary pages now, on the quiet path, so the first tap only presents them (#W1101 1).
         prebuildSheets()
         startFrameSampler()
+        prepareDragChrome()
     }
 
     private func setForm(_ next: ZForm) {
@@ -2358,18 +2386,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         NSLog("[ZControl] sheet present ms=%.1f cached=%@ title=%@", elapsed,
               wasCached ? "yes" : "no", title)
         // Time the whole visible path: the present call, its animation and the card's first layout.
+        // The sheet is presented without animation: the slide-in itself was counted in the "first frame" measurement,
+        // and 230–480 ms of it was animation, not layout (#W1172 1). The timing point is the card's own viewDidAppear.
         let presentStart = CFAbsoluteTimeGetCurrent()
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self, weak card] in
-            guard let self, let card else { return }
+        card.onFirstAppear = { [weak self, weak card] in
+            guard let self else { return }
             let firstFrame = (CFAbsoluteTimeGetCurrent() - presentStart) * 1000
             self.sheetFirstFrameMs = firstFrame
-            NSLog("[ZControl] sheet first frame ms=%.1f title=%@", firstFrame, title)
+            NSLog("[ZControl] sheet first frame ms=%.1f title=%@ animated=no", firstFrame, title)
             self.updateProbe()
-            self.warmUp(card)
+            if let card { self.warmUp(card) }
         }
-        host.present(card, animated: true)
-        CATransaction.commit()
+        host.present(card, animated: false)
     }
 
     /// `-ZSheetSelfTest modifier|gamepad` opens a secondary page straight away, so the acceptance can scan its pixels
