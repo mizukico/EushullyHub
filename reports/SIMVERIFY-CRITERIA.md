@@ -23,7 +23,8 @@ Debug 那几轮的数只作对照，不作结论。
 | 2b | **样本间隔折算**：lag ≤1.5×(速度×16.7ms) | 需 `.changed` 样本到达间隔日志 | App | 不超 1.5 帧位移 | NODATA | **NODATA**（不得拿 lag 反推） | ⏳ 待钩子 |
 | 2c | 参考：每次拖拽峰值 `followMaxError` | `drag ended … followMaxError=` | App | 不作判据 | free p50 0.00 / p95 18.67 / max 28.67 | free p50 9.33 / p95 28.33 / max 28.33 | 🔎 仅记录 |
 | 2d | 净位移（sanity） | 测试自己量 | XCUITest | 不作判据 | 45/45/45/29→钳 | 45/45/45/29→钳 | —— |
-| 3a | **卡片首帧** | 第一条 `[ZControl] sheet host card=` 距 `[ZControl] sheet present ms=` 的时间（`check_sheet_layout.py` 算） | **App 日志**（可信） | ≤120ms | 进程首个 present 191ms，其余 30–88ms | **31ms**（Release pid 39028） | ✅ 通过 |
+| 3a | **卡片首帧** | App 侧 `[ZPerf] sheet firstLayout t=… dt=`（present → 首次 viewDidLayoutSubviews），`check_sheet_layout.py` 判 | **App 日志**（可信） | ≤120ms | 无该钩子 | **74.5ms**（run `47684866911`，环境异常，见第六节） | ✅ 数值达标 |
+| 3d | **转场 vs 内容首排** | 每 run 必报 `[ZPerf] sheet willAppear dt=`、`[ZPerf] sheet firstLayout dt=` 及两者差（content-arrange-gap） | **App 日志** | gap 越小越好；缺日志＝缺钩子 | 无该钩子 | 42.7/74.5（gap 31.8）、10.8/71.6（60.8）、8.1/73.2（65.1） | 🔎 已入库，缺则报缺钩子 |
 | 3b | 内容稳定（旧 `sheetFirstFrameMs`） | `probe.sheetFirstFrameMs` / `sheet first frame ms=` | **App**（可信） | 参考值，不判红 | 229.3（陈旧读数） | **204.5ms** | 🔎 仅参考 |
 | 3c | **卡片不得跳变** | 同一次 present 内**内容高序列只有一种值**（`sheet host … content=` 的 h）；layout 条数只报不判（同尺寸重复布局无害） | **App 日志** | 内容高恒定 | 347/347/327（两种） | **347/347/327（两种）** | ❌ 未达标（产品侧 `.large()`/custom detent 修，须先用日志证明内容高恒定） |
 | 4 | **展开首帧** | `probe.expandMs`（App 侧 tap→expanded 发布）+ `probe.expandAnimMs`（动画时长） | **App**（可信） | **expandMs ≤50ms、expandAnimMs ≤250ms** | NODATA（旧字段不存在） | NODATA（`8b7f3fd` 无此字段） | ⏳ 待新冻结点（含 `1f6df84`） |
@@ -62,3 +63,14 @@ Debug 那几轮的数只作对照，不作结论。
 1 **PDF 滚动帧统计**：`refreshFrameStats()` 只在白条拖动结束调用（`ZControl.swift:1776`）→ PDF 滚动期间 probe 恒 0。
 2 **攻略浮窗 frame / 阅读位置**：`probe.guide` 自检态为 null。
 3 **逐帧 `drag tick` lag 与 `.changed` 样本间隔**：用于第 2a/2b 条判据。
+
+## 六、环境异常判读规则（2026-12-07 起）
+
+同一个 run 里如果出现下列形态，**报告头部必须写「本 run 环境异常，交互耗时类判据仅作趋势」**，并把该 run 的耗时类数（`expandMs`、首次 layout、launch 时长）标为不可比：
+
+- `launch` 异常长（>30s，正常 18–20s）；
+- sheet 首次 layout 从 31–37ms 抬到 70ms+；
+- `expandMs` 从 1–2ms 抬到几十/几百 ms；
+- 用例撞到单条执行上限（如 `Test exceeded execution time allowance`）。
+
+判定原则：**几何类结论（尺寸、内容高序列、frame）不受负载影响，照常判**；耗时类只作趋势，不给产品红。已归档实例：run `47684866911`（launch **36.55s**、首次 layout **74.5ms**、`expandMs` **74.98 / 360.54ms**、撞 120s 上限）——同比例抬高，形态与 run `47682022439` 对比即可看出。

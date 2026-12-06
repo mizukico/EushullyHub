@@ -29,6 +29,8 @@ HOST = re.compile(
     r"(?: title=\{\{[^}]*\}, \{[^}]*\}\} content=\{\{(-?[\d.]+), (-?[\d.]+)\}, \{(-?[\d.]+), (-?[\d.]+)\}\})?"
 )
 FIRST = re.compile(r"\[ZControl\] sheet first frame ms=([\d.]+) title=(\S+)")
+WILL = re.compile(r"\[ZPerf\] sheet willAppear t=[\d.]+ dt=([\d.]+)ms")
+FIRSTLAYOUT = re.compile(r"\[ZPerf\] sheet firstLayout t=[\d.]+ dt=([\d.]+)ms")
 
 
 def stamp(line):
@@ -63,10 +65,18 @@ def main():
         m = PRESENT.search(line)
         if m:
             current = {"ms": float(m.group(1)), "cached": m.group(2), "title": m.group(3),
-                       "t0": stamp(line), "hosts": [], "first": None}
+                       "t0": stamp(line), "hosts": [], "first": None, "will": None, "firstLayout": None}
             presentations.append(current)
             continue
         if current is None:
+            continue
+        w = WILL.search(line)
+        if w:
+            current["will"] = float(w.group(1))
+            continue
+        fl = FIRSTLAYOUT.search(line)
+        if fl:
+            current["firstLayout"] = float(fl.group(1))
             continue
         h = HOST.search(line)
         if h:
@@ -78,7 +88,8 @@ def main():
         f = FIRST.search(line)
         if f and f.group(2) == current["title"]:
             current["first"] = {"ms": float(f.group(1)), "t": stamp(line)}
-            current = None
+            # 不在这里收尾：同一次 present 的 [ZPerf] firstLayout 可能落在 settle 之后（同毫秒级），
+            # 收尾会把 #2/#3 的 firstLayout 丢掉；下一个 present 会开新 dict。
 
     report = []
     failures = []
@@ -87,13 +98,23 @@ def main():
     for index, p in enumerate(presentations, 1):
         title = p["title"]
         line = f"#{index} {title}: present={p['ms']:.1f}ms cached={p['cached']}"
+        # 2026-12-07 起这两个数每个 run 必报：willAppear 判「转场贵不贵」，firstLayout 判「内容首排贵不贵」。
+        # 首帧判据用 App 自己打的 firstLayout dt（≤120ms）；缺这两条日志 = 缺钩子。
+        will = p["will"]
+        app_layout = p["firstLayout"]
+        line += f" willAppear={'%.1fms' % will if will is not None else 'NODATA'}"
+        if app_layout is None:
+            line += " firstLayout=NODATA"
+            failures.append(f"{title} firstLayout NODATA (missing [ZPerf] hook)")
+        else:
+            line += f" firstLayout={app_layout:.1f}ms (<= {args.first_frame_target:.0f})"
+            if app_layout > args.first_frame_target:
+                failures.append(f"{title} firstLayout {app_layout:.1f}ms")
+            if will is not None:
+                line += f" content-arrange-gap={app_layout - will:.1f}ms"
         if p["hosts"] and p["t0"]:
             delta = (seconds(p["hosts"][0]["t"]) - seconds(p["t0"])) * 1000
-            line += f" first-layout={delta:.0f}ms (<= {args.first_frame_target:.0f})"
-            if delta > args.first_frame_target:
-                failures.append(f"{title} first layout {delta:.0f}ms")
-        else:
-            line += " first-layout=NODATA"
+            line += f" host-delta={delta:.0f}ms"
         sizes = [(h["w"], h["h"]) for h in p["hosts"]]
         contents = [h["ch"] for h in p["hosts"] if h["ch"] is not None]
         line += f" layouts={len(sizes)} sizes={sizes}"
