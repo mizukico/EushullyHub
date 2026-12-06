@@ -31,7 +31,7 @@ CAPSULE = re.compile(r"\[ZGuide\] capsule exists=(yes|no) frame=(.*?) ax=(\S+)(?
 
 def segments(lines):
     """Split the log into launches at the control layer's mouse-restore line."""
-    out, current = [], {}
+    out, current = [], None
     for line in lines:
         m = LAUNCH.search(line)
         if m:

@@ -313,3 +313,33 @@ App 这版把日志补齐了（`sheet first frame ms=` / `sheet present ms=… c
 
 已按此取消/冻结在跑的 run：本轮无在跑任务，未提交任何中间结果。
 `frameP1LowMs` 的分位错误（取成升序 1% = 最快帧，应为 99% 分位）已转前端，下次用新版按 99% 分位核对。
+
+## run 47664024995 · baseline `8b7f3fd`（测试分支 `1974156`）· **Debug** · 38 条 32 通过 / 6 失败
+
+- 机型 iPhone 17 / iOS 26.2 模拟器（`AF1084DD-B9A3-4B27-9DA0-D24495E71629`，横屏 874×402 pt）；14:58:33→15:24:27 UTC，**25m54s**；无崩溃（app.log 无 `unexpected termination` / crash 行）；App 是 **Debug**（断言生效）。
+- artifact：`ui-verify-1974156`（本机 `D:\Open-work\bots\simverify\runs\47664024995`）。
+
+**体感三项**
+- 连续拖动 3s：`frameMaxMs` **69.60ms**、`frameP1LowMs` **36.00ms**（99% 分位，n=240）→ 超 33/17。**这是本项第一次有真实 99% 分位**（旧表的 p1low 是升序 1%，作废）。同一窗口的拖动专用时钟：6 次拖拽 `drag frames max=16.7ms p99=16.7ms`（60fps 满帧），说明大值来自非拖动帧（含 XCUITest 反复读 probe/AX 快照）。
+- 跟手：首拖（120pt）`followMaxError=14.33pt`；逐段 [0,16,45,45,45,45] 的 45pt 是**撞左钳制**（白条停在 x=2.00，874−52−2=820 同一条规则），自由段 0.00pt、撞边那步 18.67pt。
+- 修改器首帧：真实一次 **229.3ms**（Debug）；后两次读数与第一次逐个数字相同（同一启动只有 1 条 `sheet present ms=`）→ 陈旧读数，测试已改为「关闭未生效/未刷新就红」。
+
+**攻略 PDF**
+- `[ZGuide] open kind=pdf … pageCount=2`、`pdf renderer=ZPDFScrollView pages=2`、`pdfScroll … zoom=1.00 hScroll=no`。
+- `capsule exists=no … step=window` 有；`exists=yes step=collapse` **无数据**：测试新增的 `probe guide.kind == "pdf"` 断言在收起前就红了（自检态 probe.guide 恒为 null，见下），没走到点 `guide-collapse`。已删该断言并补胶囊 52×52 断言。
+
+**鼠标与透传**
+- `click btn=1 xy=(400,300) releaseAfterTick=4` ×2（右键按钮），`release at tick` **0 条**：自检态没有引擎 tick，`eushully_ios_tick` 不被调用，pending up 永远挂着 → 成对判据在本环境无法观测（真实游戏有 tick）。
+- `mouse hold cancel pending up=` 0 条：现有用例没有「先轻点再按住」的驱动。
+- `[input] route … pressed=` 0 条：本仓库 C 源里没有这条日志（grep 0），它在引擎库侧，simverify 里没有。
+- `passthrough`：菜单外点击 0 → 1；`test_tap_outside_passes_through_game` PASS，上一轮 0→0 的污染消失（setUp 清 `zcontrol.mouse.zcontrol-selftest` 生效，41 次启动全部 `restore=off selftest=yes stored=off`）。
+
+**红项归属**
+| 用例 | 归属 | 证据 |
+| --- | --- | --- |
+| `test_bar_drag_follow_error_stepwise` 45pt | **测试写法**（把撞边当误差） | app.log 白条 x=2.00 后不再跟手；已改成撞边即停、只量自由段 |
+| `test_floating_row_has_eight_cells` | **测试判据过期** | 产品 `ZControlMetrics.swift:352-360` 顺序为 exit/session/fast-forward/right-click/settings/gamepad/modifier（8e7aaa5 起与双列同表），期望里还写着 aa38f41 的 “Running figure” |
+| `test_perf_pdf_scroll` | **我的测试写法错** | 自检态攻略由 `ZSelfTestViewController` 持有（ZSelfTest.swift:56），probe 的 guide 是 overlay 的（ZControl.swift:1110）→ 恒 null；日志证明 PDF 已开 |
+| `test_perf_sheet_first_frame` | **测试驱动**（关闭没生效→陈旧读数） | 同一 pid 只 1 条 `sheet present ms`；三次样本同值 |
+| `test_perf_drag_frame_intervals` 69.6/36.0 | **产品体感（Debug），待裁决** | 全局帧采样超 33/17；拖动专用时钟 16.7ms |
+| `test_bar_expand_first_frame_latency` 593ms | **产品体感（Debug），待裁决** | 三次 593/558/453ms，均 >250ms |

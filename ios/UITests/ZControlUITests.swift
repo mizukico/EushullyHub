@@ -348,7 +348,8 @@ final class ZControlUITests: XCTestCase {
                        "拖动后应吸附到屏幕另一侧，实际 midX=\(after.midX)（屏幕宽 \(screen.width)）")
     }
     /// 拖动跟手（逐段采样）：切到悬浮形态（松手不吸附），每段 45pt，段后读白条 frame，
-    /// 要求每段 |手指位移 − 白条位移| ≤ 12pt，且不允许连续两段白条都不动。
+    /// 要求每段 |手指位移 − 白条位移| ≤ 12pt。撞上贴边钳制（物理屏 + 2pt）后的「白条不动」是正确行为，
+    /// 不计入误差；先在右侧量自由段，再往左走，撞边即停。
     func test_bar_drag_follow_error_stepwise() {
         // 1) 切悬浮：长按 → 菜单里点 float
         var frame = requireBar()
@@ -362,29 +363,40 @@ final class ZControlUITests: XCTestCase {
         save("floating-before-steps")
 
         let stepSize: CGFloat = 45
+        let leftClamp: CGFloat = 2          // f8b4dee：物理屏 + barEdgeInset 2pt，拖动中每帧钳制
+        func drag(_ origin: CGRect, by dx: CGFloat) {
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: origin.midX, dy: origin.midY))
+                .press(forDuration: 0.1,
+                       thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                           .withOffset(CGVector(dx: origin.midX + dx, dy: origin.midY)))
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        // 先往右挪两段，保证左侧有足够自由行程（否则一上来就可能已经贴在左钳制上）。
+        for _ in 0..<2 { drag(element("zcontrol.bar").frame, by: stepSize) }
         var errors: [CGFloat] = []
         var previous = element("zcontrol.bar").frame
-        for step in 0..<6 {
-            let from = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: previous.midX, dy: previous.midY))
-            let to = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: previous.midX - stepSize, dy: previous.midY))
-            from.press(forDuration: 0.1, thenDragTo: to)
-            Thread.sleep(forTimeInterval: 0.15)
+        var clampedX: CGFloat?
+        for step in 0..<8 {
+            if previous.minX <= leftClamp + 0.5 { clampedX = previous.minX; break }
+            drag(previous, by: -stepSize)
             let now = element("zcontrol.bar").frame
             let moved = abs(now.midX - previous.midX) + abs(now.midY - previous.midY)
+            if now.minX <= leftClamp + 0.5 {
+                clampedX = now.minX
+                print("DRAG-STEP \(step) finger=\(Int(stepSize))pt bar=\(Int(moved))pt clamped at x=\(now.minX)（撞边不计误差）")
+                previous = now
+                break
+            }
             errors.append(abs(moved - stepSize))
             print("DRAG-STEP \(step) finger=\(Int(stepSize))pt bar=\(Int(moved))pt error=\(Int(abs(moved - stepSize)))pt")
             previous = now
         }
         save("floating-after-steps")
+        XCTAssertGreaterThanOrEqual(errors.count, 3, "自由段只有 \(errors.count) 段（起点 x=\(previous.minX)）：悬浮图标落点太靠边，测不到跟手")
         guard let worst = errors.max() else { return }
-        print("DRAG-FOLLOW worst=\(Int(worst))pt errors=\(errors.map { Int($0) })")
-        XCTAssertLessThanOrEqual(worst, 12, "跟手误差最大 \(Int(worst))pt > 12pt：\(errors.map { Int($0) })")
-        for index in 1..<errors.count where errors[index] > 40 && errors[index - 1] > 40 {
-            XCTFail("连续两段白条几乎没动（第 \(index-1)/\(index) 段）：\(errors.map { Int($0) })")
-            return
-        }
+        print("DRAG-FOLLOW worst=\(Int(worst))pt errors=\(errors.map { Int($0) }) clamped=\(String(describing: clampedX))")
+        XCTAssertLessThanOrEqual(worst, 12, "自由段跟手误差最大 \(Int(worst))pt > 12pt：\(errors.map { Int($0) })")
     }
 
     /// 展开首帧耗时：点白条 → probe.expanded 变 true 的时间，连测 3 次取最差，要求 ≤250ms。
@@ -824,8 +836,10 @@ final class ZControlUITests: XCTestCase {
         let labels = list.map { $0.label }
         XCTAssertEqual(Set(labels).count, 7, "悬浮行 7 个按钮有重复 label（比如重复的 ‹）：\(labels)")
         // aa38f41 的悬浮行顺序（ZControlMetrics.floatingRow）：⏻ ◀◀ 🏃 🖱 ▦ sliders 🐞，没有 🎮
-        let expected = ["Exit game", "Keep fast-forward", "Running figure", "Right click",
-                        "Open session log", "Game settings", "Modifier"]
+        // 现行 ZControlMetrics.floatingRow（:352-360，8e7aaa5 起与贴边双列共用同一张图标表）：
+        // exit / session / fast-forward / right-click / settings / gamepad / modifier。
+        let expected = ["Exit game", "Open session log", "Keep fast-forward", "Right click",
+                        "Game settings", "Gamepad and touch controls", "Modifier"]
         let ordered = list.sorted { $0.frame.minX < $1.frame.minX }.map { $0.label }
         XCTAssertEqual(ordered, expected, "悬浮行 7 个按钮的顺序/文案不对，实际 \(ordered)")
         let handle = element("zcontrol.bar.visual").frame
@@ -1209,27 +1223,39 @@ final class ZControlUITests: XCTestCase {
         XCTAssertLessThanOrEqual(continuous.0, 33.0, "连续拖动 max \(continuous.0)ms > 33ms")
         XCTAssertLessThanOrEqual(first.0, 33.0, "首次拖动 max \(first.0)ms > 33ms")
     }
-    /// 点「修改器」三次，读 probe 的 sheetFirstFrameMs，取最差 ≤120ms。
+    /// 点「修改器」三次，每次必须真的重新打开一遍，读 probe 的 sheetFirstFrameMs，取最差 ≤120ms。
+    /// 上一版没校验「关闭成功 / 值已刷新」，第二次起读到的是上一次的残留值（三次同一个数）。
     func test_perf_sheet_first_frame() {
         var samples: [Double] = []
+        let body = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch
         for attempt in 0..<3 {
             _ = expand()
             let opener = button(named: "Modifier")
             XCTAssertTrue(opener.waitForExistence(timeout: 5), "找不到 Modifier 按钮")
             opener.tap()
-            XCTAssertTrue(app.staticTexts.containing(
-                NSPredicate(format: "label CONTAINS %@", "No modifier entries")).firstMatch
-                .waitForExistence(timeout: 5), "第 \(attempt + 1) 次点修改器，正文没出现")
+            XCTAssertTrue(body.waitForExistence(timeout: 5), "第 \(attempt + 1) 次点修改器，正文没出现")
             save("sheet-first-frame-\(attempt)")
+            let previous = samples.last
+            var fresh: Double?
             for _ in 0..<20 {
-                if let value = (probeJSON()?["sheetFirstFrameMs"] as? NSNumber)?.doubleValue, value > 0 {
-                    samples.append(value)
+                if let value = (probeJSON()?["sheetFirstFrameMs"] as? NSNumber)?.doubleValue,
+                   value > 0, previous == nil || abs(value - previous!) > 0.001 {
+                    fresh = value
                     break
                 }
                 Thread.sleep(forTimeInterval: 0.1)
             }
+            guard let fresh else {
+                saveHierarchy("sheet-first-frame-stale-\(attempt)")
+                XCTFail("第 \(attempt + 1) 次打开后 sheetFirstFrameMs 没刷新（仍是 \(String(describing: previous))）：关闭/重开没生效，或探针没按次重置")
+                return
+            }
+            samples.append(fresh)
             if app.buttons["×"].exists { app.buttons["×"].tap() } else { app.swipeDown() }
-            Thread.sleep(forTimeInterval: 0.8)
+            let closed = Date().addingTimeInterval(3.0)
+            while Date() < closed && body.exists { Thread.sleep(forTimeInterval: 0.1) }
+            XCTAssertFalse(body.exists, "第 \(attempt + 1) 次关闭没生效：修改器正文仍在，下一次点击会落在旧面板上")
+            Thread.sleep(forTimeInterval: 0.5)
         }
         print("PERF-SHEET samples=\(samples)")
         guard let worst = samples.max() else {
@@ -1255,9 +1281,10 @@ final class ZControlUITests: XCTestCase {
                       "sample.pdf 没打开（找不到 guide-collapse）：ZGuide 浮窗没建起来")
         Thread.sleep(forTimeInterval: 1.0)
         save("pdf-open")
-        let guide = probeJSON()?["guide"] as? [String: Any]
-        XCTAssertEqual(guide?["kind"] as? String, "pdf", "sample.pdf 没走 .pdf 分支，probe guide.kind=\(String(describing: guide?["kind"]))")
-        let firstFrame = guide?["frame"] as? [Any]
+        // probe 里的 guide 是 ZControlOverlay 自己的（ZControl.swift:1110），而 -ZGuideSelfTest 打开的攻略由
+        // ZSelfTestViewController 持有（ZSelfTest.swift:56），自检态下 probe.guide 恒为 null；
+        // 「打开的是不是 PDF」由 app.log 的 `[ZGuide] open kind=pdf` + check_guide_logs.py 判。
+        let firstFrame = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
         let deadline = Date().addingTimeInterval(3.0)
         while Date() < deadline { app.swipeUp(velocity: .fast) }
         Thread.sleep(forTimeInterval: 0.4)
@@ -1270,17 +1297,21 @@ final class ZControlUITests: XCTestCase {
         } else {
             XCTFail("PDF 滚动后 probe 里没有帧统计（是否带了 -ZPerfTrace 1？）")
         }
-        // 收起 → 胶囊必须出现 → 点胶囊展开，位置/尺寸是否复原。
+        // 收起 → 胶囊必须出现并是 52×52 → 点胶囊，浮窗回来。
         collapse.tap()
         let capsule = element("zguide.capsule")
         XCTAssertTrue(capsule.waitForExistence(timeout: 8), "点了 guide-collapse 后找不到 zguide.capsule（胶囊没建出来）")
         Thread.sleep(forTimeInterval: 0.5)
-        let collapsedFrame = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
+        let capsuleFrame = capsule.frame
+        print("PERF-PDF capsule=\(capsuleFrame)")
+        XCTAssertEqual(capsuleFrame.width, 52.0, accuracy: 1.0, "攻略胶囊宽 \(capsuleFrame.width)pt ≠ 悬浮图标 52pt")
+        XCTAssertEqual(capsuleFrame.height, 52.0, accuracy: 1.0, "攻略胶囊高 \(capsuleFrame.height)pt ≠ 悬浮图标 52pt")
         capsule.tap()
-        Thread.sleep(forTimeInterval: 0.8)
-        let after = (probeJSON()?["guide"] as? [String: Any])?["frame"] as? [Any]
-        print("PERF-PDF frame first=\(String(describing: firstFrame)) collapsed=\(String(describing: collapsedFrame)) after=\(String(describing: after))")
-        XCTAssertNotNil(after, "收起/展开后攻略不见了")
+        XCTAssertTrue(collapse.waitForExistence(timeout: 8), "点胶囊后攻略浮窗没回来（找不到 guide-collapse）")
+        Thread.sleep(forTimeInterval: 0.5)
+        print("PERF-PDF reopened first=\(String(describing: firstFrame))")
+        // 阅读位置记忆本轮没有钩子：probe.guide 在自检态为 null，浮窗 frame/页内位置读不到；
+        // 要么产品侧把 ZGuide 的 frame+ratio 也塞进 probe，要么改看截图字节，等裁定。
     }
 
     /// 鼠标模式轻点：日志应出现 `mouse up … tap=1` 与 `mouse click -> engine xy=`。
