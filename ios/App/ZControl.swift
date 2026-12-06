@@ -830,6 +830,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var dragTargetOrigin: CGPoint?
     private var dragTickTimestamp: CFTimeInterval = 0
     private var dragFrameIntervals: [CFTimeInterval] = []
+    /// When the drag recogniser last delivered a sample; only used for the -ZPerfTrace sample-interval line.
+    private var lastTouchSampleTime: CFTimeInterval = 0
     private var lastDragPoint: CGPoint = .zero
     private var snapStartDistance: CGFloat = 0
     /// Whether the docked layout was a single horizontal row last time (buttons are rebuilt when it changes).
@@ -1607,7 +1609,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     @objc private func stepDrag() {
         guard dragTargetOrigin != nil else { return }
         if dragTickTimestamp > 0, let link = dragLink {
-            dragFrameIntervals.append(link.timestamp - dragTickTimestamp)
+            let dt = link.timestamp - dragTickTimestamp
+            dragFrameIntervals.append(dt)
+            // A gap this long is a hitch, not a frame: it is logged with the clock it happened at, so a later run can
+            // line it up with a touch-sample gap or a menu appearing rather than guessing which frame it was.
+            if ZControlOverlay.perfTrace && dt > 0.05 {
+                NSLog("[ZControl] drag hitch dt=%.1fms", dt * 1000)
+            }
         }
         dragTickTimestamp = dragLink?.timestamp ?? 0
         applyDragPosition()
@@ -1713,6 +1721,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             dragTargetOrigin = dragOrigin
             dragFrameIntervals = []
             dragTickTimestamp = 0
+            lastTouchSampleTime = 0
             // Rasterise while the finger is down: the capsule then cost one cached layer instead of a per-frame
             // composite of its own layer tree (#W1142 2).
             bar.layer.shouldRasterize = true
@@ -1733,6 +1742,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             // Touch only records where the bar should be; the display link does the moving, so the motion is driven by
             // the refresh clock rather than by the (rougher) touch event rate (#W1142 2).
             let point = recognizer.location(in: self)
+            // Sample arrival interval, only under -ZPerfTrace: it separates "the finger gave us no new position" from
+            // "we dropped frames", which the follow-error number alone cannot tell (#follow-error diagnosis).
+            if ZControlOverlay.perfTrace {
+                let now = CACurrentMediaTime()
+                if lastTouchSampleTime > 0 {
+                    NSLog("[ZControl] touch sample dt=%.1fms p=(%.1f,%.1f)",
+                          (now - lastTouchSampleTime) * 1000, point.x, point.y)
+                }
+                lastTouchSampleTime = now
+            }
             let dx = point.x - dragStartPoint.x
             let dy = point.y - dragStartPoint.y
             if abs(dx) > 1 || abs(dy) > 1 {
@@ -1895,6 +1914,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         rebuildMenu()
         placeMenu()
         menu.isHidden = false
+        // The first frame that has to composite the menu's live blur: logs the moment so a later run can line a
+        // `drag hitch` line up with it instead of guessing which frame the long press cost.
+        NSLog("[ZControl] menu open bar=%@", NSCoder.string(for: bar.frame))
         updateProbe()
     }
 
