@@ -1403,107 +1403,128 @@ final class ZControlUITests: XCTestCase {
     // MARK: - 浅面板对比度（用户 2026-12-07 定稿：white α0.30 + 深字）
 
     /// 从真实截图像素算对比度（WCAG 相对亮度），不用 tint 合成估算。
-    /// 取样三个点：面板底（面板内空白处）、行底（文字框内最亮的像素）、文字（文字框内最暗的像素）。
-    /// 判据：**暗场**（画面亮度 ≤0.2）时面板文字 ≥3:1；亮场只记录。场景亮度取面板外左侧一条的平均亮度。
+    /// 跑两档场景：默认 mock（0.32，亮场近似）与 `-ZSelfTestMockBrightness 0.12`（暗场）。
+    /// 每档取样三个像素：面板底（面板内空白）、行底（文字框内最亮）、文字（文字框内最暗）。
+    /// 判据：暗场（场景亮度 ≤0.20）面板文字 ≥3:1；亮场只记录。
     func test_panel_contrast_samples() {
-        _ = expand()
-        let panelFrame = openPanel()
-        XCTAssertGreaterThan(panelFrame.width, 1, "面板没打开，取不到对比度样本")
-        Thread.sleep(forTimeInterval: 0.5)
+        func relaunch(brightness: String?) {
+            app.terminate()
+            var args = ["-ZControlSelfTest", "1", "-ZControlTouchTrace", "1", "-ZPerfTrace", "1",
+                        "-zcontrol.form", "sidebar", "-zcontrol.mouse.zcontrol-selftest", "NO"]
+            if let brightness { args += ["-ZSelfTestMockBrightness", brightness] }
+            app.launchArguments = args
+            app.launch()
+            XCUIDevice.shared.orientation = .landscapeLeft
+            Thread.sleep(forTimeInterval: 1.5)
+        }
 
-        let shot = XCUIScreen.main.screenshot()
-        guard let cg = shot.image.cgImage else {
-            XCTFail("截图像素读不出来（cgImage 为 nil）")
-            return
-        }
-        let scale = CGFloat(cg.width) / max(1, app.frame.width)
-        func pixel(_ point: CGPoint) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
-            let x = Int((point.x * scale).rounded())
-            let y = Int((point.y * scale).rounded())
-            guard x >= 0, y >= 0, x < cg.width, y < cg.height else { return nil }
-            let px = CGPoint(x: x + 0.5, y: y + 0.5)
-            let colorSpace = CGColorSpaceCreateDeviceRGB()
-            var data = [UInt8](repeating: 0, count: 4)
-            guard let context = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8,
-                                          bytesPerRow: 4, space: colorSpace,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            context.draw(cg, in: CGRect(x: -px.x, y: -(CGFloat(cg.height) - px.y), width: CGFloat(cg.width), height: CGFloat(cg.height)))
-            return (CGFloat(data[0]) / 255, CGFloat(data[1]) / 255, CGFloat(data[2]) / 255)
-        }
-        func luminance(_ c: (r: CGFloat, g: CGFloat, b: CGFloat)) -> CGFloat {
-            func channel(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-            return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
-        }
-        func contrast(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
-            let hi = max(a, b), lo = min(a, b)
-            return (hi + 0.05) / (lo + 0.05)
-        }
-        func darkestLightest(in rect: CGRect) -> (dark: CGFloat, light: CGFloat)? {
-            var dark: CGFloat = 1, light: CGFloat = 0
-            var found = false
-            var y = rect.minY
-            while y < rect.maxY {
-                var x = rect.minX
-                while x < rect.maxX {
-                    if let c = pixel(CGPoint(x: x, y: y)) {
-                        let l = luminance(c)
-                        dark = min(dark, l)
-                        light = max(light, l)
-                        found = true
+        func sampleScene(_ name: String) -> (scene: CGFloat, panelContrast: CGFloat, rowContrast: CGFloat)? {
+            _ = expand()
+            let panelFrame = openPanel()
+            XCTAssertGreaterThan(panelFrame.width, 1, "\(name)：面板没打开，取不到对比度样本")
+            Thread.sleep(forTimeInterval: 0.5)
+
+            let shot = XCUIScreen.main.screenshot()
+            guard let cg = shot.image.cgImage else {
+                XCTFail("\(name)：截图像素读不出来（cgImage 为 nil）")
+                return nil
+            }
+            let scale = CGFloat(cg.width) / max(1, app.frame.width)
+            func pixel(_ point: CGPoint) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
+                let x = Int((point.x * scale).rounded())
+                let y = Int((point.y * scale).rounded())
+                guard x >= 0, y >= 0, x < cg.width, y < cg.height else { return nil }
+                let px = CGPoint(x: x + 0.5, y: y + 0.5)
+                var data = [UInt8](repeating: 0, count: 4)
+                let colorSpace = CGColorSpaceCreateDeviceRGB()
+                guard let context = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8,
+                                              bytesPerRow: 4, space: colorSpace,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                context.draw(cg, in: CGRect(x: -px.x, y: -(CGFloat(cg.height) - px.y),
+                                            width: CGFloat(cg.width), height: CGFloat(cg.height)))
+                return (CGFloat(data[0]) / 255, CGFloat(data[1]) / 255, CGFloat(data[2]) / 255)
+            }
+            func luminance(_ c: (r: CGFloat, g: CGFloat, b: CGFloat)) -> CGFloat {
+                func channel(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+                return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+            }
+            func contrast(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
+                (max(a, b) + 0.05) / (min(a, b) + 0.05)
+            }
+            func darkestLightest(in rect: CGRect) -> (dark: CGFloat, light: CGFloat)? {
+                var dark: CGFloat = 1, light: CGFloat = 0, found = false
+                var y = rect.minY
+                while y < rect.maxY {
+                    var x = rect.minX
+                    while x < rect.maxX {
+                        if let c = pixel(CGPoint(x: x, y: y)) {
+                            let l = luminance(c)
+                            dark = min(dark, l)
+                            light = max(light, l)
+                            found = true
+                        }
+                        x += max(1, 1 / scale)
                     }
-                    x += max(1, 1 / scale)
+                    y += max(1, 1 / scale)
                 }
-                y += max(1, 1 / scale)
+                return found ? (dark, light) : nil
             }
-            return found ? (dark, light) : nil
+
+            // 场景亮度：面板左侧一条（面板外、mock 游戏画面）。
+            var sceneSum: CGFloat = 0, sceneCount = 0
+            var sx = max(2, panelFrame.minX - 40)
+            while sx < max(4, panelFrame.minX - 8) {
+                var sy = panelFrame.midY - 20
+                while sy < panelFrame.midY + 20 {
+                    if let c = pixel(CGPoint(x: sx, y: sy)) { sceneSum += luminance(c); sceneCount += 1 }
+                    sy += 2
+                }
+                sx += 2
+            }
+            let sceneLum = sceneCount > 0 ? sceneSum / CGFloat(sceneCount) : -1
+
+            let panelPoint = CGPoint(x: panelFrame.minX + 14, y: panelFrame.minY + 38)
+            guard let panelColor = pixel(panelPoint) else {
+                XCTFail("\(name)：面板底像素取不到 \(panelPoint)")
+                return nil
+            }
+            let panelLum = luminance(panelColor)
+            print(String(format: "CONTRAST[%s] scene=%.3f panel-bg=(%.3f,%.3f,%.3f) lum=%.3f at (%.1f,%.1f)",
+                         name, sceneLum, panelColor.r, panelColor.g, panelColor.b, panelLum, panelPoint.x, panelPoint.y))
+
+            var textElement: XCUIElement?
+            for element in app.staticTexts.allElementsBoundByIndex {
+                if element.exists && panelFrame.contains(element.frame)
+                    && element.frame.width > 8 && element.frame.height > 6 {
+                    textElement = element
+                    break
+                }
+            }
+            guard let text = textElement, let pair = darkestLightest(in: text.frame) else {
+                XCTFail("\(name)：面板里找不到可取样文字")
+                return nil
+            }
+            let panelContrast = contrast(pair.dark, panelLum)
+            let rowContrast = contrast(pair.dark, pair.light)
+            print(String(format: "CONTRAST[%s] text=%@ text-lum=%.3f row-bg-lum=%.3f panel-contrast=%.2f row-contrast=%.2f",
+                         name, text.label, pair.dark, pair.light, panelContrast, rowContrast))
+            return (sceneLum, panelContrast, rowContrast)
         }
 
-        // 场景亮度：面板左侧一条（面板外、mock 游戏画面）。
-        var sceneSum: CGFloat = 0, sceneCount = 0
-        var sx = max(2, panelFrame.minX - 40)
-        while sx < max(4, panelFrame.minX - 8) {
-            var sy = panelFrame.midY - 20
-            while sy < panelFrame.midY + 20 {
-                if let c = pixel(CGPoint(x: sx, y: sy)) { sceneSum += luminance(c); sceneCount += 1 }
-                sy += 2
-            }
-            sx += 2
-        }
-        let sceneLum = sceneCount > 0 ? sceneSum / CGFloat(sceneCount) : -1
-        print(String(format: "CONTRAST scene-luminance=%.3f (dark if <=0.20)", sceneLum))
-
-        // 面板底：面板内左上角空白（避开标题与按钮）。
-        let panelPoint = CGPoint(x: panelFrame.minX + 14, y: panelFrame.minY + 38)
-        guard let panelColor = pixel(panelPoint) else {
-            XCTFail("面板底像素取不到：\(panelPoint)")
+        relaunch(brightness: nil)
+        _ = sampleScene("default-0.32")
+        relaunch(brightness: "0.12")
+        guard let dark = sampleScene("dark-0.12") else {
+            XCTFail("暗场取样失败")
             return
         }
-        let panelLum = luminance(panelColor)
-        print(String(format: "CONTRAST panel-bg=(%.3f,%.3f,%.3f) lum=%.3f at (%.1f,%.1f)",
-                     panelColor.r, panelColor.g, panelColor.b, panelLum, panelPoint.x, panelPoint.y))
-
-        // 行：取面板里第一个可见的静态文字，框内最暗=文字、最亮=行底。
-        var textElement: XCUIElement?
-        for element in app.staticTexts.allElementsBoundByIndex {
-            if element.exists && panelFrame.contains(element.frame) && element.frame.width > 8 && element.frame.height > 6 {
-                textElement = element
-                break
-            }
-        }
-        guard let text = textElement, let pair = darkestLightest(in: text.frame) else {
-            XCTFail("面板里找不到可取样文字")
-            return
-        }
-        let panelContrast = contrast(pair.dark, panelLum)
-        let rowContrast = contrast(pair.dark, pair.light)
-        print(String(format: "CONTRAST text=%@ rect=%@ text-lum=%.3f row-bg-lum=%.3f panel-contrast=%.2f row-contrast=%.2f",
-                     text.label, String(describing: text.frame), pair.dark, pair.light, panelContrast, rowContrast))
-
-        if sceneLum >= 0 && sceneLum <= 0.20 {
-            XCTAssertGreaterThanOrEqual(panelContrast, 3.0,
-                                        "暗场面板文字对比度 \(String(format: "%.2f", panelContrast)):1 < 3:1")
+        print(String(format: "CONTRAST dark-scene=%.3f panel-contrast=%.2f row-contrast=%.2f（判据：≤0.20 时面板文字 ≥3:1）",
+                     dark.scene, dark.panelContrast, dark.rowContrast))
+        if dark.scene >= 0 && dark.scene <= 0.20 {
+            XCTAssertGreaterThanOrEqual(dark.panelContrast, 3.0,
+                                        "暗场面板文字对比度 \(String(format: "%.2f", dark.panelContrast)):1 < 3:1")
         } else {
-            print("CONTRAST NODATA dark-scene: 当前 mock 场景亮度 \(String(format: "%.3f", sceneLum))，不在 ≤0.2 暗场档；暗场判据不判")
+            print("CONTRAST NODATA dark-scene: 场景亮度 \(String(format: "%.3f", dark.scene)) 不在 ≤0.20 档，暗场判据不判")
         }
     }
 
