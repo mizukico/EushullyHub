@@ -784,6 +784,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
     private var dragFollowError: CGFloat = 0
     private var dragLink: CADisplayLink?
+    /// The pending button-up of a synthesised click; a new click cancels the old release.
+    private var pendingClickUp: DispatchWorkItem?
     /// True between touch-down and release; layout passes are ignored while it is set.
     private var dragging = false
     private var dragTargetOrigin: CGPoint?
@@ -2327,22 +2329,35 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         ome_input_key(code, 0)
     }
 
-    private func leftClick() {
+    /// ONS reads the mouse as a *state* (`set_pointer` / `set_mouse`) and derives down/up by diffing consecutive engine
+    /// ticks. Sending down and up in the same runloop therefore produces no click at all (#W1173). The pointer is
+    /// written first, then the button goes down, and the release waits at least one tick.
+    private func synthesizeClick(button: Int32, label: String) {
         let (x, y) = cursorPixels()
-        ome_input_pointer_move(x, y)
-        ome_input_mouse_button(0, 1, x, y)
-        ome_input_mouse_button(0, 0, x, y)
+        pendingClickUp?.cancel()
+        pendingClickUp = nil
+        ome_input_pointer_move(x, y)                       // 2. position strictly before the button
+        ome_input_mouse_button(button, 1, x, y)            // 1. down
+        let delay = max(1.0 / 60.0, 0.016)                 // 1. at least one 16–20 ms engine tick
+        let work = DispatchWorkItem {
+            ome_input_mouse_button(button, 0, x, y)        // up, on a later tick
+            NSLog("[ZControl] mouse click engine xy=(%d,%d) release after=%.1fms", x, y, delay * 1000)
+        }
+        pendingClickUp = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        NSLog("[ZControl] mouse click engine xy=(%d,%d) downTick=%.1fms button=%d", x, y, delay * 1000, button)
+    }
+
+    private func leftClick() {
+        synthesizeClick(button: 0, label: "left")
     }
 
     private func rightClick() {
         if let runtime {
-            runtime.rightClick()
+            runtime.rightClick()          // the runtime already holds the button for 55 ms
             return
         }
-        let (x, y) = cursorPixels()
-        ome_input_pointer_move(x, y)
-        ome_input_mouse_button(1, 1, x, y)
-        ome_input_mouse_button(1, 0, x, y)
+        synthesizeClick(button: 1, label: "right")
     }
 
     // MARK: - The entries that must stay (modifier, settings, exit)
@@ -2507,12 +2522,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         mouseLayer.onClick = { [weak self] point, duration, travel, taps in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
             self.moveCursor(to: point)
-            let (x, y) = self.cursorPixels()
-            NSLog("[ZControl] mouse click -> engine xy=(%d,%d) dt=%.0fms travel=%.1f tap=%d",
-                  x, y, duration * 1000, travel, taps)
-            ome_input_pointer_move(x, y)
-            ome_input_mouse_button(0, 1, x, y)
-            ome_input_mouse_button(0, 0, x, y)
+            NSLog("[ZControl] mouse tap dt=%.0fms travel=%.1f tap=%d", duration * 1000, travel, taps)
+            self.leftClick()
         }
         mouseLayer.onRightClick = { [weak self] point in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
@@ -2526,13 +2537,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         insertSubview(mouseLayer, at: 0)
     }
 
-    /// Places the virtual cursor at a point in the layer and tells the engine where it is.
+    /// Moves the virtual cursor by the finger's delta, scaled by the mouse speed: ZS is a trackpad, so only the movement
+    /// maps to the screen, not the absolute touch position (#W1173 4).
     private func moveCursor(to point: CGPoint) {
         let size = canvas()
         let fit = min(bounds.width / size.width, bounds.height / size.height)
         guard fit > 0 else { return }
-        cursorPoint = CGPoint(x: min(1, max(0, 0.5 + (point.x - bounds.midX) / (size.width * fit))),
-                              y: min(1, max(0, 0.5 + (point.y - bounds.midY) / (size.height * fit))))
+        let delta = CGPoint(x: point.x - lastMousePoint.x, y: point.y - lastMousePoint.y)
+        lastMousePoint = point
+        cursorPoint.x = min(1, max(0, cursorPoint.x + delta.x * speed.scale / (size.width * fit)))
+        cursorPoint.y = min(1, max(0, cursorPoint.y + delta.y * speed.scale / (size.height * fit)))
         layoutCursor()
         let (x, y) = cursorPixels()
         ome_input_pointer_move(x, y)
