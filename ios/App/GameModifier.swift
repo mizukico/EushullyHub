@@ -158,6 +158,16 @@ struct GameModifierView: View {
         return "#\(id)"
     }
 
+    /// The menu's entries, with the selected id appended when the catalogue does not list it: the old Picker had the same
+    /// fallback row, so a saved id outside the catalogue stays visible and selectable (review, 2026-12-07).
+    private func characterMenuItems(_ spec: CharacterModifierSpec) -> [(id: Int, title: String)] {
+        var items = sortedCharacters(spec).map { (id: $0.id, title: characterBadge($0)) }
+        if !items.contains(where: { $0.id == selectedCharId }) {
+            items.append((id: selectedCharId, title: "#\(selectedCharId)"))
+        }
+        return items
+    }
+
     var body: some View {
         if panelStyle { panelBody } else { formBody }
     }
@@ -202,7 +212,7 @@ struct GameModifierView: View {
                 ZPanelSection(title: "Party & characters") {
                     ZPanelMenuRow(label: "Character",
                                   selectionTitle: characterTitle(selectedCharId, charSpec),
-                                  items: sortedCharacters(charSpec).map { (id: $0.id, title: characterBadge($0)) },
+                                  items: characterMenuItems(charSpec),
                                   selection: $selectedCharId)
                     ZPanelStepperRow(label: "Character ID: #\(selectedCharId)",
                                      value: $selectedCharId,

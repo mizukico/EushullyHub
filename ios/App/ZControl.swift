@@ -577,8 +577,10 @@ enum ZPanelKit {
     static let inkCaption = Color(ZGlass.inkCaption)
     static let rowFill = Color(ZGlass.rowTint)
     static let fieldFill = Color(white: 1, opacity: 0.35)
-    static let corner: CGFloat = 16
-    static let rowMinHeight: CGFloat = ZControlSpec.metrics.cellHeight
+    /// The panel's visible row radius and row height, taken from its own constants (8.4 / 42.0): the palette's
+    /// `config` corner of 16 is clipped away by the layer mask, so the visible radius is `cellRadius`.
+    static let corner: CGFloat = ZControlSpec.cellRadius
+    static let rowMinHeight: CGFloat = ZControlSpec.metrics.actionButtonHeight
     static let padding: CGFloat = 10
     static let rowFont = Font.system(size: ZControlSpec.buttonTitleSize, weight: .medium)
     static let captionFont = Font.system(size: ZControlSpec.metrics.panelSectionFont, weight: .semibold)
@@ -591,7 +593,7 @@ struct ZPanelPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) { content }
+            VStack(alignment: .leading, spacing: 14) { content }
                 .padding(.horizontal, ZControlSpec.metrics.panelPaddingMeasured)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -607,11 +609,12 @@ struct ZPanelSection<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // The palette spaces a caption from its rows by 14 and the rows from each other by 8.
+        VStack(alignment: .leading, spacing: 14) {
             if let title {
                 Text(title).font(ZPanelKit.captionFont).foregroundColor(ZPanelKit.inkCaption)
             }
-            content
+            VStack(alignment: .leading, spacing: 8) { content }
         }
     }
 }
@@ -756,7 +759,7 @@ struct ZPanelTextFieldRow: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .background(ZPanelKit.fieldFill)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
         }
         .padding(.horizontal, ZPanelKit.padding)
         .padding(.vertical, 8)
@@ -797,7 +800,7 @@ struct ZPanelChip: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .background(ZPanelKit.fieldFill)
-                .clipShape(Capsule())
+                .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -2742,7 +2745,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         card.contentView.addSubview(titleLabel)
 
         let close = UIButton(type: .system)
-        close.setImage(ZControlSpec.symbolImage("xmark", pointSize: 20), for: .normal)
+        close.setImage(ZControlSpec.symbolImage("xmark", pointSize: ZControlSpec.metrics.panelCloseGlyph),
+                       for: .normal)
         close.tintColor = ZGlass.ink
         close.accessibilityLabel = HubLanguage.text("Close")
         close.accessibilityIdentifier = "zcontrol.card.close"
@@ -2755,18 +2759,21 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         content.view.backgroundColor = .clear
         content.overrideUserInterfaceStyle = .light
         card.contentView.addSubview(content.view)
+        // The panel's own insets, so the card's title and body start where the palette's do: title 20 from the top, the
+        // close button `panelPaddingMeasured` in from the edge, content flush left, 4 under the title, 16 above the bottom.
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor,
                                                 constant: ZControlSpec.metrics.panelPaddingMeasured),
-            titleLabel.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 14),
-            close.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -8),
+            titleLabel.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 20),
+            close.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor,
+                                            constant: -ZControlSpec.metrics.panelPaddingMeasured),
             close.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             close.widthAnchor.constraint(equalToConstant: 44),
             close.heightAnchor.constraint(equalToConstant: 44),
-            content.view.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 6),
-            content.view.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -6),
-            content.view.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 8),
-            content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -8)
+            content.view.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
+            content.view.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
+            content.view.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+            content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -16)
         ])
 
         pageCard = card
@@ -2811,7 +2818,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     @objc private func pageCardCloseTapped() { dismissPageCard(reason: "button") }
 
     /// Fades the card out and takes it out of the hierarchy: no transparent layer stays behind to eat touches.
-    private func dismissPageCard(reason: String) {
+    /// `consumed` says whether the dismissing tap was swallowed (it is for an outside tap on a settings card).
+    private func dismissPageCard(reason: String, consumed: Bool = false) {
         guard let card = pageCard else { return }
         let content = pageCardContent
         pageCard = nil
@@ -2826,7 +2834,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             content?.removeFromParent()
             card.removeFromSuperview()
             self?.updateProbe()
-            NSLog("[ZControl] card closed reason=%@ cards=%d", reason, self?.pageCardCount() ?? 0)
+            NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
+                  reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
         }
     }
 
@@ -3248,8 +3257,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                 return nil
             }
             if pageCard != nil {
-                DispatchQueue.main.async { [weak self] in self?.dismissPageCard(reason: "outside") }
-                return nil
+                // Closing a settings card swallows this tap: the user meant to dismiss the card, not to click the game.
+                DispatchQueue.main.async { [weak self] in
+                    self?.dismissPageCard(reason: "outside", consumed: true)
+                }
+                return self
             }
         }
         if ZControlOverlay.touchTrace {
