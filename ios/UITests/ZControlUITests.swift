@@ -1498,18 +1498,19 @@ final class ZControlUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 20), "手柄设置卡片没出现（zcontrol.card）：页面打开即崩或钩子没生效")
         Thread.sleep(forTimeInterval: 0.5)
         save("page-card-gamepad-top")
-        var save = app.buttons["Save profile"]
-        var reset = app.buttons["Reset profile"]
-        for _ in 0..<3 where !(save.exists && save.isHittable) {
+        // 注意：局部变量不能叫 save —— 会遮住 XCTestCase 的 save(_:) 截图方法（编译错误）。
+        var saveButton = app.buttons["Save profile"]
+        var resetButton = app.buttons["Reset profile"]
+        for _ in 0..<3 where !(saveButton.exists && saveButton.isHittable) {
             card.swipeUp()
             Thread.sleep(forTimeInterval: 0.4)
-            save = app.buttons["Save profile"]
-            reset = app.buttons["Reset profile"]
+            saveButton = app.buttons["Save profile"]
+            resetButton = app.buttons["Reset profile"]
         }
         save("page-card-gamepad-bottom")
-        XCTAssertTrue(save.exists && save.isHittable,
+        XCTAssertTrue(saveButton.exists && saveButton.isHittable,
                       "滚 3 次仍找不到可点的 Save profile（手柄页约 4.6 屏，滚动可能没生效）")
-        XCTAssertTrue(reset.exists, "滚到底仍找不到 Reset profile")
+        XCTAssertTrue(resetButton.exists, "滚到底仍找不到 Reset profile")
         closePageCardOutside(card, name: "page-card-gamepad")
     }
 
