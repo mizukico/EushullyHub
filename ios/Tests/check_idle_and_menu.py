@@ -76,39 +76,30 @@ def main() -> int:
         problems.append("expanded forces alpha 1: markBarActive does not cancel the running timer")
 
 
-    # 4. the sheet host: ink title on the light card, light appearance, and no nested navigation view in the sheets
-    host = function_body(text, "final class ZGlassSheetHost")
-    if "titleLabel.textColor = ZGlass.ink" not in host:
-        problems.append("sheet title is ink: the glass host title is not ink")
-    if "overrideUserInterfaceStyle = .light" not in host:
-        problems.append("sheet uses the light appearance: the glass host does not force the light style")
-    # A sheet that pushes anything needs a navigation container, and that container must hide the native bar so the
-    # host's white title stays the only one (#W736 2). A sheet with no NavigationLink must not add a container.
-    for signature, name in (("private struct ZModifierSheet: View", "modifier"),
-                            ("private struct ZGamepadSheet: View", "gamepad")):
-        body = struct_body(text, signature)
-        code = "\n".join(line for line in body.splitlines() if not line.strip().startswith("//"))
-        has_container = "NavigationStack" in code or "NavigationView" in code
-        hides_bar = "navigationBarHidden" in code or ".toolbar(.hidden, for: .navigationBar)" in code
-        if "GlassReadable()" not in code:
-            problems.append(f"sheet content readable: the {name} sheet lost GlassReadable()")
-        if "NavigationLink" in code and not has_container:
-            problems.append(f"navigation container present: the {name} sheet pushes but has no NavigationStack/View")
-        if has_container and not hides_bar:
-            problems.append(f"native bar hidden: the {name} sheet shows the system navigation bar")
-
-
-    # 5. the sheet self-test entry is inert without -ZControlSelfTest
-    hook = function_body(text, "func openSheetForSelfTest(")
-    if "-ZControlSelfTest" not in hook:
-        problems.append("sheet selftest is gated: openSheetForSelfTest does not check -ZControlSelfTest")
-
-
-    # 6. the sheet host gives the content a real height and logs its frame
-    if "greaterThanOrEqualToConstant" not in host:
-        problems.append("sheet content has height: the hosting view can collapse to zero height")
-    if "sheet host card=%@" not in text:
-        problems.append("sheet frames are logged: no [ZControl] sheet host log line")
+    # 4. the secondary pages are overlay cards (user 2026-12-07): same light glass as the panel, an ink title, a close
+    # button, an outside tap that dismisses them, and a view that is really removed when they close. They are not sheets.
+    card = function_body(text, "private func presentPageCard(")
+    if "ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)" not in card:
+        problems.append("card uses the panel glass: presentPageCard does not build on lightPanelTint")
+    if "titleLabel.textColor = ZGlass.ink" not in card:
+        problems.append("card title is ink: the card title is not ink")
+    if "zcontrol.card.close" not in card:
+        problems.append("card close button: no zcontrol.card.close identifier")
+    if "layoutPageCard()" not in card:
+        problems.append("card is laid out: presentPageCard never places its card")
+    if "ZControlSpec.metrics.panelRadiusMeasured" not in function_body(text, "private func layoutPageCard("):
+        problems.append("card radius: the card does not use the panel radius")
+    dismiss = function_body(text, "private func dismissPageCard(")
+    if "removeFromSuperview()" not in dismiss or "removeFromParent()" not in dismiss:
+        problems.append("card leaves no view: dismissPageCard does not remove the card and its controller")
+    if "outside" not in text:
+        problems.append("card closes on an outside tap: no outside dismissal in hitTest")
+    # No page sheet may come back: neither the hosting class nor its presentation call may exist.
+    for gone in ("final class ZGlassSheetHost", "private func presentGlassSheet(", "sheetPresentationController"):
+        if gone in text:
+            problems.append(f"page sheet removed: {gone} is still in the control layer")
+    if "sheet host card=%@" in text:
+        problems.append("sheet diagnostics removed: the old sheet layout log is still here")
 
 
     # 7. the slot editor is a page inside the card, not a presented sheet
@@ -140,11 +131,11 @@ def main() -> int:
         problems.append("slot row is fully tappable: contentShape is missing")
 
 
-    # 8. the sheet is warmed before its first present, and both the present and the first frame are timed
-    if "sheet first frame ms=" not in text:
-        problems.append("sheet latency is measured: no first-frame log line")
-    if "func warmUp(" not in text:
-        problems.append("sheet is warmed: warmUp is missing")
+    # 8. the card's open time is measured on the app side (the acceptance reads it as the ≤120 ms first frame)
+    if "card open title=%@" not in text or "first=%.1fms" not in text:
+        problems.append("card latency is measured: no [ZControl] card open … first= log line")
+    if "card closed reason=%@" not in text:
+        problems.append("card close is observed: no card closed log line")
 
     # 9. the drag is display-link driven, rasterised while dragging, and reports frame intervals
     drag = function_body(text, "@objc private func onBarDrag(")

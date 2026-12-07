@@ -106,6 +106,9 @@ struct GameModifierView: View {
     @Environment(\.locale) private var locale
     let game: InstalledGame
     var live = false
+    /// The control layer's page card draws its own glass and rows, so this page renders with the panel's row style there
+    /// instead of a system Form (user 2026-12-07). The library page keeps the Form.
+    var panelStyle = false
     @State private var speed = 1.0
     @State private var encoding = 0
     @State private var address = ""
