@@ -763,8 +763,9 @@ final class ZGuideView: UIView {
         }
         for view in scroll.subviews { view.removeFromSuperview() }
         let url = imageUrls[imageIndex]
-        guard verifyDocument(url),
-              let image = ZTimed("image decode \(url.lastPathComponent)") { UIImage(contentsOfFile: url.path) } else {
+        // Evaluated before the guard: a trailing closure inside a guard condition parses its brace as the else block.
+        let decoded = ZTimed("image decode \(url.lastPathComponent)") { UIImage(contentsOfFile: url.path) }
+        guard verifyDocument(url), let image = decoded else {
             showMessage(HubLanguage.text("Image could not be opened"))
             return
         }
@@ -797,7 +798,9 @@ final class ZGuideView: UIView {
 
     /// PDF: one continuous vertical column with normal inertia, lazy per-page rendering and pinch zoom (#W1142 3).
     private func renderPDF(_ url: URL) {
-        guard let document = ZTimed("pdf parse \(url.lastPathComponent)") { PDFDocument(url: url) } else {
+        // Same rule: no trailing closure inside a guard condition.
+        let parsed = ZTimed("pdf parse \(url.lastPathComponent)") { PDFDocument(url: url) }
+        guard let document = parsed else {
             showMessage(HubLanguage.text("PDF could not be opened"))
             return
         }
