@@ -1501,8 +1501,15 @@ final class ZControlUITests: XCTestCase {
         // 注意：局部变量不能叫 save —— 会遮住 XCTestCase 的 save(_:) 截图方法（编译错误）。
         var saveButton = app.buttons["Save profile"]
         var resetButton = app.buttons["Reset profile"]
-        for _ in 0..<3 where !(saveButton.exists && saveButton.isHittable) {
-            card.swipeUp()
+        for attempt in 0..<3 where !(saveButton.exists && saveButton.isHittable) {
+            // 每次滑之前重查一次：卡片在页面重建后旧的 XCUIElement 会失效（上一轮报 No matches found）。
+            let fresh = element("zcontrol.card")
+            guard fresh.exists else {
+                saveHierarchy("page-card-gamepad-vanished-\(attempt)")
+                XCTFail("第 \(attempt + 1) 次滚动前 zcontrol.card 已从无障碍树消失（页面重建或卡片被关掉）")
+                return
+            }
+            fresh.swipeUp()
             Thread.sleep(forTimeInterval: 0.4)
             saveButton = app.buttons["Save profile"]
             resetButton = app.buttons["Reset profile"]
