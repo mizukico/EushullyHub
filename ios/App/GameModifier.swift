@@ -107,8 +107,6 @@ struct GameModifierView: View {
     let game: InstalledGame
     var live = false
     /// The control layer's page card draws its own glass and rows, so this page renders with the panel's row style there
-    /// instead of a system Form (user 2026-12-07). The library page keeps the Form.
-    var panelStyle = false
     @State private var speed = 1.0
     @State private var encoding = 0
     @State private var address = ""
@@ -152,128 +150,9 @@ struct GameModifierView: View {
         return parts.joined(separator: " ")
     }
 
-    /// The menu row's title for the selected character: its badge when the catalogue knows it, the raw id otherwise.
-    private func characterTitle(_ id: Int, _ spec: CharacterModifierSpec) -> String {
-        if let entry = spec.characters.first(where: { $0.id == id }) { return characterBadge(entry) }
-        return "#\(id)"
-    }
-
-    /// The menu's entries, with the selected id appended when the catalogue does not list it: the old Picker had the same
-    /// fallback row, so a saved id outside the catalogue stays visible and selectable (review, 2026-12-07).
-    private func characterMenuItems(_ spec: CharacterModifierSpec) -> [(id: Int, title: String)] {
-        var items = sortedCharacters(spec).map { (id: $0.id, title: characterBadge($0)) }
-        if !items.contains(where: { $0.id == selectedCharId }) {
-            items.append((id: selectedCharId, title: "#\(selectedCharId)"))
-        }
-        return items
-    }
-
-    var body: some View {
-        if panelStyle { panelBody } else { formBody }
-    }
-
-    /// The in-game page in the panel's own row language (user, 2026-12-07): every control and binding of the Form below
-    /// is kept, only the container and the row shapes changed. The library page keeps the Form.
-    @ViewBuilder private var panelBody: some View {
-        ZPanelPage {
-            ZPanelSection(title: "Game speed") {
-                ZPanelSliderRow(label: "Speed",
-                                value: speed.formatted(.number.precision(.fractionLength(0...2))) + "×",
-                                amount: Binding(get: { speed }, set: { value in
-                                    guard value != speed else { return }
-                                    speed = value
-                                    UserDefaults.standard.set(value, forKey: GameOptions.speedKey(game.id))
-                                    if live { ome_set_speed(Float(value)) }
-                                }),
-                                range: 0.5...8,
-                                step: 0.05)
-            }
-            if !presets.isEmpty {
-                ZPanelSection(title: "Modifier presets") {
-                    ForEach(presets) { preset in
-                        ZPanelValueRow(title: preset.label(locale),
-                                       detail: preset.displayAddress
-                                           + (values[preset.address].map { " = \($0)" } ?? "")) {
-                            HStack(spacing: 6) {
-                                ZPanelChip(title: HubLanguage.text("Read")) {
-                                    access(preset.address) { values[preset.address] = $0 }
-                                }
-                                ForEach(preset.quickValues, id: \.self) { value in
-                                    ZPanelChip(title: value.formatted()) {
-                                        access(preset.address, write: value) { values[preset.address] = $0 }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if let charSpec {
-                ZPanelSection(title: "Party & characters") {
-                    ZPanelMenuRow(label: "Character",
-                                  selectionTitle: characterTitle(selectedCharId, charSpec),
-                                  items: characterMenuItems(charSpec),
-                                  selection: $selectedCharId)
-                    ZPanelStepperRow(label: "Character ID: #\(selectedCharId)",
-                                     value: $selectedCharId,
-                                     range: charSpec.minCharId...charSpec.maxCharId)
-                    ForEach(charSpec.stats) { stat in
-                        let targetAddr = stat.address(for: selectedCharId)
-                        ZPanelValueRow(title: stat.label(locale),
-                                       detail: stat.displayAddress(for: selectedCharId)
-                                           + (values[targetAddr].map { " = \($0)" } ?? "")) {
-                            HStack(spacing: 6) {
-                                ZPanelChip(title: HubLanguage.text("Read")) {
-                                    access(targetAddr) { values[targetAddr] = $0 }
-                                }
-                                ForEach(stat.quickValues, id: \.self) { value in
-                                    ZPanelChip(title: value.formatted()) {
-                                        access(targetAddr, write: value) { values[targetAddr] = $0 }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if presets.isEmpty && charSpec == nil {
-                ZPanelSection(title: nil) {
-                    ZPanelRow(label: "No modifier entries are defined for this game yet.") { EmptyView() }
-                    ZPanelRow(label: "Game speed above is always available.") { EmptyView() }
-                }
-            }
-            ZPanelSection(title: "Custom global variable") {
-                ZPanelTextFieldRow(label: "Address", placeholder: "Address (hex or decimal)", text: $address)
-                ZPanelTextFieldRow(label: "Value", placeholder: "Value (integer)", text: $input,
-                                   keyboard: .numbersAndPunctuation)
-                HStack(spacing: 6) {
-                    ZPanelChip(title: HubLanguage.text("Read")) {
-                        guard let parsed = parsedAddress else { failed = true; return }
-                        access(parsed) { input = String($0); values[parsed] = $0 }
-                    }
-                    ZPanelChip(title: HubLanguage.text("Write")) {
-                        guard let parsed = parsedAddress,
-                              let value = Int64(input.trimmingCharacters(in: .whitespacesAndNewlines))
-                        else { failed = true; return }
-                        access(parsed, write: value) { values[parsed] = $0 }
-                    }
-                }
-            }
-        }
-        .disabled(busy)
-        .alert("Operation failed", isPresented: $failed) { Button("OK", role: .cancel) {} }
-        .onAppear {
-            speed = GameOptions.speed(game.id)
-            encoding = GameOptions.encoding(game.id)
-            if let charSpec {
-                selectedCharId = charSpec.characters.first?.id ?? charSpec.minCharId
-                if live { refreshPartyState(charSpec) }
-            }
-        }
-        .onChange(of: selectedCharId) { newId in
-            if live, let charSpec { refreshCharacterStats(charSpec, charId: newId) }
-        }
-    }
+    /// The library page's own view: the in-game page is native UIKit now (`ZModifierPageViewController`), so this Form
+    /// is only ever used by the game library (user, 2026-12-07).
+    var body: some View { formBody }
 
     /// The library page keeps the system Form it has always had.
     @ViewBuilder private var formBody: some View {

@@ -102,34 +102,27 @@ def main() -> int:
         problems.append("sheet diagnostics removed: the old sheet layout log is still here")
 
 
-    # 7. the slot editor is a page inside the card, not a presented sheet
-    pad = (SOURCE.parent / "GamepadProfile.swift").read_text(encoding="utf-8")
-    for needle, label in (('accessibilityIdentifier("action-editor")', "slot editor is in the card"),
-                          ('identifier: "action-editor-back"', "slot editor can go back"),
-                          ("editingSlot = SlotEdit(id: slot)", "slot row opens the editor")):
-        if needle not in pad:
+    # 7. the control layer's two pages are native UIKit now (user 2026-12-07): no SwiftUI hosting in that path, and the
+    # slot editor is a page inside the card rather than a presented sheet.
+    native = (SOURCE.parent / "ZPanelPages.swift").read_text(encoding="utf-8")
+    control = (SOURCE.parent / "ZControl.swift").read_text(encoding="utf-8")
+    if "UIHostingController(" in native:
+        problems.append("pages are native: ZPanelPages.swift still hosts SwiftUI")
+    for call in ("content: ZModifierPageViewController(game: game)", "content: ZGamepadPageViewController("):
+        if call not in control:
+            problems.append(f"pages are native: ZControl does not open the native page ({call})")
+    for needle, label in (('view.accessibilityIdentifier = "action-editor"', "slot editor is in the card"),
+                          ('row.accessibilityIdentifier = "action-editor-back"', "slot editor can go back"),
+                          ("editingSlot = slot", "slot row opens the editor"),
+                          ("slot tap id=%@", "slot taps are logged")):
+        if needle not in native:
             problems.append(f"{label}: missing {needle}")
-    if ".sheet(item: $editingSlot)" in pad:
-        problems.append("slot editor is in the card: it still presents a sheet")
-
-
-    if "struct SlotEditorPage" not in pad:
-        problems.append("slot editor is its own page: SlotEditorPage is missing")
-    if '.id(editingSlot?.id ?? "slot-list")' not in pad:
-        problems.append("slot editor page switches identity: the explicit .id is missing")
-    if "slot editor open id=%@" not in pad:
-        problems.append("slot editor logs its branch: the open log line is missing")
-
-
-    if 'ZPanelSection(title: "Bindings") { slotRows }' not in pad:
+    if "ZPanelSectionView(title: HubLanguage.text(\"Bindings\"), rows: slotRows())" not in native:
         problems.append("slot rows stay enabled: the bindings section is missing")
-    if "configuration.disabled" in pad and "ZPanelSection(title: \"Bindings\")" not in pad:
-        problems.append("slot rows stay enabled: the bindings are inside the disabled configuration")
-    if "slot tap id=%@" not in pad:
-        problems.append("slot taps are logged: the immediate tap log is missing")
-    if ".contentShape(Rectangle())" not in pad:
-        problems.append("slot row is fully tappable: contentShape is missing")
-
+    if "heightAnchor.constraint(greaterThanOrEqualToConstant: ZPanelUI.rowMinHeight)" not in native:
+        problems.append("slot row is fully tappable: the row has no minimum touch height")
+    if ".sheet(item: $editingSlot)" in native:
+        problems.append("slot editor is in the card: it still presents a sheet")
 
     # 8. the card's open time is measured on the app side (the acceptance reads it as the ≤120 ms first frame)
     if "card open title=%@" not in text or "first=%.1fms" not in text:

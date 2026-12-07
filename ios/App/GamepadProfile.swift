@@ -130,6 +130,42 @@ struct SlotEdit: Identifiable {
 }
 
 #if os(iOS)
+func axisText(_ mode: PadAxisMode) -> String {
+    switch mode {
+    case .none: return HubLanguage.text("None")
+    case .cursor: return HubLanguage.text("Mouse cursor")
+    case .arrows: return HubLanguage.text("Arrow keys")
+    case .wasd: return "WASD"
+    case .wheel: return HubLanguage.text("Scroll")
+    case .joystick: return "Joystick"
+    }
+}
+
+func shapeText(_ shape: PadControl.Shape) -> String {
+    switch shape {
+    case .round: return HubLanguage.text("Round")
+    case .square: return HubLanguage.text("Square")
+    case .pill: return HubLanguage.text("Pill")
+    }
+}
+
+func kindText(_ kind: PadAction.Kind) -> String {
+    switch kind {
+    case .none: return HubLanguage.text("None")
+    case .key: return HubLanguage.text("Key")
+    case .combination: return HubLanguage.text("Key combination")
+    case .mouse: return HubLanguage.text("Mouse button")
+    case .wheel: return HubLanguage.text("Scroll")
+    case .joyButton: return HubLanguage.text("Gamepad button")
+    case .skip: return HubLanguage.text("Ctrl skip")
+    case .menu: return HubLanguage.text("Game menu")
+    case .toggleTouch: return HubLanguage.text("Toggle touch controls")
+    case .toggleCursor: return HubLanguage.text("Toggle cursor")
+    case .screenshot: return HubLanguage.text("Screenshot")
+    }
+}
+
+
 /// One slot's editor, as a page of its own: a distinct type forces SwiftUI to build a new view when the page switches
 /// (#W1051 2).
 struct SlotEditorPage: View {
@@ -138,11 +174,14 @@ struct SlotEditorPage: View {
     let onBack: () -> Void
 
     var body: some View {
-        ZPanelPage {
-            ZPanelSection(title: nil) {
-                ZPanelButtonRow(title: "Back", identifier: "action-editor-back") { onBack() }
+        Form {
+            Section {
+                Button(action: onBack) {
+                    Label(HubLanguage.text("Back"), systemImage: "chevron.left")
+                }
+                .accessibilityIdentifier("action-editor-back")
             }
-            ZPanelSection(title: LocalizedStringKey(slot)) {
+            Section(slot) {
                 ActionEditor(action: $action)
             }
         }
@@ -183,26 +222,25 @@ struct GamepadSettingsView: View {
     }
 
     private var list: some View {
-        ZPanelPage {
+        Form {
             if let gameID {
-                ZPanelSection(title: nil) {
-                    ZPanelToggleRow(label: "Use per-game profile", isOn: $usesOverride)
-                        .onChange(of: usesOverride) { enabled in
-                            if enabled {
-                                GamepadProfiles.save(profile, for: gameID)
-                            } else {
-                                GamepadProfiles.reset(gameID)
-                                profile = GamepadProfiles.load(nil)
-                            }
-                            onSave?()
+                Toggle("Use per-game profile", isOn: $usesOverride)
+                    .onChange(of: usesOverride) { enabled in
+                        if enabled {
+                            GamepadProfiles.save(profile, for: gameID)
+                        } else {
+                            GamepadProfiles.reset(gameID)
+                            profile = GamepadProfiles.load(nil)
                         }
-                }
+                        onSave?()
+                    }
             }
             configuration.disabled(gameID != nil && !usesOverride)
             // Bindings stay editable even when the per-game override is off (they then edit the shared profile):
             // a disabled row is indistinguishable from a broken tap (#W1062).
-            ZPanelSection(title: "Bindings") { slotRows }
+            Section("Bindings") { slotRows }
         }
+
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -219,22 +257,13 @@ struct GamepadSettingsView: View {
                 NSLog("[ZControl] slot tap id=%@", slot)
                 editingSlot = SlotEdit(id: slot)
             } label: {
-                HStack(spacing: 8) {
+                HStack {
                     Text(slot)
-                        .font(ZPanelKit.rowFont)
-                        .foregroundColor(ZPanelKit.ink)
-                    Spacer(minLength: 8)
-                    Text(slotSummary(slot))
-                        .font(ZPanelKit.valueFont)
-                        .foregroundColor(ZPanelKit.inkSecondary)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(ZPanelKit.inkSecondary)
+                    Spacer()
+                    Text(slotSummary(slot)).foregroundColor(.secondary)
+                    Image(systemName: "chevron.right").font(.footnote).foregroundColor(.secondary)
                 }
-                .padding(.horizontal, ZPanelKit.padding)
-                .frame(minHeight: ZPanelKit.rowMinHeight)
-                .background(ZPanelKit.rowFill)
-                .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -247,68 +276,59 @@ struct GamepadSettingsView: View {
 
     private var configuration: some View {
         Group {
-            ZPanelSection(title: "Touch layout") {
-                ZPanelToggleRow(label: "Show virtual controls", isOn: $profile.touchEnabled)
-                ZPanelSliderRow(label: "Opacity", value: panelNumber(profile.opacity),
-                                amount: $profile.opacity, range: 0.15...1)
-                ZPanelSliderRow(label: "Size", value: panelNumber(profile.scale),
-                                amount: $profile.scale, range: 0.5...1.5)
-                ZPanelChipsRow(title: "Layout presets") {
-                    HStack(spacing: 6) {
-                        ZPanelChip(title: HubLanguage.text("Visual novel")) {
-                            profile.controls = GamepadProfile.visualNovel
-                        }
-                        ZPanelChip(title: "RPG") { profile.controls = GamepadProfile.rpg }
-                        ZPanelChip(title: HubLanguage.text("Empty layout")) { profile.controls = [] }
-                    }
+            Section("Touch layout") {
+                Toggle("Show virtual controls", isOn: $profile.touchEnabled)
+                Slider(value: $profile.opacity, in: 0.15...1) { Text("Opacity") }
+                Slider(value: $profile.scale, in: 0.5...1.5) { Text("Size") }
+                Menu("Layout presets") {
+                    Button("Visual novel") { profile.controls = GamepadProfile.visualNovel }
+                    Button("RPG") { profile.controls = GamepadProfile.rpg }
+                    Button("Empty layout") { profile.controls = [] }
                 }
-                ZPanelCanvasRow(title: "Preview") { preview }
-                ZPanelButtonRow(title: "Add button") {
+                preview
+                Button("Add button") {
                     let button = PadControl(title: "A", x: 0.5, y: 0.5, action: .key(13))
                     profile.controls.append(button)
                     selected = button.id
                 }
-                ZPanelButtonRow(title: "Add directional control") {
+                Button("Add directional control") {
                     let button = PadControl(title: "＋", x: 0.5, y: 0.65, axis: .arrows)
                     profile.controls.append(button)
                     selected = button.id
                 }
                 if let id = selected, let index = profile.controls.firstIndex(where: { $0.id == id }) {
                     controlEditor($profile.controls[index])
-                    // Destructive, in the panel's red ink so it cannot be hit by accident among the plain rows.
-                    ZPanelButtonRow(title: "Remove control", destructive: true) {
+                    Button("Remove control", role: .destructive) {
                         profile.controls.removeAll { $0.id == id }
                         selected = nil
                     }
                 }
             }
-            ZPanelSection(title: "Physical controller") {
-                ZPanelToggleRow(label: "Enable controller", isOn: $profile.controllerEnabled)
-                ZPanelToggleRow(label: "Swap A/B and X/Y", isOn: $profile.swapFaceButtons)
-                ZPanelToggleRow(label: "Controller rumble", isOn: Binding(
+            Section("Physical controller") {
+                Toggle("Enable controller", isOn: $profile.controllerEnabled)
+                Toggle("Swap A/B and X/Y", isOn: $profile.swapFaceButtons)
+                Toggle("Controller rumble", isOn: Binding(
                     get: { profile.rumbleEnabled ?? false },
                     set: { profile.rumbleEnabled = $0 }
                 ))
-                ZPanelChoiceRow(label: "Left stick", selectionTitle: axisText(profile.stick),
-                                options: PadAxisMode.allCases.map { (value: $0, title: axisText($0)) },
-                                selection: $profile.stick)
-                ZPanelChoiceRow(label: "Right stick", selectionTitle: axisText(profile.rightStick),
-                                options: PadAxisMode.allCases.map { (value: $0, title: axisText($0)) },
-                                selection: $profile.rightStick)
-                ZPanelChoiceRow(label: "D-pad", selectionTitle: axisText(profile.dpad),
-                                options: PadAxisMode.allCases.map { (value: $0, title: axisText($0)) },
-                                selection: $profile.dpad)
-                ZPanelSliderRow(label: "Dead zone", value: panelNumber(profile.deadZone),
-                                amount: $profile.deadZone, range: 0...0.85)
-                ZPanelSliderRow(label: "Cursor speed", value: panelNumber(profile.cursorSpeed),
-                                amount: $profile.cursorSpeed, range: 0.2...3)
+                Picker("Left stick", selection: $profile.stick) {
+                    ForEach(PadAxisMode.allCases, id: \.self) { Text(axisTitle($0)).tag($0) }
+                }
+                Picker("Right stick", selection: $profile.rightStick) {
+                    ForEach(PadAxisMode.allCases, id: \.self) { Text(axisTitle($0)).tag($0) }
+                }
+                Picker("D-pad", selection: $profile.dpad) {
+                    ForEach(PadAxisMode.allCases, id: \.self) { Text(axisTitle($0)).tag($0) }
+                }
+                Slider(value: $profile.deadZone, in: 0...0.85) { Text("Dead zone") }
+                Slider(value: $profile.cursorSpeed, in: 0.2...3) { Text("Cursor speed") }
             }
-            ZPanelSection(title: nil) {
-                ZPanelButtonRow(title: "Save profile") {
+            Section {
+                Button("Save profile") {
                     GamepadProfiles.save(profile, for: gameID)
                     onSave?()
                 }
-                ZPanelButtonRow(title: "Reset profile", destructive: true) {
+                Button("Reset profile", role: .destructive) {
                     GamepadProfiles.reset(gameID)
                     profile = GamepadProfiles.load(gameID)
                     if gameID != nil { usesOverride = false }
@@ -316,11 +336,6 @@ struct GamepadSettingsView: View {
                 }
             }
         }
-    }
-
-    /// Two decimals, the way the palette prints its own values.
-    private func panelNumber(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(2)))
     }
 
     /// What a slot currently does, shown on its row.
@@ -360,59 +375,33 @@ struct GamepadSettingsView: View {
     }
 
     @ViewBuilder private func controlEditor(_ control: Binding<PadControl>) -> some View {
-        ZPanelTextFieldRow(label: "Button label", placeholder: "Label", text: control.title)
-        ZPanelToggleRow(label: "Visible", isOn: control.visible)
-        ZPanelSliderRow(label: "Size", value: panelNumber(control.wrappedValue.scale),
-                        amount: control.scale, range: 0.5...2.0)
-        ZPanelSliderRow(label: "Opacity", value: panelNumber(control.wrappedValue.opacity),
-                        amount: control.opacity, range: 0.15...1)
-        ZPanelChoiceRow(label: "Shape", selectionTitle: shapeText(control.wrappedValue.shape),
-                        options: PadControl.Shape.allCases.map { (value: $0, title: shapeText($0)) },
-                        selection: control.shape)
+        TextField("Button label", text: control.title)
+        Toggle("Visible", isOn: control.visible)
+        Slider(value: control.scale, in: 0.5...2.0) { Text("Size") }
+        Slider(value: control.opacity, in: 0.15...1) { Text("Opacity") }
+        Picker("Shape", selection: control.shape) {
+            Text("Round").tag(PadControl.Shape.round)
+            Text("Square").tag(PadControl.Shape.square)
+            Text("Pill").tag(PadControl.Shape.pill)
+        }
         if control.wrappedValue.axis != nil {
-            ZPanelChoiceRow(label: "Movement",
-                            selectionTitle: axisText(control.wrappedValue.axis ?? .none),
-                            options: PadAxisMode.allCases.map { (value: $0, title: axisText($0)) },
-                            selection: Binding(get: { control.wrappedValue.axis ?? .none },
-                                               set: { control.wrappedValue.axis = $0 }))
+            Picker("Movement", selection: control.axis) {
+                ForEach(PadAxisMode.allCases, id: \.self) { Text(axisTitle($0)).tag(Optional($0)) }
+            }
         } else {
             ActionEditor(action: control.action)
         }
     }
 }
 
-private func axisText(_ mode: PadAxisMode) -> String {
+private func axisTitle(_ mode: PadAxisMode) -> LocalizedStringKey {
     switch mode {
-    case .none: return HubLanguage.text("None")
-    case .cursor: return HubLanguage.text("Mouse cursor")
-    case .arrows: return HubLanguage.text("Arrow keys")
+    case .none: return "None"
+    case .cursor: return "Mouse cursor"
+    case .arrows: return "Arrow keys"
     case .wasd: return "WASD"
-    case .wheel: return HubLanguage.text("Scroll")
+    case .wheel: return "Scroll"
     case .joystick: return "Joystick"
-    }
-}
-
-private func shapeText(_ shape: PadControl.Shape) -> String {
-    switch shape {
-    case .round: return HubLanguage.text("Round")
-    case .square: return HubLanguage.text("Square")
-    case .pill: return HubLanguage.text("Pill")
-    }
-}
-
-private func kindText(_ kind: PadAction.Kind) -> String {
-    switch kind {
-    case .none: return HubLanguage.text("None")
-    case .key: return HubLanguage.text("Key")
-    case .combination: return HubLanguage.text("Key combination")
-    case .mouse: return HubLanguage.text("Mouse button")
-    case .wheel: return HubLanguage.text("Scroll")
-    case .joyButton: return HubLanguage.text("Gamepad button")
-    case .skip: return HubLanguage.text("Ctrl skip")
-    case .menu: return HubLanguage.text("Game menu")
-    case .toggleTouch: return HubLanguage.text("Toggle touch controls")
-    case .toggleCursor: return HubLanguage.text("Toggle cursor")
-    case .screenshot: return HubLanguage.text("Screenshot")
     }
 }
 
@@ -424,43 +413,42 @@ private struct ActionEditor: View {
     }
 
     var body: some View {
-        ZPanelSection(title: nil) {
-            ZPanelChoiceRow(label: "Action", selectionTitle: kindText(action.kind),
-                            options: PadAction.Kind.allCases.map { (value: $0, title: kindText($0)) },
-                            selection: actionKind)
-            switch action.kind {
-            case .key, .combination:
-                ZPanelStepperRow(label: "Code", value: Int32Stepper($action.code), range: 0...255)
-                if action.kind == .combination {
-                    ZPanelStepperRow(label: "Modifier key code", value: Int32Stepper($action.modifier), range: 0...255)
-                }
-            case .joyButton:
-                ZPanelStepperRow(label: "Code", value: Int32Stepper($action.code), range: 0...31)
-            case .mouse:
-                ZPanelChoiceRow(label: "Mouse button",
-                                selectionTitle: action.code == 2 ? HubLanguage.text("Right") : HubLanguage.text("Left"),
-                                options: [(value: Int32(1), title: HubLanguage.text("Left")),
-                                          (value: Int32(2), title: HubLanguage.text("Right"))],
-                                selection: $action.code)
-            case .wheel:
-                ZPanelChoiceRow(label: "Scroll",
-                                selectionTitle: action.code < 0 ? HubLanguage.text("Down") : HubLanguage.text("Up"),
-                                options: [(value: Int32(1), title: HubLanguage.text("Up")),
-                                          (value: Int32(-1), title: HubLanguage.text("Down"))],
-                                selection: $action.code)
-            case .none, .skip, .menu, .toggleTouch, .toggleCursor, .screenshot:
-                EmptyView()
-            }
-            if [.key, .combination, .mouse, .joyButton, .skip].contains(action.kind) {
-                ZPanelToggleRow(label: "Latch on press", isOn: $action.toggle)
-            }
+        Picker("Action", selection: actionKind) {
+            Text("None").tag(PadAction.Kind.none)
+            Text("Key").tag(PadAction.Kind.key)
+            Text("Key combination").tag(PadAction.Kind.combination)
+            Text("Mouse button").tag(PadAction.Kind.mouse)
+            Text("Scroll").tag(PadAction.Kind.wheel)
+            Text("Gamepad button").tag(PadAction.Kind.joyButton)
+            Text("Ctrl skip").tag(PadAction.Kind.skip)
+            Text("Game menu").tag(PadAction.Kind.menu)
+            Text("Toggle touch controls").tag(PadAction.Kind.toggleTouch)
+            Text("Toggle cursor").tag(PadAction.Kind.toggleCursor)
+            Text("Screenshot").tag(PadAction.Kind.screenshot)
         }
-    }
-
-    /// The steppers work in `Int`; the model keeps `Int32`, so the two sides are bridged here.
-    private func Int32Stepper(_ source: Binding<Int32>) -> Binding<Int> {
-        Binding(get: { Int(source.wrappedValue) },
-                set: { source.wrappedValue = Int32(min(255, max(0, $0))) })
+        switch action.kind {
+        case .key, .combination:
+            Stepper(value: $action.code, in: 0...255) { Text("Code") + Text(" \(action.code)") }
+            if action.kind == .combination {
+                Stepper(value: $action.modifier, in: 0...255) { Text("Modifier key code") + Text(" \(action.modifier)") }
+            }
+        case .joyButton:
+            Stepper(value: $action.code, in: 0...31) { Text("Code") + Text(" \(action.code)") }
+        case .mouse:
+            Picker("Mouse button", selection: $action.code) {
+                Text("Left").tag(Int32(1))
+                Text("Right").tag(Int32(2))
+            }
+        case .wheel:
+            Picker("Scroll", selection: $action.code) {
+                Text("Up").tag(Int32(1))
+                Text("Down").tag(Int32(-1))
+            }
+        case .none, .skip, .menu, .toggleTouch, .toggleCursor, .screenshot: EmptyView()
+        }
+        if [.key, .combination, .mouse, .joyButton, .skip].contains(action.kind) {
+            Toggle("Latch on press", isOn: $action.toggle)
+        }
     }
 }
 #endif
