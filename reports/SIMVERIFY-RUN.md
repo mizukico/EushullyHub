@@ -759,3 +759,21 @@ PAGE-CARD scroll#1 card=(106.7, 24.0, 660.6, 354.0) start=(437.0, 338.0) inside=
 - 可能原因：人为取消 / runner 被构建侧 0.5.16 抢占 / 队列超时。需要重发才能拿数据。
 - 重发建议：冻结点可以直接用**远端 tip `a2947cd`**（`e7baa58` + 0.5.16 版本注入 4 行，`ios/App/**` 与 `e7baa58` 相同），这样验的就是要出包的那一版。
 - 本轮新加：`check_page_cards.py` 已把 `[ZControl] card failed` 判为**产品红**（卡片没进 window = 真机 0.5.15 的症状），下次跑会自动覆盖。
+
+## run 47785317422 · baseline `a2947cd`（0.5.16）· **编译失败，用例未执行**
+
+**编译**：`Build the app for the simulator` 红，两条 `error`（其余是 Swift 6 并发警告，非阻断）：
+```
+ios/App/ZPanelPages.swift:299:44: error: property 'self.game' not initialized at super.init call
+ios/App/ZPanelPages.swift:744:44: error: property 'self.gameID' not initialized at super.init call
+```
+- `:299` `required init?(coder: NSCoder) { super.init(coder: coder) }`（`ZModifierPageView`）
+- `:744` 同一写法的 `ZGamepadPageView`
+两个类都有非可选存储属性 `game` / `gameID`，而 coder 初始化器没有给它们赋值 → 报错。
+
+**修法（二选一，产品侧一行）**
+1 Swift 标准做法：把 coder 初始化器改成 `required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }`（这两个视图只由代码创建；注意团队那条「新文件 fatalError = 0」的检查会因此报 1）。
+2 不想引入 `fatalError`：把 `game`/`gameID` 改成可选或有初值（如 `private var game: InstalledGame?`），coder 路径自然合法；改动面稍大。
+
+**两条定点用例**：一条都没跑到（`Choose an iPhone simulator` / `Run XCUITest` skipped），`ui-verify.xcresult` 未生成。
+**并发**：本轮没有其它 run 抢配额（同时只有本条 UI verify 在跑；构建侧两条 run 在 08:41 已结束）。
