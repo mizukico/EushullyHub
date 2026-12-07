@@ -576,7 +576,8 @@ enum ZPanelKit {
     static let inkSecondary = Color(ZGlass.inkSecondary)
     static let inkCaption = Color(ZGlass.inkCaption)
     static let rowFill = Color(ZGlass.rowTint)
-    static let fieldFill = Color(white: 1, opacity: 0.35)
+    /// A field fill inside a row: white at 35 %, the counterpart of the palette's `white 55 % × 22 %` cells on a light base.
+    static let fieldFill = Color.white.opacity(0.35)
     /// The panel's visible row radius and row height, taken from its own constants (8.4 / 42.0): the palette's
     /// `config` corner of 16 is clipped away by the layer mask, so the visible radius is `cellRadius`.
     static let corner: CGFloat = ZControlSpec.cellRadius
@@ -598,7 +599,6 @@ struct ZPanelPage<Content: View>: View {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.hidden)
         .tint(ZPanelKit.ink)
         .foregroundColor(ZPanelKit.ink)
     }
