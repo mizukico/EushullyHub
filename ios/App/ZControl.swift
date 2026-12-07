@@ -2687,7 +2687,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     // MARK: - The entries that must stay (modifier, settings, exit)
 
     private func presentModifier() {
-        guard let host else { return }
         // Say what the page will be built from: an empty modifier is a data question, not a layout one (#W482 2).
         let catalog = game.catalog
         NSLog("[ZControl] modifier catalog=%@ presets=%d characters=%d live=1",
@@ -2698,8 +2697,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                                                                 panelStyle: true)))
     }
 
-    /// The secondary pages are built once and kept: creating a UIHostingController, a glass card and a Form on the tap
-    /// frame was the stutter (#W1101 1). Cached by title.
+    /// The self-test hook the simulator run uses to open a secondary page: `-ZSheetSelfTest modifier|gamepad` (the old
+    /// name, still honoured) and `-ZPageCardSelfTest modifier|gamepad` both land here.
     func openSheetForSelfTest(_ kind: String) {
         guard ProcessInfo.processInfo.arguments.contains("-ZControlSelfTest") else {
             NSLog("[ZControl] sheet selftest ignored: -ZControlSelfTest is not set")
@@ -2713,7 +2712,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     private func presentGamepadSettings() {
-        guard let host else { return }
         presentPageCard(title: HubLanguage.text("Gamepad and touch controls"),
                         content: UIHostingController(rootView: ZGamepadSheet(
                             gameID: game.id, onSave: { [weak self] in self?.runtime?.editedProfile() })))
@@ -2725,11 +2723,28 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var pageCard: UIView?
     private var pageCardContent: UIViewController?
 
+    /// The view controller this overlay really lives in, found along the responder chain. A card's hosting controller must
+    /// be a child of *that* controller: UIKit checks that a child's view sits inside its parent controller's hierarchy, and
+    /// the overlay is added to the SDL view controller, not to the reference passed in at construction. This is the
+    /// device crash of 2026-12-07 ("child view controller … should have parent …"), which Release hits just as hard.
+    private var enclosingViewController: UIViewController? {
+        var responder: UIResponder? = self
+        while let current = responder?.next {
+            if let controller = current as? UIViewController { return controller }
+            responder = current
+        }
+        return nil
+    }
+
     /// Opens a secondary page on a glass card exactly like the control panel: same material, radius, centring and fade.
     /// The two pages used to be page sheets slid up from the bottom; the user rejected that on 2026-12-07.
     private func presentPageCard(title: String, content: UIViewController) {
         dismissPageCard(reason: "replace")
-        guard let host else { return }
+        // Without a parent controller the view must not be added at all: the alternative is the UIKit exception above.
+        guard let parent = enclosingViewController else {
+            NSLog("[ZControl] card refused title=%@: no enclosing view controller", title)
+            return
+        }
         let started = CFAbsoluteTimeGetCurrent()
 
         let card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
@@ -2754,7 +2769,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         close.translatesAutoresizingMaskIntoConstraints = false
         card.contentView.addSubview(close)
 
-        host.addChild(content)
+        parent.addChild(content)
         content.view.translatesAutoresizingMaskIntoConstraints = false
         content.view.backgroundColor = .clear
         content.overrideUserInterfaceStyle = .light
@@ -2775,6 +2790,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             content.view.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
             content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -16)
         ])
+        // UIKit container order: addChild → add the view → didMove(toParent:). Closing reverses it in dismissPageCard.
+        content.didMove(toParent: parent)
 
         pageCard = card
         pageCardContent = content

@@ -112,6 +112,19 @@ final class ZSelfTestViewController: UIViewController {
             guideRequested = true
             openGuideIfRequested()
             openSheetIfRequested()
+            openPageCardIfRequested()
+        }
+    }
+
+    /// `-ZPageCardSelfTest modifier|gamepad` opens each secondary page once, so a run terminates on a broken controller
+    /// registration instead of the user finding it on a device (2026-12-07).
+    private func openPageCardIfRequested() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-ZPageCardSelfTest"), index + 1 < arguments.count else { return }
+        let kind = arguments[index + 1]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            self?.overlay?.openSheetForSelfTest(kind)
+            NSLog("[ZControl] page card selftest %@", kind)
         }
     }
 
