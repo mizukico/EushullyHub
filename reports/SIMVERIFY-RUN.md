@@ -750,3 +750,12 @@ PAGE-CARD scroll#1 card=(106.7, 24.0, 660.6, 354.0) start=(437.0, 338.0) inside=
 `check_page_cards.py` → **VERDICT GO**（selftest=1 / open cards=1 / closed outside consumed=1 cards=0 / **crash=0**）。
 
 **归因更正**：上一轮的 `Failed to swipe up "zcontrol.card" … No matches found` 是我的驱动问题（对元素直接 `swipeUp()`），不是产品把卡片关掉了；改成「帧内坐标拖拽」后一次通过，卡片也没有重建。
+
+## run 47782693115 · baseline `e7baa58` · **被取消，零步骤执行**
+
+定点两页检查（modifier + gamepad）在**排队 15 分钟后被取消**（08:41:27 创建 → 08:56:31 cancelled，job 状态 cancelled，步骤列表为空），**没有任何 artifact、没跑过一行代码**。
+
+- 不是我停的；该分支当时只有这一条 run（没有并发 dispatch 抢占 concurrency 组）。
+- 可能原因：人为取消 / runner 被构建侧 0.5.16 抢占 / 队列超时。需要重发才能拿数据。
+- 重发建议：冻结点可以直接用**远端 tip `a2947cd`**（`e7baa58` + 0.5.16 版本注入 4 行，`ios/App/**` 与 `e7baa58` 相同），这样验的就是要出包的那一版。
+- 本轮新加：`check_page_cards.py` 已把 `[ZControl] card failed` 判为**产品红**（卡片没进 window = 真机 0.5.15 的症状），下次跑会自动覆盖。
