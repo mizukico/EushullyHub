@@ -1502,14 +1502,23 @@ final class ZControlUITests: XCTestCase {
         var saveButton = app.buttons["Save profile"]
         var resetButton = app.buttons["Reset profile"]
         for attempt in 0..<3 where !(saveButton.exists && saveButton.isHittable) {
-            // 每次滑之前重查一次：卡片在页面重建后旧的 XCUIElement 会失效（上一轮报 No matches found）。
+            // 每次滑之前重查一次，并打印卡片 frame 与起手坐标：起点若在卡片外，就是驱动把「点外面」送进去了。
             let fresh = element("zcontrol.card")
             guard fresh.exists else {
                 saveHierarchy("page-card-gamepad-vanished-\(attempt)")
                 XCTFail("第 \(attempt + 1) 次滚动前 zcontrol.card 已从无障碍树消失（页面重建或卡片被关掉）")
                 return
             }
-            fresh.swipeUp()
+            let frame = fresh.frame
+            let start = CGPoint(x: frame.midX, y: frame.maxY - 40)
+            let end = CGPoint(x: frame.midX, y: frame.minY + 60)
+            print("PAGE-CARD scroll#\(attempt) card=\(frame) start=\(start) inside=\(frame.contains(start)) end=\(end)")
+            XCTAssertTrue(frame.contains(start), "驱动起点越界：start=\(start) 不在卡片 \(frame) 内")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: start.x, dy: start.y))
+                .press(forDuration: 0.05,
+                       thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                           .withOffset(CGVector(dx: end.x, dy: end.y)),
+                       withVelocity: .fast, thenHoldForDuration: 0.05)
             Thread.sleep(forTimeInterval: 0.4)
             saveButton = app.buttons["Save profile"]
             resetButton = app.buttons["Reset profile"]
