@@ -427,9 +427,6 @@ final class ZMouseSurface: UIView {
     var onMove: ((CGPoint) -> Void)?
     /// Signed wheel steps from a two-finger drag (+1 up, -1 down).
     var onScroll: ((Int) -> Void)?
-    /// Press and release of a held left button (hold, then move = drag).
-    var onHoldStart: ((CGPoint) -> Void)?
-    var onHoldEnd: (() -> Void)?
 
     private var started: TimeInterval = 0
     private var startPoint: CGPoint = .zero
@@ -437,13 +434,8 @@ final class ZMouseSurface: UIView {
     private var travel: CGFloat = 0
     private var tapCount = 0
     private var moved = false
-    private var held = false
     private var twoFinger = false
-    private var beganAt: TimeInterval = 0
     private var lastScrollY: CGFloat = 0
-    /// Hold-to-drag: 0.35 s and 6 pt, matching the ZS help text ("按住后移动可拖拽").
-    private let holdDelay: TimeInterval = 0.35
-    private let holdTravel: CGFloat = 6
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         let all = event?.allTouches ?? touches
@@ -453,13 +445,11 @@ final class ZMouseSurface: UIView {
             return
         }
         started = touch.timestamp
-        beganAt = touch.timestamp
         startPoint = touch.location(in: self)
         lastPoint = startPoint
         lastScrollY = startPoint.y
         travel = 0
         moved = false
-        held = false
         tapCount = touch.tapCount
         // Only records where the deltas start: pressing must not move the pointer (the old onMove here made the cursor
         // jump to the finger on touch-down).
@@ -481,13 +471,6 @@ final class ZMouseSurface: UIView {
         }
         travel = max(travel, hypot(point.x - startPoint.x, point.y - startPoint.y))
         if travel > 2 { moved = true }
-        // Hold, then move: press the left button and keep it down while the finger moves.
-        if !held, touch.timestamp - beganAt >= holdDelay, travel >= holdTravel {
-            held = true
-            onHoldStart?(point)
-            NSLog("[ZControl] mouse hold start travel=%.1fpt dt=%.0fms", travel,
-                  (touch.timestamp - beganAt) * 1000)
-        }
         lastPoint = point
         // A tap must not move the pointer: ignore the sub-2 pt jitter a real finger always has, with the same threshold
         // that decides whether this touch is a drag at all. The deltas still start from the touch-down point.
@@ -498,26 +481,20 @@ final class ZMouseSurface: UIView {
         defer { twoFinger = false }
         guard let touch = touches.first else { return }
         if twoFinger {
+            // Two-finger tap = right click at the pointer; the surface says nothing more, the overlay logs the coordinates.
             onRightClick?(touch.location(in: self))
-            NSLog("[ZControl] mouse right click")
             return
         }
         let point = touch.location(in: self)
         let duration = touch.timestamp - started
-        if held {
-            // A held drag ends: release the button, no click.
-            held = false
-            onHoldEnd?()
-            NSLog("[ZControl] mouse hold end travel=%.1fpt", travel)
-            return
-        }
         if moved {
-            // A drag moved the cursor only; no click on release.
-            NSLog("[ZControl] mouse drag end travel=%.1fpt", travel)
+            // Moving the cursor and lifting must never click: the user has to tap again for that (2026-12-07, and the
+            // hold-drag gesture that used to cover this case is gone).
+            NSLog("[ZControl] mouse move end travel=%.1fpt dt=%.0fms", travel, duration * 1000)
             return
         }
+        // A still touch: the overlay turns this into one click at the pointer and logs it.
         onClick?(point, duration, travel, tapCount)
-        NSLog("[ZControl] mouse up dt=%.0fms travel=%.1fpt tap=%d", duration * 1000, travel, tapCount)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -876,8 +853,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
     private var dragFollowError: CGFloat = 0
     private var dragLink: CADisplayLink?
-    /// A hold-drag currently owns the left button (#W1179).
-    private var holdButtonDown = false
     /// Last finger position, for relative mouse movement (#W1173 4).
     private var lastMousePoint: CGPoint = .zero
     /// True between touch-down and release; layout passes are ignored while it is set.
@@ -2816,42 +2791,22 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             // (2026-12-07: the old moveCursor here made a tap also move the pointer).
             let before = self.cursorPoint
             let (x, y) = self.cursorPixels()
-            // The old documented line keeps its shape (`mouse click -> engine xy=`), and `before`/`after` are printed
-            // together so "a tap did not move the pointer" is visible in the same line (2026-12-07).
-            NSLog("[ZControl] mouse click -> engine xy=(%d,%d) cursorBefore=(%.4f,%.4f) cursorAfter=(%.4f,%.4f) "
-                  + "at=(%.1f,%.1f) dt=%.0fms travel=%.1f tap=%d",
-                  x, y, before.x, before.y, self.cursorPoint.x, self.cursorPoint.y,
-                  point.x, point.y, duration * 1000, travel, taps)
+            // One line for the tap path: the engine coordinates, the pointer it used, and before/after so "a tap did not
+            // move the pointer" is visible in the same line (2026-12-07).
+            NSLog("[ZControl] mouse tap -> click engine=(%d,%d) cursor=(%.4f,%.4f) cursorBefore=(%.4f,%.4f) "
+                  + "cursorAfter=(%.4f,%.4f) at=(%.1f,%.1f) dt=%.0fms travel=%.1f tap=%d",
+                  x, y, self.cursorPoint.x, self.cursorPoint.y, before.x, before.y,
+                  self.cursorPoint.x, self.cursorPoint.y, point.x, point.y,
+                  duration * 1000, travel, taps)
             self.leftClick()
         }
         mouseLayer.onRightClick = { [weak self] point in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
             // Two-finger tap = right click at the pointer, with the pointer left alone.
             let (x, y) = self.cursorPixels()
-            NSLog("[ZControl] mouse right click -> engine xy=(%d,%d) cursor=(%.4f,%.4f) at=(%.1f,%.1f)",
+            NSLog("[ZControl] mouse right click engine=(%d,%d) cursor=(%.4f,%.4f) at=(%.1f,%.1f)",
                   x, y, self.cursorPoint.x, self.cursorPoint.y, point.x, point.y)
             self.rightClick()
-        }
-        mouseLayer.onHoldStart = { [weak self] point in
-            guard let self, self.mouseMode, !self.controlsHidden else { return }
-            // A held drag owns the button now. A click that fired just before still has its release pending inside the
-            // bridge; cancel it so that release cannot come up under the hold. The cancel never sends the up itself
-            // (#W1241), so the button the hold presses stays down on the engine side.
-            let canceled = eushully_ios_click_cancel()
-            self.holdButtonDown = true
-            NSLog("[ZControl] mouse hold cancel pending up=%d", canceled)
-            // The hold keeps the button down where the pointer already is; only the following moves may move it.
-            let (x, y) = self.cursorPixels()
-            ome_input_pointer_move(x, y)
-            ome_input_mouse_button(0, 1, x, y)
-            NSLog("[ZControl] mouse hold engine xy=(%d,%d) down", x, y)
-        }
-        mouseLayer.onHoldEnd = { [weak self] in
-            guard let self, self.holdButtonDown else { return }
-            self.holdButtonDown = false
-            let (x, y) = self.cursorPixels()
-            ome_input_mouse_button(0, 0, x, y)
-            NSLog("[ZControl] mouse hold engine xy=(%d,%d) up", x, y)
         }
         mouseLayer.onScroll = { [weak self] steps in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
