@@ -1593,17 +1593,35 @@ final class ZControlUITests: XCTestCase {
     func test_mouse_click_synthesised() {
         _ = expand()
         _ = openPanel()
-        let mouseTool = app.buttons["mouse"]
-        XCTAssertTrue(mouseTool.waitForExistence(timeout: 5), "面板里找不到鼠标模式按钮（identifier mouse）")
+        // 面板是滚动视图，"Mouse mode" 可能在折叠线以下：先滚到它（按 label），可点才点；
+        // 点不到就直接红，不让它变成静默 NODATA（上一轮整轮 0 条 mouse 日志就是这么来的）。
+        var mouseTool = scrollToButton("Mouse mode")
+        if mouseTool == nil || !(mouseTool?.exists ?? false) { mouseTool = scrollToButton("mouse") }
+        guard let mouseTool else {
+            saveHierarchy("no-mouse-tool"); XCTFail("面板里找不到鼠标模式按钮（label Mouse mode / id mouse）"); return
+        }
+        XCTAssertTrue(mouseTool.isHittable, "鼠标模式按钮存在但不可点（驱动未命中）")
         mouseTool.tap()
         Thread.sleep(forTimeInterval: 0.8)
         save("mouse-mode-on")
         XCTAssertFalse(probeJSON()?["panel"] is NSNull, "点鼠标模式之后面板被关掉了（先确认面板状态）")
         let screen = app.frame.size
+        // 轻点：判据 cursorBefore==cursorAfter、engine≈cursor×canvas
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: screen.width * 0.45, dy: screen.height * 0.55)).tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        // 滑动：判据「按下瞬间不跳、位移≈手指位移×speed」
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: screen.width * 0.40, dy: screen.height * 0.50))
+            .press(forDuration: 0.1,
+                   thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                       .withOffset(CGVector(dx: screen.width * 0.55, dy: screen.height * 0.50)))
+        Thread.sleep(forTimeInterval: 0.6)
+        // 双指轻点：判据「光标不动、发右键」
+        app.twoFingerTap()
         Thread.sleep(forTimeInterval: 0.8)
         save("mouse-click")
+        print("MOUSE-DRIVER mouse mode on, tapped + dragged + two-finger tapped")
     }
     // MARK: - panel entry
 
