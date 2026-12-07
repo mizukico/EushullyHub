@@ -317,6 +317,8 @@ final class ZModifierPageView: UIView {
 
     /// Reads the party, preset and stat values off the main thread, with a one-second budget: when the engine does not
     /// answer, the remaining rows are marked as timed out instead of keeping the page half-empty forever.
+    /// Reads the whole page in ONE batch call: one engine wait instead of one per value (engine bridge, 2026-12-07).
+    /// The batch still runs on the engine queue, because a batch can itself wait up to 200 ms.
     private func loadPartyState() {
         guard let charSpec else { return }
         let characterIds = charSpec.characters.map(\.id)
@@ -326,61 +328,97 @@ final class ZModifierPageView: UIView {
         let activeValue = charSpec.activeValue
         let recruitedMask = charSpec.recruitedMask
         let presetAddresses = presets.map(\.address)
-        let statBases = charSpec.stats.map { ($0.baseAddress, $0.stride) }
         let statAddresses = charSpec.stats.map { $0.address(for: selectedCharId) }
+
+        var addresses: [Int32] = []
+        var flagStart = -1
+        var levelStart = -1
+        if flagBase != 0 {
+            flagStart = addresses.count
+            addresses.append(contentsOf: characterIds.map { flagBase + Int32($0) })
+        }
+        if levelBase != 0 {
+            levelStart = addresses.count
+            addresses.append(contentsOf: characterIds.map { levelBase + Int32($0) })
+        }
+        let presetStart = addresses.count
+        addresses.append(contentsOf: presetAddresses)
+        let statStart = addresses.count
+        addresses.append(contentsOf: statAddresses)
+        guard !addresses.isEmpty else { return }
+
         engineQueue.async { [weak self] in
             guard let self else { return }
             let started = CFAbsoluteTimeGetCurrent()
+            let loaded = self.readBatch(addresses)
+            let elapsed = (CFAbsoluteTimeGetCurrent() - started) * 1000
             var levels: [Int: Int64] = [:]
             var active: Set<Int> = []
             var recruited: Set<Int> = []
-            var loaded: [Int32: Int64] = [:]
-            var timedOut = false
-            for id in characterIds {
-                if CFAbsoluteTimeGetCurrent() - started > 1 { timedOut = true; break }
-                if flagBase != 0 {
-                    var flags: Int64 = 0
-                    if ome_read_global_int(flagBase + Int32(id), &flags) == 0 {
-                        if activeMask != 0 && (flags & activeMask) == activeValue { active.insert(id) }
-                        if recruitedMask != 0 && (flags & recruitedMask) != 0 { recruited.insert(id) }
-                    }
+            for (index, id) in characterIds.enumerated() {
+                if flagStart >= 0, let flags = loaded[addresses[flagStart + index]] {
+                    if activeMask != 0 && (flags & activeMask) == activeValue { active.insert(id) }
+                    if recruitedMask != 0 && (flags & recruitedMask) != 0 { recruited.insert(id) }
                 }
-                if levelBase != 0 {
-                    var level: Int64 = 0
-                    if ome_read_global_int(levelBase + Int32(id), &level) == 0, level > 0 { levels[id] = level }
+                if levelStart >= 0, let level = loaded[addresses[levelStart + index]], level > 0 {
+                    levels[id] = level
                 }
             }
-            if !timedOut {
-                for address in presetAddresses {
-                    if CFAbsoluteTimeGetCurrent() - started > 1 { timedOut = true; break }
-                    var current: Int64 = 0
-                    if ome_read_global_int(address, &current) == 0 { loaded[address] = current }
-                }
+            var presetValues: [Int32: Int64] = [:]
+            for (index, address) in presetAddresses.enumerated() {
+                if let value = loaded[addresses[presetStart + index]] { presetValues[address] = value }
             }
-            if !timedOut {
-                for address in statAddresses {
-                    if CFAbsoluteTimeGetCurrent() - started > 1 { timedOut = true; break }
-                    var current: Int64 = 0
-                    if ome_read_global_int(address, &current) == 0 { loaded[address] = current }
-                }
+            var statValues: [Int32: Int64] = [:]
+            for (index, address) in statAddresses.enumerated() {
+                if let value = loaded[addresses[statStart + index]] { statValues[address] = value }
             }
-            NSLog("[ZControl] timing modifier party load ms=%.1f timedOut=%d",
-                  (CFAbsoluteTimeGetCurrent() - started) * 1000, timedOut ? 1 : 0)
+            NSLog("[ZControl] batch read count=%d got=%d ms=%.1f", addresses.count, loaded.count, elapsed)
             DispatchQueue.main.async {
                 guard !self.cancelled else { return }
                 self.charLevels = levels
                 self.activeCharIds = active
                 self.recruitedCharIds = recruited
-                for (address, value) in loaded { self.values[address] = value }
-                self.timedOutAddresses = Set(statAddresses.filter { loaded[$0] == nil })
+                for (address, value) in presetValues { self.values[address] = value }
+                for (address, value) in statValues { self.values[address] = value }
+                self.unreadAddresses = Set(addresses.filter { loaded[$0] == nil })
                 if let first = self.sortedCharacters(charSpec).first { self.selectedCharId = first.id }
                 self.buildPage()
             }
         }
     }
 
-    /// Stat rows whose read never came back: shown as "读取超时" rather than as an empty value.
-    private var timedOutAddresses: Set<Int32> = []
+    /// One batch read. `Int64.min` is the bridge's "not read" sentinel, never a value: those slots are dropped and the
+    /// row shows "未读到" instead of a number (2026-12-07).
+    private func readBatch(_ addresses: [Int32]) -> [Int32: Int64] {
+        guard !addresses.isEmpty else { return [:] }
+        var input = addresses
+        var out = [Int64](repeating: Int64.min, count: addresses.count)
+        let code = input.withUnsafeBufferPointer { buffer in
+            out.withUnsafeMutableBufferPointer { values in
+                ome_read_global_ints(buffer.baseAddress, Int32(addresses.count), values.baseAddress)
+            }
+        }
+        guard code == 0 else {
+            NSLog("[ZControl] batch read failed count=%d code=%d", addresses.count, code)
+            return [:]
+        }
+        var result: [Int32: Int64] = [:]
+        var sentinels = 0
+        for (index, address) in addresses.enumerated() {
+            if out[index] == Int64.min {
+                sentinels += 1
+                continue
+            }
+            result[address] = out[index]
+        }
+        if sentinels > 0 {
+            NSLog("[ZControl] batch read failed count=%d sentinels=%d", addresses.count, sentinels)
+        }
+        return result
+    }
+
+    /// Stat rows whose read never came back, shown as "未读到" rather than as a value.
+    private var unreadAddresses: Set<Int32> = []
 
     private func sortedCharacters(_ spec: CharacterModifierSpec) -> [CharacterEntry] {
         spec.characters.enumerated().sorted { lhs, rhs in
@@ -425,15 +463,14 @@ final class ZModifierPageView: UIView {
             if let write {
                 ok = ZTimed("engine write addr=\(address)") { ome_write_global_int(address, write) == 0 }
                 if ok {
-                    var readBack: Int64 = 0
-                    if ZTimed("engine read addr=\(address)") { ome_read_global_int(address, &readBack) } == 0 {
-                        value = readBack
-                    } else {
-                        value = write
-                    }
+                    // Read back through the same batch call, so the write path has one engine wait too.
+                    let readBack = self.readBatch([address])[address]
+                    if let readBack { value = readBack } else { value = write }
                 }
             } else {
-                ok = ZTimed("engine read addr=\(address)") { ome_read_global_int(address, &value) == 0 }
+                let read = self.readBatch([address])[address]
+                ok = read != nil
+                if let read { value = read }
             }
             let elapsed = CFAbsoluteTimeGetCurrent() - started
             DispatchQueue.main.async {
@@ -490,6 +527,8 @@ final class ZModifierPageView: UIView {
         for (address, label) in valueLabels {
             if let value = values[address] {
                 label.text = "= \(value)"
+            } else if unreadAddresses.contains(address) {
+                label.text = HubLanguage.text("not read")
             } else if timedOutAddresses.contains(address) {
                 label.text = HubLanguage.text("read timed out")
             } else {
@@ -642,18 +681,14 @@ final class ZModifierPageView: UIView {
         engineQueue.async { [weak self] in
             guard let self else { return }
             let started = CFAbsoluteTimeGetCurrent()
-            var loaded: [Int32: Int64] = [:]
-            for address in addresses {
-                if CFAbsoluteTimeGetCurrent() - started > 1 { break }
-                var current: Int64 = 0
-                if ome_read_global_int(address, &current) == 0 { loaded[address] = current }
-            }
+            let loaded = self.readBatch(addresses)
             DispatchQueue.main.async {
                 guard !self.cancelled else { return }
                 for (address, value) in loaded { self.values[address] = value }
-                self.timedOutAddresses = Set(addresses.filter { loaded[$0] == nil })
+                self.unreadAddresses = Set(addresses.filter { loaded[$0] == nil })
                 self.buildPage()
             }
+            NSLog("[ZControl] timing modifier stats ms=%.1f", (CFAbsoluteTimeGetCurrent() - started) * 1000)
         }
     }
 
@@ -670,7 +705,7 @@ final class ZModifierPageView: UIView {
         let value = UILabel()
         value.font = ZPanelUI.monoFont
         value.textColor = ZPanelUI.inkSecondary
-        value.text = values[address].map { "= \($0)" } ?? (timedOutAddresses.contains(address) ? HubLanguage.text("read timed out") : "—")
+        value.text = values[address].map { "= \($0)" } ?? (unreadAddresses.contains(address) ? HubLanguage.text("not read") : timedOutAddresses.contains(address) ? HubLanguage.text("read timed out") : "—")
         valueLabels[address] = value
         let addressLabel = UILabel()
         addressLabel.text = display
