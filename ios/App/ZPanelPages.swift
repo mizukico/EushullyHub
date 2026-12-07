@@ -292,46 +292,95 @@ final class ZModifierPageView: UIView {
         if let charSpec {
             selectedCharId = charSpec.characters.first?.id ?? charSpec.minCharId
         }
-        ZTimed("modifier party load") { loadPartyState() }
+        // The page opens with placeholders; the party batch reads run on the engine queue, never on the main thread
+        // (2026-12-07: each read may wait up to 200 ms, and a few hundred of them froze the page for seconds).
         buildPage()
+        loadPartyState()
     }
 
     required init?(coder: NSCoder) { nil }
 
+    /// Everything that talks to the engine goes through this one serial queue: serial so two reads cannot contend for the
+    /// engine's own gate, background so the main thread never waits for a tick.
+    private let engineQueue = DispatchQueue(label: "zcontrol.engine")
+    /// Set when the card goes away: results that arrive afterwards must not touch the UI.
+    private var cancelled = false
+    /// Addresses with a read in flight, so a repeated request is served by the first one.
+    private var pendingReads: Set<Int32> = []
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { cancelled = true }
+    }
+
     // MARK: model access
 
+    /// Reads the party, preset and stat values off the main thread, with a one-second budget: when the engine does not
+    /// answer, the remaining rows are marked as timed out instead of keeping the page half-empty forever.
     private func loadPartyState() {
         guard let charSpec else { return }
-        for entry in charSpec.characters {
-            if charSpec.flagBase != 0 {
-                var flags: Int64 = 0
-                if ome_read_global_int(charSpec.flagBase + Int32(entry.id), &flags) == 0 {
-                    if charSpec.activeMask != 0 && (flags & charSpec.activeMask) == charSpec.activeValue {
-                        activeCharIds.insert(entry.id)
-                    }
-                    if charSpec.recruitedMask != 0 && (flags & charSpec.recruitedMask) != 0 {
-                        recruitedCharIds.insert(entry.id)
+        let characterIds = charSpec.characters.map(\.id)
+        let flagBase = charSpec.flagBase
+        let levelBase = charSpec.levelBase
+        let activeMask = charSpec.activeMask
+        let activeValue = charSpec.activeValue
+        let recruitedMask = charSpec.recruitedMask
+        let presetAddresses = presets.map(\.address)
+        let statBases = charSpec.stats.map { ($0.baseAddress, $0.stride) }
+        let statAddresses = charSpec.stats.map { $0.address(for: selectedCharId) }
+        engineQueue.async { [weak self] in
+            guard let self else { return }
+            let started = CFAbsoluteTimeGetCurrent()
+            var levels: [Int: Int64] = [:]
+            var active: Set<Int> = []
+            var recruited: Set<Int> = []
+            var loaded: [Int32: Int64] = [:]
+            var timedOut = false
+            for id in characterIds {
+                if CFAbsoluteTimeGetCurrent() - started > 1 { timedOut = true; break }
+                if flagBase != 0 {
+                    var flags: Int64 = 0
+                    if ome_read_global_int(flagBase + Int32(id), &flags) == 0 {
+                        if activeMask != 0 && (flags & activeMask) == activeValue { active.insert(id) }
+                        if recruitedMask != 0 && (flags & recruitedMask) != 0 { recruited.insert(id) }
                     }
                 }
-            }
-            if charSpec.levelBase != 0 {
-                var level: Int64 = 0
-                if ome_read_global_int(charSpec.levelBase + Int32(entry.id), &level) == 0, level > 0 {
-                    charLevels[entry.id] = level
+                if levelBase != 0 {
+                    var level: Int64 = 0
+                    if ome_read_global_int(levelBase + Int32(id), &level) == 0, level > 0 { levels[id] = level }
                 }
             }
+            if !timedOut {
+                for address in presetAddresses {
+                    if CFAbsoluteTimeGetCurrent() - started > 1 { timedOut = true; break }
+                    var current: Int64 = 0
+                    if ome_read_global_int(address, &current) == 0 { loaded[address] = current }
+                }
+            }
+            if !timedOut {
+                for address in statAddresses {
+                    if CFAbsoluteTimeGetCurrent() - started > 1 { timedOut = true; break }
+                    var current: Int64 = 0
+                    if ome_read_global_int(address, &current) == 0 { loaded[address] = current }
+                }
+            }
+            NSLog("[ZControl] timing modifier party load ms=%.1f timedOut=%d",
+                  (CFAbsoluteTimeGetCurrent() - started) * 1000, timedOut ? 1 : 0)
+            DispatchQueue.main.async {
+                guard !self.cancelled else { return }
+                self.charLevels = levels
+                self.activeCharIds = active
+                self.recruitedCharIds = recruited
+                for (address, value) in loaded { self.values[address] = value }
+                self.timedOutAddresses = Set(statAddresses.filter { loaded[$0] == nil })
+                if let first = self.sortedCharacters(charSpec).first { self.selectedCharId = first.id }
+                self.buildPage()
+            }
         }
-        for preset in presets {
-            var current: Int64 = 0
-            if ome_read_global_int(preset.address, &current) == 0 { values[preset.address] = current }
-        }
-        for stat in charSpec.stats {
-            var current: Int64 = 0
-            let address = stat.address(for: selectedCharId)
-            if ome_read_global_int(address, &current) == 0 { values[address] = current }
-        }
-        if let first = sortedCharacters(charSpec).first { selectedCharId = first.id }
     }
+
+    /// Stat rows whose read never came back: shown as "读取超时" rather than as an empty value.
+    private var timedOutAddresses: Set<Int32> = []
 
     private func sortedCharacters(_ spec: CharacterModifierSpec) -> [CharacterEntry] {
         spec.characters.enumerated().sorted { lhs, rhs in
@@ -358,12 +407,19 @@ final class ZModifierPageView: UIView {
         return "#\(id)"
     }
 
-    /// One read or write, off the main thread, then the UI is refreshed: the same call sequence the SwiftUI page used.
+    /// One read or write, on the engine queue, with the same one-second budget: the main thread never waits for the
+    /// engine (2026-12-07). Repeated reads of one address share the first request.
     private func access(_ address: Int32, write: Int64? = nil, then: ((Int64) -> Void)? = nil) {
         guard !busy else { return }
+        if write == nil {
+            if pendingReads.contains(address) { return }
+            pendingReads.insert(address)
+        }
         busy = true
         setBusy(true)
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        engineQueue.async { [weak self] in
+            guard let self else { return }
+            let started = CFAbsoluteTimeGetCurrent()
             var value: Int64 = 0
             var ok: Bool
             if let write {
@@ -379,12 +435,21 @@ final class ZModifierPageView: UIView {
             } else {
                 ok = ZTimed("engine read addr=\(address)") { ome_read_global_int(address, &value) == 0 }
             }
+            let elapsed = CFAbsoluteTimeGetCurrent() - started
             DispatchQueue.main.async {
-                guard let self else { return }
+                self.pendingReads.remove(address)
                 self.busy = false
                 self.setBusy(false)
+                guard !self.cancelled else { return }
+                if elapsed > 1 {
+                    self.timedOutAddresses.insert(address)
+                    self.refreshValues()
+                    self.showFailure()
+                    return
+                }
                 if ok {
                     self.values[address] = value
+                    self.timedOutAddresses.remove(address)
                     then?(value)
                     self.refreshValues()
                 } else {
@@ -423,7 +488,13 @@ final class ZModifierPageView: UIView {
 
     private func refreshValues() {
         for (address, label) in valueLabels {
-            label.text = values[address].map { "= \($0)" } ?? ""
+            if let value = values[address] {
+                label.text = "= \(value)"
+            } else if timedOutAddresses.contains(address) {
+                label.text = HubLanguage.text("read timed out")
+            } else {
+                label.text = "—"
+            }
         }
     }
 
@@ -565,14 +636,25 @@ final class ZModifierPageView: UIView {
         characterIdRow?.titleLabel.text = "Character ID: #\(id)"
         characterButton?.setTitle(characterTitle(id), for: .normal)
         if let spec = charSpec { characterButton?.menu = characterMenu(spec) }
-        // Re-read every stat for the new character, exactly like the SwiftUI page did.
+        // Re-read every stat for the new character on the engine queue, then rebuild: the main thread never waits.
         guard let spec = charSpec else { return }
-        for stat in spec.stats {
-            let address = stat.address(for: id)
-            var current: Int64 = 0
-            if ome_read_global_int(address, &current) == 0 { values[address] = current }
+        let addresses = spec.stats.map { $0.address(for: id) }
+        engineQueue.async { [weak self] in
+            guard let self else { return }
+            let started = CFAbsoluteTimeGetCurrent()
+            var loaded: [Int32: Int64] = [:]
+            for address in addresses {
+                if CFAbsoluteTimeGetCurrent() - started > 1 { break }
+                var current: Int64 = 0
+                if ome_read_global_int(address, &current) == 0 { loaded[address] = current }
+            }
+            DispatchQueue.main.async {
+                guard !self.cancelled else { return }
+                for (address, value) in loaded { self.values[address] = value }
+                self.timedOutAddresses = Set(addresses.filter { loaded[$0] == nil })
+                self.buildPage()
+            }
         }
-        buildPage()
     }
 
     private func rebuildStatRows() {
@@ -588,7 +670,7 @@ final class ZModifierPageView: UIView {
         let value = UILabel()
         value.font = ZPanelUI.monoFont
         value.textColor = ZPanelUI.inkSecondary
-        value.text = values[address].map { "= \($0)" } ?? ""
+        value.text = values[address].map { "= \($0)" } ?? (timedOutAddresses.contains(address) ? HubLanguage.text("read timed out") : "—")
         valueLabels[address] = value
         let addressLabel = UILabel()
         addressLabel.text = display
