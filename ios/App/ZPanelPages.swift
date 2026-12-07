@@ -254,7 +254,7 @@ final class ZPanelScrollPage: UIScrollView {
 
 /// The in-game modifier page: the same thirteen controls as the SwiftUI page it replaces, wired straight to the model and
 /// the engine (user, 2026-12-07).
-final class ZModifierPageViewController: UIViewController {
+final class ZModifierPageView: UIView {
     private let game: InstalledGame
     private var speed: Double = 1
     private var values: [Int32: Int64] = [:]
@@ -285,14 +285,9 @@ final class ZModifierPageViewController: UIViewController {
 
     init(game: InstalledGame) {
         self.game = game
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
         speed = GameOptions.speed(game.id)
         if let charSpec {
             selectedCharId = charSpec.characters.first?.id ?? charSpec.minCharId
@@ -300,6 +295,8 @@ final class ZModifierPageViewController: UIViewController {
         loadPartyState()
         buildPage()
     }
+
+    required init?(coder: NSCoder) { super.init(coder: coder) }
 
     // MARK: model access
 
@@ -409,11 +406,11 @@ final class ZModifierPageViewController: UIViewController {
         label.layer.cornerRadius = ZPanelUI.radius
         label.layer.masksToBounds = true
         label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
+        addSubview(label)
         NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            label.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
-            label.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.7),
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
+            label.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.7),
             label.heightAnchor.constraint(equalToConstant: 34)
         ])
         notice = label
@@ -463,12 +460,12 @@ final class ZModifierPageViewController: UIViewController {
 
         sections.append(ZPanelSectionView(title: HubLanguage.text("Custom global variable"), rows: customRows()))
         page = ZPanelScrollPage(sections: sections)
-        view.addSubview(page)
+        addSubview(page)
         NSLayoutConstraint.activate([
-            page.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            page.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            page.topAnchor.constraint(equalTo: view.topAnchor),
-            page.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            page.leadingAnchor.constraint(equalTo: leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: trailingAnchor),
+            page.topAnchor.constraint(equalTo: topAnchor),
+            page.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
         refreshValues()
     }
@@ -721,7 +718,7 @@ private extension UITextField {
 
 /// The in-game gamepad page: the same thirty-five controls as the SwiftUI page it replaces, wired straight to
 /// `GamepadProfile` / `GamepadProfiles` (user, 2026-12-07).
-final class ZGamepadPageViewController: UIViewController {
+final class ZGamepadPageView: UIView {
     private let gameID: String?
     private let onSave: (() -> Void)?
     private var profile = GamepadProfile()
@@ -736,18 +733,15 @@ final class ZGamepadPageViewController: UIViewController {
     init(gameID: String?, onSave: (() -> Void)?) {
         self.gameID = gameID
         self.onSave = onSave
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
         profile = GamepadProfiles.load(gameID)
         usesOverride = gameID.map(GamepadProfiles.hasOverride) ?? false
         buildPage()
     }
+
+    required init?(coder: NSCoder) { super.init(coder: coder) }
 
     private func buildPage() {
         page?.removeFromSuperview()
@@ -756,17 +750,17 @@ final class ZGamepadPageViewController: UIViewController {
                 ZPanelSectionView(title: nil, rows: [backRow()]),
                 ZPanelSectionView(title: slot, rows: actionRows(for: slot))
             ])
-            view.accessibilityIdentifier = "action-editor"
+            accessibilityIdentifier = "action-editor"
         } else {
             page = ZPanelScrollPage(sections: listSections())
-            view.accessibilityIdentifier = "gamepad.page"
+            accessibilityIdentifier = "gamepad.page"
         }
-        view.addSubview(page)
+        addSubview(page)
         NSLayoutConstraint.activate([
-            page.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            page.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            page.topAnchor.constraint(equalTo: view.topAnchor),
-            page.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            page.leadingAnchor.constraint(equalTo: leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: trailingAnchor),
+            page.topAnchor.constraint(equalTo: topAnchor),
+            page.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
 

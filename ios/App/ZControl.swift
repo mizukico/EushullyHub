@@ -1745,6 +1745,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     @objc private func sideButtonTapped(_ sender: UIButton) {
         let action = (sender as? ZHitButton)?.actionID ?? sender.accessibilityIdentifier
+        // One line per tap, so a device log can tell "the button never fired" from "the page never opened" (2026-12-07).
+        NSLog("[ZControl] side tap id=%@", action ?? "nil")
         switch action {
         case "collapse":
             expanded = false
@@ -2352,7 +2354,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
               catalog?.id ?? "nil", catalog?.modifierPresets.count ?? 0,
               catalog?.characterModifier?.characters.count ?? 0)
         presentPageCard(title: HubLanguage.text("Modifier"),
-                        content: ZModifierPageViewController(game: game))
+                        content: ZModifierPageView(game: game))
     }
 
     /// The self-test hook the simulator run uses to open a secondary page: `-ZSheetSelfTest modifier|gamepad` (the old
@@ -2371,38 +2373,21 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     private func presentGamepadSettings() {
         presentPageCard(title: HubLanguage.text("Gamepad and touch controls"),
-                        content: ZGamepadPageViewController(gameID: game.id,
+                        content: ZGamepadPageView(gameID: game.id,
                                                             onSave: { [weak self] in self?.runtime?.editedProfile() }))
     }
 
     // MARK: - Secondary pages as overlay cards (user 2026-12-07)
 
-    /// The card currently showing a secondary page, with the controller whose view it hosts.
+    /// The card currently showing a secondary page, and the page view inside it. Both are plain views: the pages are
+    /// native UIKit and need no view controller, so the card needs no parent-controller registration at all (2026-12-07:
+    /// a device run showed no page because the old code refused without a parent controller).
     private var pageCard: UIView?
-    private var pageCardContent: UIViewController?
-
-    /// The view controller this overlay really lives in, found along the responder chain. A card's hosting controller must
-    /// be a child of *that* controller: UIKit checks that a child's view sits inside its parent controller's hierarchy, and
-    /// the overlay is added to the SDL view controller, not to the reference passed in at construction. This is the
-    /// device crash of 2026-12-07 ("child view controller … should have parent …"), which Release hits just as hard.
-    private var enclosingViewController: UIViewController? {
-        var responder: UIResponder? = self
-        while let current = responder?.next {
-            if let controller = current as? UIViewController { return controller }
-            responder = current
-        }
-        return nil
-    }
+    private var pageCardContent: UIView?
 
     /// Opens a secondary page on a glass card exactly like the control panel: same material, radius, centring and fade.
-    /// The two pages used to be page sheets slid up from the bottom; the user rejected that on 2026-12-07.
-    private func presentPageCard(title: String, content: UIViewController) {
+    private func presentPageCard(title: String, content: UIView) {
         dismissPageCard(reason: "replace")
-        // Without a parent controller the view must not be added at all: the alternative is the UIKit exception above.
-        guard let parent = enclosingViewController else {
-            NSLog("[ZControl] card refused title=%@: no enclosing view controller", title)
-            return
-        }
         let started = CFAbsoluteTimeGetCurrent()
 
         let card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
@@ -2427,13 +2412,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         close.translatesAutoresizingMaskIntoConstraints = false
         card.contentView.addSubview(close)
 
-        parent.addChild(content)
-        content.view.translatesAutoresizingMaskIntoConstraints = false
-        content.view.backgroundColor = .clear
+        content.translatesAutoresizingMaskIntoConstraints = false
+        content.backgroundColor = .clear
         content.overrideUserInterfaceStyle = .light
-        card.contentView.addSubview(content.view)
-        // The panel's own insets, so the card's title and body start where the palette's do: title 20 from the top, the
-        // close button `panelPaddingMeasured` in from the edge, content flush left, 4 under the title, 16 above the bottom.
+        card.contentView.addSubview(content)
+        // The panel's own insets: title 20 from the top, close `panelPaddingMeasured` in, content flush left, 4 under the
+        // title, 16 above the bottom.
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor,
                                                 constant: ZControlSpec.metrics.panelPaddingMeasured),
@@ -2443,13 +2427,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             close.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             close.widthAnchor.constraint(equalToConstant: 44),
             close.heightAnchor.constraint(equalToConstant: 44),
-            content.view.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
-            content.view.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
-            content.view.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
-            content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -16)
+            content.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
+            content.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+            content.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -16)
         ])
-        // UIKit container order: addChild → add the view → didMove(toParent:). Closing reverses it in dismissPageCard.
-        content.didMove(toParent: parent)
 
         pageCard = card
         pageCardContent = content
@@ -2465,10 +2447,40 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             card.transform = .identity
         }
         updateProbe()
-        // App-side open time: the tap that called this → the card laid out and shown. The acceptance reads ≤120 ms.
+        // Never a silent no-op: if the card cannot be shown, the user sees a red notice instead of a dead button.
+        if card.window == nil && bounds.width > 1 {
+            showCardFailure(title)
+        }
         NSLog("[ZControl] card open title=%@ frame=%@ content=%@ first=%.1fms cards=%d",
-              title, NSCoder.string(for: card.frame), NSCoder.string(for: content.view.bounds),
+              title, NSCoder.string(for: card.frame), NSCoder.string(for: content.bounds),
               (CFAbsoluteTimeGetCurrent() - started) * 1000, pageCardCount())
+    }
+
+    /// A red line in the middle of the screen when a page cannot open: the user must see that something failed rather
+    /// than a control that does nothing (user, 2026-12-07).
+    private func showCardFailure(_ title: String) {
+        NSLog("[ZControl] card failed title=%@ bounds=%@", title, NSCoder.string(for: bounds))
+        let label = UILabel()
+        label.text = HubLanguage.text("Page could not open")
+        label.textColor = .white
+        label.backgroundColor = UIColor(red: 0.65, green: 0.13, blue: 0.13, alpha: 0.92)
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        label.textAlignment = .center
+        label.layer.cornerRadius = 8
+        label.layer.masksToBounds = true
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
+            label.heightAnchor.constraint(equalToConstant: 34)
+        ])
+        UIView.animate(withDuration: 0.2, delay: 1.6, options: .curveEaseIn) {
+            label.alpha = 0
+        } completion: { _ in
+            label.removeFromSuperview()
+        }
     }
 
     private func pageCardCount() -> Int {
@@ -2504,9 +2516,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             card.alpha = 0
             card.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
         } completion: { [weak self] _ in
-            content?.willMove(toParent: nil)
-            content?.view.removeFromSuperview()
-            content?.removeFromParent()
+            content?.removeFromSuperview()
             card.removeFromSuperview()
             self?.updateProbe()
             NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
