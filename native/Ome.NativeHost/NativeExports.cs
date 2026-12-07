@@ -502,6 +502,29 @@ public static unsafe class NativeExports
         }
     }
 
+    [UnmanagedCallersOnly(EntryPoint = "ome_read_global_ints")]
+    public static int ReadGlobalInts(int* addrs, int count, long* outValues)
+    {
+        if (addrs == null || outValues == null || count <= 0) return -1;
+        EngineSession? s = TryAcquireSession();
+        if (s == null) return -1;
+        try
+        {
+            // The batch is all or nothing: the slots are pre-filled with the sentinel, so a failed call leaves no slot
+            // that could be read as a real 0 (W1295).
+            for (int i = 0; i < count; i++) outValues[i] = long.MinValue;
+            return s.TryReadGlobalInts(addrs, count, outValues) ? 0 : -1;
+        }
+        catch
+        {
+            return -1;
+        }
+        finally
+        {
+            ReleaseSession();
+        }
+    }
+
     [UnmanagedCallersOnly(EntryPoint = "ome_write_global_int")]
     public static int WriteGlobalInt(int addr, long val)
     {

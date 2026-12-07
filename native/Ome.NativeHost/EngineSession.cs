@@ -985,6 +985,29 @@ internal sealed unsafe class EngineSession : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Read several globals in one engine turn (W1295): a page that needs a few hundred values otherwise costs one
+    /// round trip per value, and each round trip makes the caller wait for an engine boundary. One request, one wait.
+    /// False when the batch did not run inside the timeout; the caller then owns the sentinel in its output array.
+    /// </summary>
+    public unsafe bool TryReadGlobalInts(int* addrs, int count, long* values)
+    {
+        if (addrs == null || values == null || count <= 0) return false;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool read = _waits.TryInvoke(() =>
+        {
+            for (int i = 0; i < count; i++) values[i] = _vm.Memory.Integer(addrs[i]);
+            return true;
+        }, 200, out _);
+        if (read)
+        {
+            double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0
+                               / System.Diagnostics.Stopwatch.Frequency;
+            System.Console.Error.WriteLine($"[engine] read_global_ints count={count} ms={elapsedMs:F1}");
+        }
+        return read;
+    }
+
     public bool TryWriteGlobalInt(int addr, long value)
     {
         return _waits.TryInvoke(() =>

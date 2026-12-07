@@ -37,6 +37,9 @@ public sealed partial class InputAndWaits
     private bool _publishedLate;                   // lowered by a turn the front end had stopped waiting for
     private readonly Queue<Request> _requests = new();
     private int _workQueued;                       // 1: a request, input or a movie's frame waits for the engine thread
+    /// <summary>How long a request that has started may keep the caller waiting before the wait is reported as a
+    /// stuck engine thread instead of hanging the caller for ever (W1295).</summary>
+    private const int RequestFinishTimeoutMs = 5000;
 
     /// <summary>True when a front-end frame turn, queued input/request/movie frame, or modal hold awaits the engine thread.</summary>
     public bool HasPendingYieldWork
@@ -227,7 +230,9 @@ public sealed partial class InputAndWaits
     public T Invoke<T>(Func<T> work)
     {
         ArgumentNullException.ThrowIfNull(work);
-        if (!TryInvoke(work, Timeout.Infinite, out T result)) throw new InvalidOperationException("unreachable");
+        if (!TryInvoke(work, Timeout.Infinite, out T result))
+            throw new InvalidOperationException(
+                $"The engine thread started the request but did not finish it within {RequestFinishTimeoutMs} ms.");
         return result;
     }
 
@@ -245,7 +250,9 @@ public sealed partial class InputAndWaits
     /// <summary>
     /// <see cref="Invoke{T}(Func{T})"/>, giving up after <paramref name="timeoutMs"/> if the engine thread has not
     /// started the work by then (a diagnostic of an engine thread that has stopped answering). False when it gave up;
-    /// the work then never runs.
+    /// the work then never runs. A work the engine thread did start but does not finish within
+    /// <see cref="RequestFinishTimeoutMs"/> is reported the same way (it names the kind in a diagnostic) instead of
+    /// hanging the caller for ever.
     /// </summary>
     public bool TryInvoke<T>(Func<T> work, int timeoutMs, out T result)
     {
@@ -281,7 +288,15 @@ public sealed partial class InputAndWaits
                     return false;
                 }
             }
-            request.Done.Wait();
+            // The work started but the engine thread is stuck inside it (or died there): never wait for ever. Give it a
+            // further RequestFinishTimeoutMs, then report the failure the way the not-started case does.
+            if (!request.Done.Wait(RequestFinishTimeoutMs))
+            {
+                System.Console.Error.WriteLine(
+                    $"[engine] request wait timeout after {timeoutMs + RequestFinishTimeoutMs}ms kind={request.Kind}");
+                result = default!;
+                return false;
+            }
         }
         // Do not call request.Done.Dispose() here: Done.Wait() returns as soon as the volatile state flips,
         // racing with ManualResetEventSlim.Set() completing in Request.Run()'s finally on the engine thread.
@@ -311,6 +326,7 @@ public sealed partial class InputAndWaits
                     work();
                     return null;
                 });
+                request.Kind = "post";
                 _requests.Enqueue(request);
             }
         }
@@ -372,6 +388,7 @@ public sealed partial class InputAndWaits
         public readonly ManualResetEventSlim Done = new(false);
         public bool Started;     // under _turnLock
         public bool Cancelled;   // under _turnLock
+        public string Kind = "work";   // named in the stuck-request diagnostic
         public object? Result;
         public Exception? Error;
 

@@ -187,6 +187,10 @@ int   ome_get_step_count(int64_t* out_steps);
 int   ome_get_last_error(char* out_buf, int out_cap);
 
 int   ome_read_global_int(int addr, int64_t* out_val);
+/// Reads <count> globals in ONE engine turn: out[i] receives addrs[i]. 0 when every value was read; otherwise nonzero
+/// and every slot of out is the sentinel LLONG_MIN, so a caller can never mistake an unread slot for a value of 0.
+/// One call replaces <count> one-value calls, each of which is a round trip to the engine thread (W1295).
+int   ome_read_global_ints(const int* addrs, int count, long long* out);
 int   ome_write_global_int(int addr, int64_t val);
 
 void  ome_destroy(void);
