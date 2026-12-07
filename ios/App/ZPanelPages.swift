@@ -1068,7 +1068,7 @@ final class ZGamepadPageViewController: UIViewController {
                 updated.code = code
                 action.set(updated)
                 self?.buildPage()
-            }
+            })
         case .wheel:
             rows.append(menuRow(HubLanguage.text("Scroll"),
                                 current: current.code < 0 ? HubLanguage.text("Down") : HubLanguage.text("Up"),
@@ -1078,7 +1078,7 @@ final class ZGamepadPageViewController: UIViewController {
                 updated.code = code
                 action.set(updated)
                 self?.buildPage()
-            }
+            })
         case .none, .skip, .menu, .toggleTouch, .toggleCursor, .screenshot:
             break
         }
