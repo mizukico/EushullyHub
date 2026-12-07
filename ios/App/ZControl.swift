@@ -582,6 +582,259 @@ private struct ZGamepadSheet: View {
 
 // GlassBackground was removed: the page card supplies the only glass behind SwiftUI content (#W1016).
 
+// MARK: - Panel-styled rows for the secondary pages (user, 2026-12-07)
+
+/// The control panel's look as SwiftUI values: `rowTint` rows on the light glass, ink text, ink captions, 16 pt corners
+/// and the panel's own font sizes. The secondary pages used a system Form; they are the same control layer now.
+enum ZPanelKit {
+    static let ink = Color(ZGlass.ink)
+    static let inkSecondary = Color(ZGlass.inkSecondary)
+    static let inkCaption = Color(ZGlass.inkCaption)
+    static let rowFill = Color(ZGlass.rowTint)
+    static let fieldFill = Color(white: 1, opacity: 0.35)
+    static let corner: CGFloat = 16
+    static let rowMinHeight: CGFloat = ZControlSpec.metrics.cellHeight
+    static let padding: CGFloat = 10
+    static let rowFont = Font.system(size: ZControlSpec.buttonTitleSize, weight: .medium)
+    static let captionFont = Font.system(size: ZControlSpec.metrics.panelSectionFont, weight: .semibold)
+    static let valueFont = Font.system(size: ZControlSpec.buttonTitleSize, weight: .regular)
+}
+
+/// The scrolling page inside a card: the palette's padding and row spacing.
+struct ZPanelPage<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) { content }
+                .padding(.horizontal, ZControlSpec.metrics.panelPaddingMeasured)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.hidden)
+        .tint(ZPanelKit.ink)
+        .foregroundColor(ZPanelKit.ink)
+    }
+}
+
+struct ZPanelSection<Content: View>: View {
+    let title: LocalizedStringKey?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let title {
+                Text(title).font(ZPanelKit.captionFont).foregroundColor(ZPanelKit.inkCaption)
+            }
+            content
+        }
+    }
+}
+
+/// One row: label on the left, control on the right, on the panel's `rowTint` wash.
+struct ZPanelRow<Trailing: View>: View {
+    let label: LocalizedStringKey
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(label).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .padding(.vertical, 5)
+        .frame(minHeight: ZPanelKit.rowMinHeight)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// A full-width action row, the same shape as a panel button.
+struct ZPanelButtonRow: View {
+    let title: LocalizedStringKey
+    var destructive = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(ZPanelKit.rowFont)
+                .foregroundColor(destructive ? Color(red: 0.65, green: 0.13, blue: 0.13) : ZPanelKit.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, ZPanelKit.padding)
+                .padding(.vertical, 8)
+                .frame(minHeight: ZPanelKit.rowMinHeight)
+                .background(ZPanelKit.rowFill)
+                .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// New in the panel's language: a slider row (the palette has no slider) with the value on the right.
+struct ZPanelSliderRow: View {
+    let label: LocalizedStringKey
+    let value: String
+    @Binding var amount: Double
+    let range: ClosedRange<Double>
+    var step: Double?
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack {
+                Text(label).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
+                Spacer()
+                Text(value).font(ZPanelKit.valueFont).foregroundColor(ZPanelKit.inkSecondary)
+            }
+            if let step {
+                Slider(value: $amount, in: range, step: step)
+            } else {
+                Slider(value: $amount, in: range)
+            }
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .padding(.vertical, 6)
+        .frame(minHeight: ZPanelKit.rowMinHeight)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// New in the panel's language: a switch row.
+struct ZPanelToggleRow: View {
+    let label: LocalizedStringKey
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack {
+            Text(label).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
+            Spacer()
+            Toggle("", isOn: $isOn).labelsHidden().tint(ZPanelKit.ink)
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .frame(minHeight: ZPanelKit.rowMinHeight)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// New in the panel's language: a choice row, with the current value on the right and a menu behind it.
+struct ZPanelMenuRow: View {
+    let label: LocalizedStringKey
+    let selectionTitle: String
+    let items: [(id: Int, title: String)]
+    @Binding var selection: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(label).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
+            Spacer(minLength: 8)
+            Menu {
+                ForEach(items.indices, id: \.self) { index in
+                    Button(items[index].title) { selection = items[index].id }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(selectionTitle).font(ZPanelKit.valueFont).foregroundColor(ZPanelKit.inkSecondary)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(ZPanelKit.inkSecondary)
+                }
+            }
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .frame(minHeight: ZPanelKit.rowMinHeight)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// New in the panel's language: a text entry row.
+struct ZPanelTextFieldRow: View {
+    let label: LocalizedStringKey
+    let placeholder: LocalizedStringKey
+    @Binding var text: String
+    var keyboard: UIKeyboardType = .default
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(ZPanelKit.captionFont).foregroundColor(ZPanelKit.inkCaption)
+            TextField(placeholder, text: $text)
+                .font(ZPanelKit.valueFont)
+                .foregroundColor(ZPanelKit.ink)
+                .keyboardType(keyboard)
+                .autocapitalization(.none)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(ZPanelKit.fieldFill)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .padding(.vertical, 8)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// New in the panel's language: an integer stepper row.
+struct ZPanelStepperRow: View {
+    let label: LocalizedStringKey
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+
+    var body: some View {
+        HStack {
+            Text(label).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
+            Spacer()
+            Stepper("", value: $value, in: range).labelsHidden().tint(ZPanelKit.ink)
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .frame(minHeight: ZPanelKit.rowMinHeight)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// A small capsule action inside a row (the panel's buttons, at row scale).
+struct ZPanelChip: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(ZPanelKit.valueFont)
+                .foregroundColor(ZPanelKit.ink)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(ZPanelKit.fieldFill)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A row whose value line is followed by its action chips: presets and character stats use this shape.
+struct ZPanelValueRow<Actions: View>: View {
+    let title: String
+    let detail: String
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
+            Text(detail).font(ZPanelKit.valueFont.monospaced()).foregroundColor(ZPanelKit.inkSecondary)
+            actions
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .padding(.vertical, 8)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
 // MARK: - The overlay
 
 /// The ZScripter-style control layer (#W266): a thin glass bar on an edge; tapping it opens two columns of round buttons,
