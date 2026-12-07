@@ -685,3 +685,22 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 - 胶囊 5b：仍驱动不可达（两次拖拽位移 0、无 capsule 手势日志）→ 唯一红，测试侧。
 
 **结论**：0.5.10 的功能面（8 按钮 / 浅面板 / 暗场对比度）全部达标；差一条「攻略入口被点击并打开浮窗」的驱动，已在 `f9c10d7` 补上，需要下一次 run 补这条证据。
+
+## run 47719466107 · baseline `532579d`（0.5.11）· Release · 41 条 **39 通过 / 2 失败**
+
+**环境**：47 次 launch 最长 **31.2s**（略超 30s，标环境略异常）；23:59→00:26 UTC，**26m58s**；无崩溃、无编译失败。
+
+**四块新判据：三条没验到、一条红，全部是驱动侧（不是产品）**
+1 **鼠标语义：NODATA**。整轮日志 `mouse down at=` / `mouse click -> engine` / `mouse right click` 全 **0 条**——`test_mouse_click_synthesised` 没真的进入鼠标模式（面板里的 mouse 开关没点中或没生效），所以 before/after、engine≈cursor 这些判据没有样本。
+2 **log 按钮：NODATA（我的驱动点错）**。`session log wheel` 0 条：我按数字 id 点 `zcontrol.button.1`，但列顺序在贴左/贴右形态下会变（贴左时 `.1` 是 gamepad），点开的是二级页。已改成按稳定 label `Open session log` 找。
+3 **skip：NODATA（同一原因）**。`skip on=` 0 条；已改成 label `Keep fast-forward`。
+4 **攻略入口：红（驱动查找）**。`找不到 zcontrol.button.guide`；已改成 label `Guide` 优先、id 兜底。
+5 **胶囊 5b：红（驱动坐标空间）**，与上轮同因。
+
+**已确认的回归（都过）**
+- 8 按钮：`sideButtons count=8`，sidebar / floating 两种形态末位 `zcontrol.button.guide`（日志原文在 artifact）；四形态用例全过。
+- 浅面板对比度：默认 `8.02:1`、暗场 `6.17:1`（面板文字），与 0.5.10 一致。
+- 修改器：内容高单值 `326.667`，首次 layout 75.7ms（取舍内）。
+- PDF：`hScroll=no`、`kind=pdf pageCount=2`，guide 检查 **GO**。
+
+**结论**：0.5.11 产品侧无新增红；四条新判据里 3 条是我驱动没点中（已修 `03aa491`），1 条胶囊坐标空间未修。要拿到鼠标/log/skip/攻略入口的真实证据，需要再跑一次全量。
