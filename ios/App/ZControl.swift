@@ -595,7 +595,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let defaults = UserDefaults.standard
 
     // Bar (side bar or floating icon)
-    private let bar = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.barTint)
+    private let bar = ZGlassCardView(tint: ZGlass.barTint, radius: ZControlSpec.barRadius, light: true)
     private let barHit = UIView()
     private let chevron = UILabel()
     /// The floating icon's glyph: the gamepad when collapsed, the chevron on a handle.
@@ -613,7 +613,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var sideButtons: [UIButton] = []
 
     // Long-press menu
-    private let menu = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+    private let menu = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.menuRadius, light: true)
     private let menuStack = UIStackView()
     /// The form the menu rows were built for, and the height their first layout measured: both let a long press re-place
     /// an already-built menu instead of rebuilding six buttons inside the frame that opens it (2026-12-07).
@@ -621,7 +621,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var cachedMenuHeight: CGFloat?
 
     // Control panel
-    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+    private let panel = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.panelRadius, light: true)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -734,6 +734,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// constraint is created from the *current* scale instead of the init-time default of 1.
     private var chromeScale: CGFloat = 0
     private var chromeBuilt = false
+    /// Re-entrancy guard for `layoutSubviews`: it sets this view's own frame and reorders it, both of which ask for
+    /// another pass, and a frame that never compares equal froze the layer (2026-12-07).
+    private var layingOut = false
+    private var layoutDepth = 0
 
     /// Physical screen edges in this view's coordinates: the bar and the panel dock to these, not to the safe area.
     private var physicalBounds: CGRect {
@@ -903,12 +907,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             button.tintColor = ZGlass.ink
         }
         button.accessibilityLabel = label
-        // Blurred glass, per the style spec, instead of a flat fill.
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialLight))
-        blur.isUserInteractionEnabled = false
-        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        blur.frame = button.bounds
-        button.insertSubview(blur, at: 0)
+        // Pre-rendered glass, not a live blur: a UIVisualEffectView per button composited on every expansion was the
+        // cost this change removes (2026-12-07).
+        let glass = UIImageView(image: ZGlassAssets.card(tint: ZGlass.lightPanelTint,
+                                                         radius: ZControlSpec.roundButton / 2, light: true))
+        glass.isUserInteractionEnabled = false
+        glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        glass.frame = button.bounds
+        button.insertSubview(glass, at: 0)
         button.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             button.widthAnchor.constraint(equalToConstant: ZControlSpec.roundButton),
@@ -1917,6 +1923,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     // MARK: - Form
 
     private func applyForm() {
+        ZMainThreadWatchdog.shared.start()
+        prewarmGlassAssets()
         defaults.set(form.rawValue, forKey: formKey)
         rebuildSideButtons()
         floatingOrigin = .zero
@@ -2390,7 +2398,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         dismissPageCard(reason: "replace")
         let started = CFAbsoluteTimeGetCurrent()
 
-        let card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+        let card = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.panelRadius, light: true)
         card.accessibilityIdentifier = "zcontrol.card"
         card.isHidden = true
         addSubview(card)
@@ -2489,6 +2497,24 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
     /// inside instead of shrinking its controls. Centred on the screen, never docked to the bottom.
+    /// Renders every glass asset the chrome can use, once, on a quiet path: the first press then only pastes an image
+    /// instead of starting the blur pipeline (user, 2026-12-07).
+    private func prewarmGlassAssets() {
+        let combos: [(String, UIColor, CGFloat, Bool, UIBlurEffect.Style?)] = [
+            ("bar", ZGlass.barTint, ZControlSpec.barRadius, true, nil),
+            ("menu", ZGlass.lightPanelTint, ZControlSpec.menuRadius, true, nil),
+            ("panel", ZGlass.lightPanelTint, ZControlSpec.panelRadius, true, nil),
+            ("card", ZGlass.lightPanelTint, ZControlSpec.panelRadius, true, nil),
+            ("button", ZGlass.lightPanelTint, ZControlSpec.roundButton / 2, true, nil),
+            ("guide", ZGlass.capsuleTint, ZControlSpec.guideWindowRadius, false, .systemChromeMaterialDark),
+            ("guideMenu", ZGlass.capsuleTint, ZControlSpec.menuRadius, true, .systemMaterialLight)
+        ]
+        for combo in combos {
+            _ = ZGlassAssets.card(tint: combo.1, radius: combo.2, light: combo.3, style: combo.4)
+        }
+        NSLog("[ZControl] glass prewarmed count=%d", combos.count)
+    }
+
     private func layoutPageCard() {
         guard let card = pageCard else { return }
         let physical = physicalBounds
@@ -3006,6 +3032,25 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Re-entrancy guard: this method sets its own frame and moves itself to the front, both of which ask for another
+        // layout pass. Without the guard a frame that never compares equal re-enters here forever and the main thread
+        // freezes — the "page opened, then the whole layer stops responding" report (2026-12-07).
+        if layingOut {
+            layoutDepth += 1
+            if layoutDepth > 50 {
+                NSLog("[ZControl] recursion depth=%d in layoutSubviews", layoutDepth)
+                return
+            }
+        } else {
+            layingOut = true
+            layoutDepth = 1
+        }
+        defer {
+            if !layingOut {
+                return
+            }
+            if layoutDepth <= 1 { layingOut = false }
+        }
         let scale = designScale
         ZControlSpec.scale = scale
         if !chromeBuilt || abs(scale - chromeScale) > 0.001 {
@@ -3016,8 +3061,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             window.bringSubviewToFront(self)
         }
         // A view only receives touches inside its own bounds. When this overlay was added to the window while sized to the
-        // (letterboxed) game view, the bar sat outside its own frame: visible, but untouchable. Fill the container.
-        if let superview, frame != superview.bounds {
+        // (letterboxed) game view, the bar sat outside its own frame: visible, but untouchable. Fill the container — with a
+        // tolerance, so a sub-point difference cannot re-trigger this method on every pass.
+        if let superview, abs(frame.width - superview.bounds.width) > 0.5
+            || abs(frame.height - superview.bounds.height) > 0.5 {
             frame = superview.bounds
         }
         applyProbeIdentifiers()

@@ -16,8 +16,19 @@ enum ZGlassAssets {
     /// A stretched, pre-rendered glass card. Only the four corners and the edges are unique, so one small asset serves
     /// every card size. `light` picks the light or the dark material, and the cache key carries it, so a card can never
     /// pick up the other variant's bitmap from memory or from the disk cache.
-    static func card(tint: UIColor, radius: CGFloat, light: Bool, scale: CGFloat = UIScreen.main.scale) -> UIImage {
-        let key = "\(light ? "light" : "dark")-\(Int(radius))-\(scale)"
+    static func card(tint: UIColor, radius: CGFloat, light: Bool,
+                     style: UIBlurEffect.Style? = nil, scale: CGFloat = UIScreen.main.scale) -> UIImage {
+        let effectStyle: UIBlurEffect.Style = style ?? (light ? .systemUltraThinMaterialLight : .systemChromeMaterialDark)
+        let styleTag: String
+        switch effectStyle {
+        case .systemUltraThinMaterialLight: styleTag = "ultraThinLight"
+        case .systemChromeMaterialDark: styleTag = "chromeDark"
+        case .systemMaterialLight: styleTag = "materialLight"
+        case .systemMaterialDark: styleTag = "materialDark"
+        case .systemThinMaterialLight: styleTag = "thinLight"
+        default: styleTag = "s\(effectStyle.rawValue)"
+        }
+        let key = "\(light ? "light" : "dark")-\(styleTag)-\(Int(radius))-\(scale)"
         if let cached = memory[key] { return cached }
 
         let url = cacheDirectory.appendingPathComponent("\(key).png")
@@ -35,10 +46,10 @@ enum ZGlassAssets {
             format.opaque = false
             return format
         }())
+        let started = CFAbsoluteTimeGetCurrent()
         let image = renderer.image { context in
             let rect = CGRect(origin: .zero, size: size)
-            let style: UIBlurEffect.Style = light ? .systemUltraThinMaterialLight : .systemChromeMaterialDark
-            let effect = UIVisualEffectView(effect: UIBlurEffect(style: style))
+            let effect = UIVisualEffectView(effect: UIBlurEffect(style: effectStyle))
             effect.frame = rect
             effect.layer.cornerRadius = radius
             effect.layer.masksToBounds = true
@@ -61,7 +72,8 @@ enum ZGlassAssets {
         if let data = image.pngData() {
             try? data.write(to: url)
         }
-        NSLog("[ZControl] glass asset rendered key=%@ size=%.0fx%.0f", key, size.width, size.height)
+        NSLog("[ZControl] glass asset rendered key=%@ size=%.0fx%.0f ms=%.1f", key, size.width, size.height,
+              (CFAbsoluteTimeGetCurrent() - started) * 1000)
         return stretched
     }
 
@@ -78,10 +90,10 @@ final class ZGlassCardView: UIView {
     let contentView: UIView = UIView()
     private let background = UIImageView()
 
-    init(tint: UIColor, radius: CGFloat, light: Bool = false) {
+    init(tint: UIColor, radius: CGFloat, light: Bool = false, style: UIBlurEffect.Style? = nil) {
         super.init(frame: .zero)
         clipsToBounds = true
-        background.image = ZGlassAssets.card(tint: tint, radius: radius, light: light)
+        background.image = ZGlassAssets.card(tint: tint, radius: radius, light: light, style: style)
         background.translatesAutoresizingMaskIntoConstraints = false
         addSubview(background)
         contentView.backgroundColor = .clear

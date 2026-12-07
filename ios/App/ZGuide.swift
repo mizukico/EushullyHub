@@ -105,7 +105,7 @@ final class ZGuideView: UIView {
 
     // Chrome
     // The guide keeps the deeper glass on purpose: it is a small window over the picture (#W588 3).
-    private let guideWindow = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.capsuleTint)
+    private let guideWindow = ZGlassCardView(tint: ZGlass.capsuleTint, radius: ZControlSpec.guideWindowRadius, light: false, style: .systemChromeMaterialDark)
     private let titleLabel = UILabel()
     private let body = UIView()
     private let footer = UILabel()
@@ -507,7 +507,7 @@ final class ZGuideView: UIView {
     private func showCapsuleMenu(_ show: Bool) {
         hideCapsuleMenu()
         guard show, let capsule, let source else { return }
-        let menu = ZGlass.make(style: .systemMaterialLight, tint: ZGlass.capsuleTint)
+        let menu = ZGlassCardView(tint: ZGlass.capsuleTint, radius: ZControlSpec.menuRadius, light: true, style: .systemMaterialLight)
         menu.layer.cornerRadius = ZControlSpec.pt(18)
         addSubview(menu)
         capsuleMenu = menu
@@ -763,7 +763,8 @@ final class ZGuideView: UIView {
         }
         for view in scroll.subviews { view.removeFromSuperview() }
         let url = imageUrls[imageIndex]
-        guard verifyDocument(url), let image = UIImage(contentsOfFile: url.path) else {
+        guard verifyDocument(url),
+              let image = ZTimed("image decode \(url.lastPathComponent)") { UIImage(contentsOfFile: url.path) } else {
             showMessage(HubLanguage.text("Image could not be opened"))
             return
         }
@@ -796,7 +797,7 @@ final class ZGuideView: UIView {
 
     /// PDF: one continuous vertical column with normal inertia, lazy per-page rendering and pinch zoom (#W1142 3).
     private func renderPDF(_ url: URL) {
-        guard let document = PDFDocument(url: url) else {
+        guard let document = ZTimed("pdf parse \(url.lastPathComponent)") { PDFDocument(url: url) } else {
             showMessage(HubLanguage.text("PDF could not be opened"))
             return
         }

@@ -292,7 +292,7 @@ final class ZModifierPageView: UIView {
         if let charSpec {
             selectedCharId = charSpec.characters.first?.id ?? charSpec.minCharId
         }
-        loadPartyState()
+        ZTimed("modifier party load") { loadPartyState() }
         buildPage()
     }
 
@@ -367,13 +367,17 @@ final class ZModifierPageView: UIView {
             var value: Int64 = 0
             var ok: Bool
             if let write {
-                ok = ome_write_global_int(address, write) == 0
+                ok = ZTimed("engine write addr=\(address)") { ome_write_global_int(address, write) == 0 }
                 if ok {
                     var readBack: Int64 = 0
-                    if ome_read_global_int(address, &readBack) == 0 { value = readBack } else { value = write }
+                    if ZTimed("engine read addr=\(address)") { ome_read_global_int(address, &readBack) } == 0 {
+                        value = readBack
+                    } else {
+                        value = write
+                    }
                 }
             } else {
-                ok = ome_read_global_int(address, &value) == 0
+                ok = ZTimed("engine read addr=\(address)") { ome_read_global_int(address, &value) == 0 }
             }
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -511,7 +515,7 @@ final class ZModifierPageView: UIView {
         speed = Double(slider.value)
         speedLabel?.text = String(format: "%.2f×", speed)
         UserDefaults.standard.set(speed, forKey: GameOptions.speedKey(game.id))
-        ome_set_speed(Float(speed))
+        ZTimed("engine speed") { ome_set_speed(Float(speed)) }
     }
 
     private func characterRow(_ spec: CharacterModifierSpec) -> UIView {

@@ -13,6 +13,10 @@ final class ZPDFScrollView: UIScrollView, UIScrollViewDelegate {
     private var pageViews: [UIImageView] = []
     private var pageRects: [CGRect] = []
     private var renderedScale: CGFloat = 0
+    /// Page bitmaps, keyed by page and render scale: a re-scroll hits the cache instead of rasterising again.
+    private var pageCache = NSCache<NSString, UIImage>()
+    /// Pages being rendered on the background queue, so one scroll pass does not queue the same page twice.
+    private var rendering: Set<String> = []
     private var pageCount: Int { document.pageCount }
 
     init(document: PDFDocument) {
@@ -73,6 +77,8 @@ final class ZPDFScrollView: UIScrollView, UIScrollViewDelegate {
     /// page bitmaps at a time.
     private func renderVisiblePages() {
         guard !pageRects.isEmpty else { return }
+        ZMainThreadWatchdog.shared.begin("pdf scroll frame")
+        defer { ZMainThreadWatchdog.shared.end() }
         let scale = zoomScale * UIScreen.main.scale
         if abs(scale - renderedScale) > 0.01 {
             renderedScale = scale
@@ -84,10 +90,66 @@ final class ZPDFScrollView: UIScrollView, UIScrollViewDelegate {
             guard index < pageRects.count else { continue }
             let rect = pageRects[index]
             if rect.intersects(window) {
-                if view.image == nil { view.image = renderPage(index) }
+                if view.image == nil { requestPage(index) }
             } else if view.image != nil {
                 view.image = nil
             }
+        }
+    }
+
+    /// A visible page: cached bitmap immediately, otherwise a flat placeholder now and the bitmap when the background
+    /// render finishes. Rasterising here was the "scroll into a new page freezes for seconds" report (2026-12-07).
+    private func requestPage(_ index: Int) {
+        guard index < pageRects.count else { return }
+        let scale = renderedScale > 0 ? renderedScale : UIScreen.main.scale
+        let key = "\(index)@\(Int(scale * 100))"
+        if let cached = pageCache.object(forKey: key as NSString) {
+            pageViews[index].image = cached
+            return
+        }
+        if rendering.contains(key) { return }
+        rendering.insert(key)
+        pageViews[index].backgroundColor = UIColor(white: 0.96, alpha: 1)
+        let target = pageRects[index].size
+        let page = document.page(at: index)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let image = page.flatMap { page in
+                ZTimed("pdf page raster index=\(index) size=\(Int(target.width))x\(Int(target.height))") {
+                    ZPDFScrollView.rasterise(page, size: target, scale: scale)
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.rendering.remove(key)
+                if let image {
+                    self.pageCache.setObject(image, forKey: key as NSString)
+                    if index < self.pageViews.count, self.pageViews[index].image == nil,
+                       abs(self.renderedScale - scale) < 0.01 || self.renderedScale == 0 {
+                        self.pageViews[index].image = image
+                        self.pageViews[index].backgroundColor = .clear
+                    }
+                }
+            }
+        }
+    }
+
+    /// Draws one page into a bitmap; runs on a background queue.
+    private static func rasterise(_ page: PDFPage, size: CGSize, scale: CGFloat) -> UIImage? {
+        let box = page.bounds(for: .mediaBox)
+        guard box.width > 0, box.height > 0 else { return nil }
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = scale
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        return renderer.image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let cg = context.cgContext
+            cg.saveGState()
+            cg.translateBy(x: 0, y: size.height)
+            cg.scaleBy(x: size.width / box.width, y: -size.height / box.height)
+            page.draw(with: .mediaBox, to: cg)
+            cg.restoreGState()
         }
     }
 
