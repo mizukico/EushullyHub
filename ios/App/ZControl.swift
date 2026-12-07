@@ -3239,6 +3239,15 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // A page card owns the whole screen while it is open: any point outside it dismisses the card and the tap is
+        // swallowed. This comes before the bar, the columns, the panel and the menu, so those cannot act behind the card
+        // (the panel can still be open underneath, and its exposed strip must not take the tap) — review, 2026-12-07.
+        if let card = pageCard, !card.isHidden, !card.frame.contains(point) {
+            DispatchQueue.main.async { [weak self] in
+                self?.dismissPageCard(reason: "outside", consumed: true)
+            }
+            return self
+        }
         // Hidden means "gamepad UI off", not "bar off": the bar (or the floating icon) must stay tappable so the player
         // can always bring the controls back (#W1180).
         if controlsHidden {
@@ -3255,13 +3264,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             if !menu.isHidden {
                 DispatchQueue.main.async { [weak self] in self?.closeMenu() }
                 return nil
-            }
-            if pageCard != nil {
-                // Closing a settings card swallows this tap: the user meant to dismiss the card, not to click the game.
-                DispatchQueue.main.async { [weak self] in
-                    self?.dismissPageCard(reason: "outside", consumed: true)
-                }
-                return self
             }
         }
         if ZControlOverlay.touchTrace {
