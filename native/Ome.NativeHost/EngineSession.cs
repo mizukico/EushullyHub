@@ -989,23 +989,31 @@ internal sealed unsafe class EngineSession : IDisposable
     /// Read several globals in one engine turn (W1295): a page that needs a few hundred values otherwise costs one
     /// round trip per value, and each round trip makes the caller wait for an engine boundary. One request, one wait.
     /// False when the batch did not run inside the timeout; the caller then owns the sentinel in its output array.
+    /// The request works on managed copies, never on the caller's pointers: TryInvoke may report a timeout while the
+    /// engine thread still runs the work, and by then the caller (and its buffer) is gone (W1298).
     /// </summary>
     public unsafe bool TryReadGlobalInts(int* addrs, int count, long* values)
     {
         if (addrs == null || values == null || count <= 0) return false;
+        // Copy both directions first: the closure must not reference memory the caller can release before the engine
+        // thread runs (or after a timeout that returns while it is still deciding to run).
+        var addresses = new int[count];
+        for (int i = 0; i < count; i++) addresses[i] = addrs[i];
+        var read = new long[count];
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        bool read = _waits.TryInvoke(() =>
+        bool completed = _waits.TryInvoke(() =>
         {
-            for (int i = 0; i < count; i++) values[i] = _vm.Memory.Integer(addrs[i]);
+            for (int i = 0; i < count; i++) read[i] = _vm.Memory.Integer(addresses[i]);
             return true;
         }, 200, out _);
-        if (read)
-        {
-            double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0
-                               / System.Diagnostics.Stopwatch.Frequency;
-            System.Console.Error.WriteLine($"[engine] read_global_ints count={count} ms={elapsedMs:F1}");
-        }
-        return read;
+        // False means the work never ran or did not finish in time; either way nothing is copied back, so the caller
+        // keeps its sentinels. The engine thread, if it runs later, writes into `read`, which this frame keeps alive.
+        if (!completed) return false;
+        for (int i = 0; i < count; i++) values[i] = read[i];
+        double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0
+                           / System.Diagnostics.Stopwatch.Frequency;
+        System.Console.Error.WriteLine($"[engine] read_global_ints count={count} ms={elapsedMs:F1}");
+        return true;
     }
 
     public bool TryWriteGlobalInt(int addr, long value)
