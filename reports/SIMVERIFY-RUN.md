@@ -704,3 +704,23 @@ PDF 帧＝缺钩子；拖动 probe 口径已改判（看拖动专用时钟，16.
 - PDF：`hScroll=no`、`kind=pdf pageCount=2`，guide 检查 **GO**。
 
 **结论**：0.5.11 产品侧无新增红；四条新判据里 3 条是我驱动没点中（已修 `03aa491`），1 条胶囊坐标空间未修。要拿到鼠标/log/skip/攻略入口的真实证据，需要再跑一次全量。
+
+## run 47770302718 · baseline `dcb602a`（原生两页）· Release · **编译失败，用例未执行**
+
+**编译**：`Build the app for the simulator` 步骤红，原文——
+```
+ios/App/ZPanelPages.swift:1072:9: error: expected ')' in expression list
+ios/App/ZPanelPages.swift:1082:9: error: Expected ')' in expression list
+```
+（各出现两次，Swift 与 Swift 编译器前端各报一遍）
+
+**根因**（我方读源码定位，非猜）：两处 trailing-closure 的 `rows.append(menuRow(…))` 少了 append 的右括号——
+- `ZPanelPages.swift:1071`：`.mouse` 分支的闭包收尾写成 `}`，应为 `})`；
+- `ZPanelPages.swift:1081`：`.wheel` 分支同样应为 `})`。
+括号缺失使编译器在下一个 `case`（1072 / 1082）报 "expected ')'"。
+
+**修改器页 / 手柄页 / 关闭路径**：**一条都没跑到**（构建在 `Build the app` 就停，`Choose an iPhone simulator`、`Run XCUITest` 全 skipped）；`ui-verify.xcresult` 未生成，因此 `Write the report` 步骤也失败。
+
+**测试侧**：`Parse-check the UI tests` 通过；pin 自检为空（`git diff dcb602a HEAD -- ios/App ios/Tests ios/build-app.sh` 空）；两条 page-card 用例本身未被执行。
+
+**结论**：这是**产品编译红**（0.5.13 教训同类：静态过 ≠ 能编译），不是驱动问题。修完那两处括号后重跑同一冻结点即可。
