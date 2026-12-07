@@ -87,6 +87,14 @@ jobs:
       - name: Parse-check the UI tests
         run: xcrun swiftc -parse ios/UITests/ZControlUITests.swift
 
+      # 本机没编译器时，这四条静态检查是唯一能提前抓语法/重复声明/坏配平的手段（配平检查器 2026-12-07 加）。
+      - name: Static checks (brackets, duplicate locals, effect views, idle/menu)
+        run: |
+          python3 ios/Tests/check_swift_balance.py
+          python3 ios/Tests/check_duplicate_locals.py
+          python3 ios/Tests/check_effect_view.py
+          python3 ios/Tests/check_idle_and_menu.py
+
       - name: List the available simulators
         run: |
           mkdir -p artifacts
