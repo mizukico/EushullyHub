@@ -724,3 +724,29 @@ ios/App/ZPanelPages.swift:1082:9: error: Expected ')' in expression list
 **测试侧**：`Parse-check the UI tests` 通过；pin 自检为空（`git diff dcb602a HEAD -- ios/App ios/Tests ios/build-app.sh` 空）；两条 page-card 用例本身未被执行。
 
 **结论**：这是**产品编译红**（0.5.13 教训同类：静态过 ≠ 能编译），不是驱动问题。修完那两处括号后重跑同一冻结点即可。
+
+## run 47775661664 · baseline `95ea461` · Release · 定点：手柄页滚动 · 1 条 PASS
+
+**编译**：Build the app 通过（静态四检查也全 PASS）。
+
+**手柄页能打开**
+```
+[ZControl] page card selftest gamepad
+[ZControl] card open title=Gamepad and touch controls frame={{106.7, 24}, {660.6, 354}} cards=1
+```
+
+**手柄页能滚到底（本轮定死这条）**
+```
+PAGE-CARD scroll#0 card=(106.7, 24.0, 660.6, 354.0) start=(437.0, 338.0) inside=true end=(437.0, 84.0)
+PAGE-CARD scroll#1 card=(106.7, 24.0, 660.6, 354.0) start=(437.0, 338.0) inside=true end=(437.0, 84.0)
+```
+- 两次滚动的**起手点都在卡片内**（`inside=true`），卡片 frame 全程 `(106.7, 24, 660.6, 354)` 未变；
+- 两次之后 `Save profile` 变成可点（`isHittable`）、`Reset profile` 存在 → 滚动生效、能滚到底。
+
+**关闭**
+```
+[ZControl] card closed reason=outside consumed=1 cards=0
+```
+`check_page_cards.py` → **VERDICT GO**（selftest=1 / open cards=1 / closed outside consumed=1 cards=0 / **crash=0**）。
+
+**归因更正**：上一轮的 `Failed to swipe up "zcontrol.card" … No matches found` 是我的驱动问题（对元素直接 `swipeUp()`），不是产品把卡片关掉了；改成「帧内坐标拖拽」后一次通过，卡片也没有重建。
