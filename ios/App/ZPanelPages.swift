@@ -419,6 +419,8 @@ final class ZModifierPageView: UIView {
 
     /// Stat rows whose read never came back, shown as "未读到" rather than as a value.
     private var unreadAddresses: Set<Int32> = []
+    /// Rows whose single read exceeded the one-second budget: shown as "read timed out".
+    private var timedOutAddresses: Set<Int32> = []
 
     private func sortedCharacters(_ spec: CharacterModifierSpec) -> [CharacterEntry] {
         spec.characters.enumerated().sorted { lhs, rhs in

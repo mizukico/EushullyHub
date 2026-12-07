@@ -679,7 +679,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Whether the docked layout was a single horizontal row last time (buttons are rebuilt when it changes).
     private var lastHorizontalClass = false
     /// The bar's blur, stashed while dragging so the capsule can move as a flat tint.
-    private var dragEffect: UIVisualEffect?
+
     private var holdTimer: Timer?
     private var menuOpenedByLongPress = false
     private var twoFingerMoved = false
@@ -1398,9 +1398,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// The capsule grows to 1.16x while it is held, reaching full size exactly at the long-press threshold.
     /// Puts the blur back after a drag (it was swapped for a flat tint to keep the drag at 60 fps).
     private func restoreBarBlur() {
-        bar.effect = dragEffect ?? ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
+        // The bar is a pre-rendered asset now: there is no blur effect to put back (2026-12-07).
         bar.backgroundColor = .clear
-        dragEffect = nil
+
         updateProbe()
     }
 
@@ -1642,9 +1642,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             startDragLink()
             // A UIVisualEffectView re-renders its blur whenever it moves; on a per-frame drag that is the frame drop.
             // A flat tint of the same colour is visually equivalent while the finger is down.
-            dragEffect = bar.effect
-            bar.effect = nil
-            bar.backgroundColor = ZGlass.capsuleTint
+        // No live effect to swap out any more: the asset does not re-composite while it moves.
+            // The bar is a pre-rendered asset: no flat-tint swap is needed while dragging (2026-12-07).
             let pressFlatten = CACurrentMediaTime()
             beginCapsuleGrowth()
             let pressGrow = CACurrentMediaTime()
@@ -3046,9 +3045,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             layoutDepth = 1
         }
         defer {
-            if !layingOut {
-                return
-            }
+            // No return inside defer: the flag is flipped here and the method returns normally below.
             if layoutDepth <= 1 { layingOut = false }
         }
         let scale = designScale
