@@ -103,7 +103,11 @@ def main(argv):
         problem = check(path.read_text(encoding="utf-8"))
         if problem:
             line, message = problem
-            print(f"VIOLATION {path.relative_to(SOURCE)}:{line}: {message}")
+            try:
+                label = path.relative_to(SOURCE)
+            except ValueError:
+                label = path
+            print(f"VIOLATION {label}:{line}: {message}")
             problems += 1
     if problems:
         print(f"FAIL ({problems} problem(s))")
