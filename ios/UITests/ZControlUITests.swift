@@ -1455,6 +1455,64 @@ final class ZControlUITests: XCTestCase {
         print("GUIDE-ENTRY window=\(guideWindow.exists) cancel=\(cancel.exists) done=\(done.exists)")
     }
 
+    // MARK: - 二级页卡片（新增页面必须能打开 / 能滚到底 / 能关闭）
+
+    /// 用 `-ZControlSelfTest -ZPageCardSelfTest <kind>` 启动：App 自己会打开那张卡片，
+    /// 崩了就是产品红（整轮 `unexpected termination` 由 check_page_cards.py 判）。
+    private func launchPageCard(_ kind: String) {
+        app.terminate()
+        app.launchArguments = ["-ZControlSelfTest", "1", "-ZControlTouchTrace", "1", "-ZPerfTrace", "1",
+                               "-zcontrol.form", "sidebar",
+                               "-zcontrol.mouse.zcontrol-selftest", "NO",
+                               "-ZPageCardSelfTest", kind]
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1.5)
+    }
+
+    private func closePageCardOutside(_ card: XCUIElement, name: String) {
+        let frame = card.frame
+        // 点卡片外（左上角，卡片矩形的上方区域），必须关闭卡片。
+        let outside = CGPoint(x: max(4, frame.minX - 24), y: max(4, frame.minY - 12))
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: outside.x, dy: outside.y)).tap()
+        let closed = card.waitForNonExistence(timeout: 5)
+        save("\(name)-closed")
+        XCTAssertTrue(closed, "\(name)：点卡片外之后卡片没消失（card closed reason=outside 未生效）")
+    }
+
+    /// 修改器页（原生/容器都走同一张卡）：能打开、点外面能关。
+    func test_page_card_modifier_opens() {
+        launchPageCard("modifier")
+        let card = element("zcontrol.card")
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "修改器页卡片没出现（zcontrol.card）：页面打开即崩或钩子没生效")
+        Thread.sleep(forTimeInterval: 0.5)
+        save("page-card-modifier")
+        closePageCardOutside(card, name: "page-card-modifier")
+    }
+
+    /// 手柄与触控页：能打开、向下滚 3 次能滚到 Save profile / Reset profile、点外面能关。
+    func test_page_card_gamepad_opens() {
+        launchPageCard("gamepad")
+        let card = element("zcontrol.card")
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "手柄设置卡片没出现（zcontrol.card）：页面打开即崩或钩子没生效")
+        Thread.sleep(forTimeInterval: 0.5)
+        save("page-card-gamepad-top")
+        var save = app.buttons["Save profile"]
+        var reset = app.buttons["Reset profile"]
+        for _ in 0..<3 where !(save.exists && save.isHittable) {
+            card.swipeUp()
+            Thread.sleep(forTimeInterval: 0.4)
+            save = app.buttons["Save profile"]
+            reset = app.buttons["Reset profile"]
+        }
+        save("page-card-gamepad-bottom")
+        XCTAssertTrue(save.exists && save.isHittable,
+                      "滚 3 次仍找不到可点的 Save profile（手柄页约 4.6 屏，滚动可能没生效）")
+        XCTAssertTrue(reset.exists, "滚到底仍找不到 Reset profile")
+        closePageCardOutside(card, name: "page-card-gamepad")
+    }
+
     // MARK: - 浅面板对比度（用户 2026-12-07 定稿：white α0.30 + 深字）
 
     /// 从真实截图像素算对比度（WCAG 相对亮度），不用 tint 合成估算。

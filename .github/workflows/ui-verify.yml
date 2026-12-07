@@ -251,6 +251,15 @@ jobs:
             --log artifacts/app.log --out artifacts/session-log-check.txt || true
           cat artifacts/session-log-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
+      # 二级页卡片：能打开（cards=1）、点外面能关（outside/consumed=1/cards=0）、整轮无 unexpected termination。
+      - name: Check the page cards
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 ios/UITests/check_page_cards.py \
+            --log artifacts/app.log --out artifacts/page-cards-check.txt || true
+          cat artifacts/page-cards-check.txt 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Write the report
         if: always()
         run: |

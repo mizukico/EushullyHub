@@ -106,6 +106,7 @@ struct GameModifierView: View {
     @Environment(\.locale) private var locale
     let game: InstalledGame
     var live = false
+    /// The control layer's page card draws its own glass and rows, so this page renders with the panel's row style there
     @State private var speed = 1.0
     @State private var encoding = 0
     @State private var address = ""
@@ -149,7 +150,12 @@ struct GameModifierView: View {
         return parts.joined(separator: " ")
     }
 
-    var body: some View {
+    /// The library page's own view: the in-game page is native UIKit now (`ZModifierPageViewController`), so this Form
+    /// is only ever used by the game library (user, 2026-12-07).
+    var body: some View { formBody }
+
+    /// The library page keeps the system Form it has always had.
+    @ViewBuilder private var formBody: some View {
         Form {
             Section("Game speed") {
                 Text(speed.formatted(.number.precision(.fractionLength(0...2))) + "×")

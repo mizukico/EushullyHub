@@ -283,138 +283,6 @@ enum ZKeys {
     static func find(_ id: String) -> ZKeySpec? { all.first { $0.id == id } }
 }
 
-// MARK: - Glass
-
-/// A dark glass card presented as a sheet: title on the left, close on the right, the content inset below. The same
-/// look as the control panel, so no native form ever appears (#W333 ③).
-final class ZGlassSheetHost: UIViewController {
-    /// Pre-rendered glass asset, not a live UIVisualEffectView (#W1161 2).
-    private let card = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.pt(18), light: true)
-    private let titleLabel = UILabel()
-    private let content: UIViewController
-
-    init(title: String, content: UIViewController) {
-        self.content = content
-        super.init(nibName: nil, bundle: nil)
-        titleLabel.text = title
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
-        card.layer.cornerRadius = ZControlSpec.pt(18)
-        card.layer.masksToBounds = true
-        card.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(card)
-        NSLayoutConstraint.activate([
-            card.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: ZControlSpec.pt(16)),
-            card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -ZControlSpec.pt(16)),
-            card.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: ZControlSpec.pt(16)),
-            card.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -ZControlSpec.pt(16))
-        ])
-
-        // The card is light glass since 2026-12-07 (user ruling, priority over the ZS recording): force the light
-        // appearance so SwiftUI's Form and Text draw dark text on it (#W715 3).
-        overrideUserInterfaceStyle = .light
-        card.overrideUserInterfaceStyle = .light
-        titleLabel.textColor = ZGlass.ink   // light card (#W715 1)
-        titleLabel.font = .systemFont(ofSize: ZControlSpec.panelTitleSize, weight: .bold)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        card.contentView.addSubview(titleLabel)
-
-        let close = UIButton(type: .system)
-        close.setImage(ZControlSpec.symbolImage("xmark", pointSize: 20), for: .normal)
-        close.tintColor = ZGlass.ink
-        close.accessibilityLabel = HubLanguage.text("Close")
-        close.translatesAutoresizingMaskIntoConstraints = false
-        close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-        card.contentView.addSubview(close)
-
-        addChild(content)
-        content.view.translatesAutoresizingMaskIntoConstraints = false
-        content.view.backgroundColor = .clear
-        // A UIHostingController view has no intrinsic height; with only edge constraints it can settle at zero, which is
-        // exactly "accessibility has the words, no pixels are drawn" (#W1019).
-        content.view.setContentHuggingPriority(.defaultLow, for: .vertical)
-        content.view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        card.contentView.addSubview(content.view)
-        content.didMove(toParent: self)
-
-        NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: ZControlSpec.panelPadding),
-            titleLabel.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: ZControlSpec.pt(18)),
-            close.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -ZControlSpec.pt(8)),
-            close.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 44),
-            close.heightAnchor.constraint(equalToConstant: 44),
-            content.view.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
-            content.view.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
-            content.view.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: ZControlSpec.pt(10)),
-            content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -ZControlSpec.pt(12)),
-            content.view.heightAnchor.constraint(greaterThanOrEqualToConstant: 120)
-        ])
-    }
-
-    /// Called once per presentation, the first time the card is actually on screen.
-    var onFirstAppear: (() -> Void)?
-    private var reportedAppear = false
-    /// Set by the overlay right before each present; the zero point for the two `-ZPerfTrace` timing lines below.
-    var presentAnchor: CFTimeInterval = 0
-    private var loggedFirstLayout = false
-    /// The container height the warm-up laid this card out against: `want` in the present-time want/got line.
-    var warmedHeight: CGFloat = 0
-
-    /// A reused card has to report its first frame again on the next present (#W1172 follow-up).
-    func resetFirstAppear() {
-        reportedAppear = false
-        loggedFirstLayout = false
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        // Where the present stopped spending time: the UIKit transition ends here, the SwiftUI content lays out after.
-        if ZControlOverlay.perfTrace, presentAnchor > 0 {
-            let now = CACurrentMediaTime()
-            NSLog("[ZPerf] sheet willAppear t=%.3f dt=%.1fms bounds=%@",
-                  now, (now - presentAnchor) * 1000, NSCoder.string(for: view.bounds))
-        }
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        guard !reportedAppear else { return }
-        reportedAppear = true
-        // The warm-up assumed the height the card can actually use (the sheet's safe area). Compare it with the same
-        // rectangle here, not with the sheet's raw bounds: the sheet's view is the full screen, and the 20 pt difference
-        // is the bottom safe-area inset, so `got = bounds` alone always looked like a mismatch. `safe=` prints both
-        // insets so a real drift can be told apart from the home indicator.
-        if ZControlOverlay.perfTrace, warmedHeight > 0 {
-            let safe = view.safeAreaInsets
-            let usable = view.bounds.height - safe.top - safe.bottom
-            NSLog("[ZPerf] sheet height want=%.1f got=%.1f bounds=%.1f safe=%.1f/%.1f",
-                  warmedHeight, usable, view.bounds.height, safe.top, safe.bottom)
-        }
-        onFirstAppear?()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        if ZControlOverlay.perfTrace, !loggedFirstLayout, presentAnchor > 0 {
-            loggedFirstLayout = true
-            let now = CACurrentMediaTime()
-            NSLog("[ZPerf] sheet firstLayout t=%.3f dt=%.1fms", now, (now - presentAnchor) * 1000)
-        }
-        // Logged so one run settles "is the content zero height?" without another build (#W1019 3).
-        NSLog("[ZControl] sheet host card=%@ title=%@ content=%@",
-              NSCoder.string(for: card.frame), NSCoder.string(for: titleLabel.frame),
-              NSCoder.string(for: content.view.frame))
-    }
-
-    @objc private func closeTapped() { dismiss(animated: true) }
-}
-
 /// The mouse mode surface. It handles touches itself instead of relying on recognisers: a tap recogniser here shared a
 /// view with the drag and long-press recognisers, and whichever began first could cancel the others, which is why a
 /// single click never reached the engine (#W1161 1). Every click is logged with its down/up timing, travel and tap count.
@@ -427,9 +295,6 @@ final class ZMouseSurface: UIView {
     var onMove: ((CGPoint) -> Void)?
     /// Signed wheel steps from a two-finger drag (+1 up, -1 down).
     var onScroll: ((Int) -> Void)?
-    /// Press and release of a held left button (hold, then move = drag).
-    var onHoldStart: ((CGPoint) -> Void)?
-    var onHoldEnd: (() -> Void)?
 
     private var started: TimeInterval = 0
     private var startPoint: CGPoint = .zero
@@ -437,13 +302,8 @@ final class ZMouseSurface: UIView {
     private var travel: CGFloat = 0
     private var tapCount = 0
     private var moved = false
-    private var held = false
     private var twoFinger = false
-    private var beganAt: TimeInterval = 0
     private var lastScrollY: CGFloat = 0
-    /// Hold-to-drag: 0.35 s and 6 pt, matching the ZS help text ("按住后移动可拖拽").
-    private let holdDelay: TimeInterval = 0.35
-    private let holdTravel: CGFloat = 6
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         let all = event?.allTouches ?? touches
@@ -453,13 +313,11 @@ final class ZMouseSurface: UIView {
             return
         }
         started = touch.timestamp
-        beganAt = touch.timestamp
         startPoint = touch.location(in: self)
         lastPoint = startPoint
         lastScrollY = startPoint.y
         travel = 0
         moved = false
-        held = false
         tapCount = touch.tapCount
         // Only records where the deltas start: pressing must not move the pointer (the old onMove here made the cursor
         // jump to the finger on touch-down).
@@ -481,13 +339,6 @@ final class ZMouseSurface: UIView {
         }
         travel = max(travel, hypot(point.x - startPoint.x, point.y - startPoint.y))
         if travel > 2 { moved = true }
-        // Hold, then move: press the left button and keep it down while the finger moves.
-        if !held, touch.timestamp - beganAt >= holdDelay, travel >= holdTravel {
-            held = true
-            onHoldStart?(point)
-            NSLog("[ZControl] mouse hold start travel=%.1fpt dt=%.0fms", travel,
-                  (touch.timestamp - beganAt) * 1000)
-        }
         lastPoint = point
         // A tap must not move the pointer: ignore the sub-2 pt jitter a real finger always has, with the same threshold
         // that decides whether this touch is a drag at all. The deltas still start from the touch-down point.
@@ -498,26 +349,20 @@ final class ZMouseSurface: UIView {
         defer { twoFinger = false }
         guard let touch = touches.first else { return }
         if twoFinger {
+            // Two-finger tap = right click at the pointer; the surface says nothing more, the overlay logs the coordinates.
             onRightClick?(touch.location(in: self))
-            NSLog("[ZControl] mouse right click")
             return
         }
         let point = touch.location(in: self)
         let duration = touch.timestamp - started
-        if held {
-            // A held drag ends: release the button, no click.
-            held = false
-            onHoldEnd?()
-            NSLog("[ZControl] mouse hold end travel=%.1fpt", travel)
-            return
-        }
         if moved {
-            // A drag moved the cursor only; no click on release.
-            NSLog("[ZControl] mouse drag end travel=%.1fpt", travel)
+            // Moving the cursor and lifting must never click: the user has to tap again for that (2026-12-07, and the
+            // hold-drag gesture that used to cover this case is gone).
+            NSLog("[ZControl] mouse move end travel=%.1fpt dt=%.0fms", travel, duration * 1000)
             return
         }
+        // A still touch: the overlay turns this into one click at the pointer and logs it.
         onClick?(point, duration, travel, tapCount)
-        NSLog("[ZControl] mouse up dt=%.0fms travel=%.1fpt tap=%d", duration * 1000, travel, tapCount)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -709,62 +554,6 @@ enum ZGlass {
     }
 }
 
-/// The modifier, presented as a glass sheet (#W277): the same dark glass as the panel, a grabber, and the live view
-/// inside it — no full-screen NavigationView of its own.
-/// Hides a Form/List's own background so it sits on the dark glass card instead of a white sheet.
-private struct GlassReadable: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.0, *) {
-            content.scrollContentBackground(.hidden).listRowBackground(Color.clear)
-        } else {
-            content
-        }
-    }
-}
-
-private struct ZModifierSheet: View {
-    let game: InstalledGame
-
-    /// The catalogue decides whether there is anything to modify; without one the page must say so in visible text
-    /// instead of rendering an empty Form (#W515 2).
-    private var hasData: Bool { game.catalog != nil }
-
-    /// No navigation container: a `NavigationView` with a hidden bar can report zero height to the hosting controller,
-    /// which is what made the words exist only in accessibility (#W1019). The host already draws the title.
-    var body: some View {
-        VStack(spacing: 0) {
-            if !hasData {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(HubLanguage.text("No modifier entries are defined for this game yet."))
-                        .font(.headline)
-                    Text(HubLanguage.text("Game speed above is always available."))
-                        .font(.caption)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-            }
-            GameModifierView(game: game, live: true)
-                .modifier(GlassReadable())
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private struct ZGamepadSheet: View {
-    let gameID: String
-    let onSave: () -> Void
-
-    var body: some View {
-        // No NavigationView: it collapsed the content to zero height. The slot editor is presented as a sheet by
-        // GamepadSettingsView, so nothing here needs a navigation stack (#W1019).
-        GamepadSettingsView(gameID: gameID, onSave: onSave)
-            .modifier(GlassReadable())
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-// GlassBackground was removed: the sheet host card supplies the only glass behind SwiftUI content (#W1016).
-
 // MARK: - The overlay
 
 /// The ZScripter-style control layer (#W266): a thin glass bar on an edge; tapping it opens two columns of round buttons,
@@ -866,18 +655,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var frameMaxMs: Double = 0
     private var frameP1LowMs: Double = 0
     /// Tap-to-first-frame of the most recent sheet, published through the probe (#W1164 2).
-    var sheetFirstFrameMs: Double = 0
     /// The tap that started the current column expansion, and the app-side milliseconds from that tap to publishing
     /// `expanded` in the probe (see `onBarTap`). Acceptance reads this instead of polling over accessibility.
     private var expandTapTime: CFTimeInterval = 0
     private var expandMs: Double = 0
-    var sheetTapTime: CFTimeInterval = 0
 
     /// Worst |view delta - finger delta| seen during the current drag, in points (#W1101 2).
     private var dragFollowError: CGFloat = 0
     private var dragLink: CADisplayLink?
-    /// A hold-drag currently owns the left button (#W1179).
-    private var holdButtonDown = false
     /// Last finger position, for relative mouse movement (#W1173 4).
     private var lastMousePoint: CGPoint = .zero
     /// True between touch-down and release; layout passes are ignored while it is set.
@@ -1191,7 +976,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             "haptics": ZHitButton.hapticsCount,
             "frameMaxMs": frameMaxMs,
             "frameP1LowMs": frameP1LowMs,
-            "sheetFirstFrameMs": sheetFirstFrameMs,
             "expandMs": expandMs,
             "expandAnimMs": ZControlMetrics.expandAnimationDuration * 1000,
             "keyboard": ["visible": keyboardField.isFirstResponder,
@@ -2130,69 +1914,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     // MARK: - Form
 
-    /// Forces one full layout and render of a card so the SwiftUI form and the blur are already composed the first time
-    /// it is shown; a card that is merely built still pays that cost on the present frame (#W1142 1).
-    ///
-    /// Known trade-off (2026-12-07): warming at the card's usable height (screen minus the 20.2 pt landscape
-    /// home-indicator inset) is what removes the 20 pt content jump (347 -> 327) that used to happen after the card was
-    /// already on screen. The price is that the SwiftUI first layout now lands in the visible path: the first present of
-    /// a process takes 195.6 ms to first layout instead of 31-37 ms. The 2nd and 3rd presents do no layout at all, and
-    /// the jump was judged worse than the delay (pinning the card below the safe area was rejected against ZS, which
-    /// keeps its cards 18.7-33.3 pt off the bottom). Follow-up, if the delay ever matters: find why the present
-    /// re-arranges the hosting view although the warmed geometry already matches, and cut that step.
-    private func warmUp(_ card: ZGlassSheetHost) {
-        card.loadViewIfNeeded()
-        // The sheet hands this view a shorter container than the screen (measured 381.8 pt against a 402 pt screen in
-        // landscape, i.e. a 20.2 pt top inset). The card is laid out by constraints against that container, so warming
-        // it against the screen made it 20 pt too tall and the content had to be re-solved after the card was already
-        // on screen. Warm at the expected sheet height instead; viewDidAppear logs want vs got, so a constant that
-        // drifts with the device or safe area shows up in one run instead of another guess.
-        let screenHeight = window?.bounds.height ?? UIScreen.main.bounds.height
-        let sheetHeight = max(1, screenHeight - ZControlSpec.metrics.sheetTopInset)
-        card.warmedHeight = sheetHeight
-        if card.view.window == nil {
-            card.view.frame = CGRect(origin: .zero, size: CGSize(width: bounds.width, height: sheetHeight))
-            card.view.setNeedsLayout()
-            card.view.layoutIfNeeded()
-        }
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1))
-        _ = renderer.image { context in
-            card.view.layer.render(in: context.cgContext)
-        }
-    }
-
-    /// Builds the secondary pages once, off the tap path (#W1101 1). They stay hidden until presented.
-    private func prebuildSheets() {
-        guard sheetCache.isEmpty else { return }
-        _ = cachedSheet(for: "modifier")
-        _ = cachedSheet(for: "gamepad")
-        NSLog("[ZControl] sheets prebuilt count=%d", sheetCache.count)
-    }
-
-    private func cachedSheet(for kind: String) -> ZGlassSheetHost? {
-        let title = kind == "modifier" ? HubLanguage.text("Modifier")
-                                       : HubLanguage.text("Gamepad and touch controls")
-        if let cached = sheetCache[title] { return cached }
-        let content: UIViewController
-        if kind == "modifier" {
-            content = UIHostingController(rootView: ZModifierSheet(game: game))
-        } else {
-            content = UIHostingController(rootView: ZGamepadSheet(gameID: game.id, onSave: { [weak self] in
-                self?.runtime?.editedProfile()
-            }))
-        }
-        let card = ZGlassSheetHost(title: title, content: content)
-        card.modalPresentationStyle = .pageSheet
-        if let presentation = card.sheetPresentationController {
-            presentation.detents = [.medium(), .large()]
-            presentation.prefersGrabberVisible = false
-            presentation.preferredCornerRadius = ZControlSpec.pt(18)
-        }
-        sheetCache[title] = card
-        warmUp(card)
-        return card
-    }
-
     private func applyForm() {
         defaults.set(form.rawValue, forKey: formKey)
         rebuildSideButtons()
@@ -2200,7 +1921,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutBar()
         layoutExpanded()
         // Build the secondary pages now, on the quiet path, so the first tap only presents them (#W1101 1).
-        prebuildSheets()
         startFrameSampler()
         prepareDragChrome()
         warmMenuGlass()
@@ -2626,63 +2346,17 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     // MARK: - The entries that must stay (modifier, settings, exit)
 
     private func presentModifier() {
-        guard let host else { return }
         // Say what the page will be built from: an empty modifier is a data question, not a layout one (#W482 2).
         let catalog = game.catalog
         NSLog("[ZControl] modifier catalog=%@ presets=%d characters=%d live=1",
               catalog?.id ?? "nil", catalog?.modifierPresets.count ?? 0,
               catalog?.characterModifier?.characters.count ?? 0)
-        presentGlassSheet(title: HubLanguage.text("Modifier"),
-                          content: UIHostingController(rootView: ZModifierSheet(game: game)), from: host)
+        presentPageCard(title: HubLanguage.text("Modifier"),
+                        content: ZModifierPageViewController(game: game))
     }
 
-    /// The secondary pages are built once and kept: creating a UIHostingController, a glass card and a Form on the tap
-    /// frame was the stutter (#W1101 1). Cached by title.
-    private var sheetCache: [String: ZGlassSheetHost] = [:]
-
-    /// Every secondary page goes through here: a dark glass card with its own title and close button, never a native
-    /// form and never a full screen page (#W333 ③).
-    private func presentGlassSheet(title: String, content: @autoclosure () -> UIViewController,
-                                   from host: UIViewController) {
-        let started = CFAbsoluteTimeGetCurrent()
-        let wasCached = sheetCache[title] != nil
-        let card: ZGlassSheetHost
-        if let cached = sheetCache[title] {
-            card = cached
-        } else {
-            card = ZGlassSheetHost(title: title, content: content())
-            sheetCache[title] = card
-            NSLog("[ZControl] sheet built and cached title=%@", title)
-        }
-        card.modalPresentationStyle = .pageSheet
-        if let presentation = card.sheetPresentationController {
-            presentation.detents = [.medium(), .large()]
-            presentation.prefersGrabberVisible = false
-            presentation.preferredCornerRadius = ZControlSpec.pt(18)
-        }
-        let elapsed = (CFAbsoluteTimeGetCurrent() - started) * 1000
-        NSLog("[ZControl] sheet present ms=%.1f cached=%@ title=%@", elapsed,
-              wasCached ? "yes" : "no", title)
-        // Time the whole visible path: the present call, its animation and the card's first layout.
-        // The sheet is presented without animation: the slide-in itself was counted in the "first frame" measurement,
-        // and 230–480 ms of it was animation, not layout (#W1172 1). The timing point is the card's own viewDidAppear.
-        let presentStart = CFAbsoluteTimeGetCurrent()
-        card.presentAnchor = CACurrentMediaTime()
-        sheetFirstFrameMs = 0
-        card.resetFirstAppear()
-        card.onFirstAppear = { [weak self, weak card] in
-            guard let self else { return }
-            let firstFrame = (CFAbsoluteTimeGetCurrent() - presentStart) * 1000
-            self.sheetFirstFrameMs = firstFrame
-            NSLog("[ZControl] sheet first frame ms=%.1f title=%@ animated=no", firstFrame, title)
-            self.updateProbe()
-            if let card { self.warmUp(card) }
-        }
-        host.present(card, animated: false)
-    }
-
-    /// `-ZSheetSelfTest modifier|gamepad` opens a secondary page straight away, so the acceptance can scan its pixels
-    /// without driving the whole control layer first (#W1016). It is inert unless the app was started for the self-test.
+    /// The self-test hook the simulator run uses to open a secondary page: `-ZSheetSelfTest modifier|gamepad` (the old
+    /// name, still honoured) and `-ZPageCardSelfTest modifier|gamepad` both land here.
     func openSheetForSelfTest(_ kind: String) {
         guard ProcessInfo.processInfo.arguments.contains("-ZControlSelfTest") else {
             NSLog("[ZControl] sheet selftest ignored: -ZControlSelfTest is not set")
@@ -2696,11 +2370,148 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     private func presentGamepadSettings() {
-        guard let host else { return }
-        presentGlassSheet(title: HubLanguage.text("Gamepad and touch controls"),
-                          content: UIHostingController(rootView: ZGamepadSheet(
-                              gameID: game.id, onSave: { [weak self] in self?.runtime?.editedProfile() })),
-                          from: host)
+        presentPageCard(title: HubLanguage.text("Gamepad and touch controls"),
+                        content: ZGamepadPageViewController(gameID: game.id,
+                                                            onSave: { [weak self] in self?.runtime?.editedProfile() }))
+    }
+
+    // MARK: - Secondary pages as overlay cards (user 2026-12-07)
+
+    /// The card currently showing a secondary page, with the controller whose view it hosts.
+    private var pageCard: UIView?
+    private var pageCardContent: UIViewController?
+
+    /// The view controller this overlay really lives in, found along the responder chain. A card's hosting controller must
+    /// be a child of *that* controller: UIKit checks that a child's view sits inside its parent controller's hierarchy, and
+    /// the overlay is added to the SDL view controller, not to the reference passed in at construction. This is the
+    /// device crash of 2026-12-07 ("child view controller … should have parent …"), which Release hits just as hard.
+    private var enclosingViewController: UIViewController? {
+        var responder: UIResponder? = self
+        while let current = responder?.next {
+            if let controller = current as? UIViewController { return controller }
+            responder = current
+        }
+        return nil
+    }
+
+    /// Opens a secondary page on a glass card exactly like the control panel: same material, radius, centring and fade.
+    /// The two pages used to be page sheets slid up from the bottom; the user rejected that on 2026-12-07.
+    private func presentPageCard(title: String, content: UIViewController) {
+        dismissPageCard(reason: "replace")
+        // Without a parent controller the view must not be added at all: the alternative is the UIKit exception above.
+        guard let parent = enclosingViewController else {
+            NSLog("[ZControl] card refused title=%@: no enclosing view controller", title)
+            return
+        }
+        let started = CFAbsoluteTimeGetCurrent()
+
+        let card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+        card.accessibilityIdentifier = "zcontrol.card"
+        card.isHidden = true
+        addSubview(card)
+
+        let titleLabel = UILabel()
+        titleLabel.text = title
+        titleLabel.textColor = ZGlass.ink
+        titleLabel.font = .systemFont(ofSize: ZControlSpec.metrics.panelTitleFont, weight: .bold)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        card.contentView.addSubview(titleLabel)
+
+        let close = UIButton(type: .system)
+        close.setImage(ZControlSpec.symbolImage("xmark", pointSize: ZControlSpec.metrics.panelCloseGlyph),
+                       for: .normal)
+        close.tintColor = ZGlass.ink
+        close.accessibilityLabel = HubLanguage.text("Close")
+        close.accessibilityIdentifier = "zcontrol.card.close"
+        close.addTarget(self, action: #selector(pageCardCloseTapped), for: .touchUpInside)
+        close.translatesAutoresizingMaskIntoConstraints = false
+        card.contentView.addSubview(close)
+
+        parent.addChild(content)
+        content.view.translatesAutoresizingMaskIntoConstraints = false
+        content.view.backgroundColor = .clear
+        content.overrideUserInterfaceStyle = .light
+        card.contentView.addSubview(content.view)
+        // The panel's own insets, so the card's title and body start where the palette's do: title 20 from the top, the
+        // close button `panelPaddingMeasured` in from the edge, content flush left, 4 under the title, 16 above the bottom.
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor,
+                                                constant: ZControlSpec.metrics.panelPaddingMeasured),
+            titleLabel.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 20),
+            close.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor,
+                                            constant: -ZControlSpec.metrics.panelPaddingMeasured),
+            close.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 44),
+            close.heightAnchor.constraint(equalToConstant: 44),
+            content.view.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
+            content.view.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
+            content.view.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+            content.view.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -16)
+        ])
+        // UIKit container order: addChild → add the view → didMove(toParent:). Closing reverses it in dismissPageCard.
+        content.didMove(toParent: parent)
+
+        pageCard = card
+        pageCardContent = content
+        layoutPageCard()
+        layoutIfNeeded()
+
+        card.alpha = 0
+        card.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+        card.isHidden = false
+        UIView.animate(withDuration: ZControlMetrics.panelFadeDuration, delay: 0,
+                       options: [.beginFromCurrentState, .curveEaseOut]) {
+            card.alpha = 1
+            card.transform = .identity
+        }
+        updateProbe()
+        // App-side open time: the tap that called this → the card laid out and shown. The acceptance reads ≤120 ms.
+        NSLog("[ZControl] card open title=%@ frame=%@ content=%@ first=%.1fms cards=%d",
+              title, NSCoder.string(for: card.frame), NSCoder.string(for: content.view.bounds),
+              (CFAbsoluteTimeGetCurrent() - started) * 1000, pageCardCount())
+    }
+
+    private func pageCardCount() -> Int {
+        subviews.filter { $0.accessibilityIdentifier == "zcontrol.card" }.count
+    }
+
+    /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
+    /// inside instead of shrinking its controls. Centred on the screen, never docked to the bottom.
+    private func layoutPageCard() {
+        guard let card = pageCard else { return }
+        let physical = physicalBounds
+        let margin = max(24, ZControlSpec.pt(24))
+        let width = min(physical.width - margin * 2, ZControlSpec.metrics.panelWidthMeasured * 2)
+        let height = min(physical.height - margin * 2, ZControlSpec.metrics.panelHeightMeasured + 60)
+        card.frame = CGRect(x: physical.midX - width / 2, y: physical.midY - height / 2,
+                            width: width, height: height)
+        ZGlass.frame(card, radius: ZControlSpec.metrics.panelRadiusMeasured)
+        card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
+                                    .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+    }
+
+    @objc private func pageCardCloseTapped() { dismissPageCard(reason: "button") }
+
+    /// Fades the card out and takes it out of the hierarchy: no transparent layer stays behind to eat touches.
+    /// `consumed` says whether the dismissing tap was swallowed (it is for an outside tap on a settings card).
+    private func dismissPageCard(reason: String, consumed: Bool = false) {
+        guard let card = pageCard else { return }
+        let content = pageCardContent
+        pageCard = nil
+        pageCardContent = nil
+        UIView.animate(withDuration: ZControlMetrics.panelFadeDuration, delay: 0,
+                       options: [.beginFromCurrentState, .curveEaseIn]) {
+            card.alpha = 0
+            card.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+        } completion: { [weak self] _ in
+            content?.willMove(toParent: nil)
+            content?.view.removeFromSuperview()
+            content?.removeFromParent()
+            card.removeFromSuperview()
+            self?.updateProbe()
+            NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
+                  reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
+        }
     }
 
     private func askExit() {
@@ -2816,42 +2627,22 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             // (2026-12-07: the old moveCursor here made a tap also move the pointer).
             let before = self.cursorPoint
             let (x, y) = self.cursorPixels()
-            // The old documented line keeps its shape (`mouse click -> engine xy=`), and `before`/`after` are printed
-            // together so "a tap did not move the pointer" is visible in the same line (2026-12-07).
-            NSLog("[ZControl] mouse click -> engine xy=(%d,%d) cursorBefore=(%.4f,%.4f) cursorAfter=(%.4f,%.4f) "
-                  + "at=(%.1f,%.1f) dt=%.0fms travel=%.1f tap=%d",
-                  x, y, before.x, before.y, self.cursorPoint.x, self.cursorPoint.y,
-                  point.x, point.y, duration * 1000, travel, taps)
+            // One line for the tap path: the engine coordinates, the pointer it used, and before/after so "a tap did not
+            // move the pointer" is visible in the same line (2026-12-07).
+            NSLog("[ZControl] mouse tap -> click engine=(%d,%d) cursor=(%.4f,%.4f) cursorBefore=(%.4f,%.4f) "
+                  + "cursorAfter=(%.4f,%.4f) at=(%.1f,%.1f) dt=%.0fms travel=%.1f tap=%d",
+                  x, y, self.cursorPoint.x, self.cursorPoint.y, before.x, before.y,
+                  self.cursorPoint.x, self.cursorPoint.y, point.x, point.y,
+                  duration * 1000, travel, taps)
             self.leftClick()
         }
         mouseLayer.onRightClick = { [weak self] point in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
             // Two-finger tap = right click at the pointer, with the pointer left alone.
             let (x, y) = self.cursorPixels()
-            NSLog("[ZControl] mouse right click -> engine xy=(%d,%d) cursor=(%.4f,%.4f) at=(%.1f,%.1f)",
+            NSLog("[ZControl] mouse right click engine=(%d,%d) cursor=(%.4f,%.4f) at=(%.1f,%.1f)",
                   x, y, self.cursorPoint.x, self.cursorPoint.y, point.x, point.y)
             self.rightClick()
-        }
-        mouseLayer.onHoldStart = { [weak self] point in
-            guard let self, self.mouseMode, !self.controlsHidden else { return }
-            // A held drag owns the button now. A click that fired just before still has its release pending inside the
-            // bridge; cancel it so that release cannot come up under the hold. The cancel never sends the up itself
-            // (#W1241), so the button the hold presses stays down on the engine side.
-            let canceled = eushully_ios_click_cancel()
-            self.holdButtonDown = true
-            NSLog("[ZControl] mouse hold cancel pending up=%d", canceled)
-            // The hold keeps the button down where the pointer already is; only the following moves may move it.
-            let (x, y) = self.cursorPixels()
-            ome_input_pointer_move(x, y)
-            ome_input_mouse_button(0, 1, x, y)
-            NSLog("[ZControl] mouse hold engine xy=(%d,%d) down", x, y)
-        }
-        mouseLayer.onHoldEnd = { [weak self] in
-            guard let self, self.holdButtonDown else { return }
-            self.holdButtonDown = false
-            let (x, y) = self.cursorPixels()
-            ome_input_mouse_button(0, 0, x, y)
-            NSLog("[ZControl] mouse hold engine xy=(%d,%d) up", x, y)
         }
         mouseLayer.onScroll = { [weak self] steps in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
@@ -3113,6 +2904,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         if barBand().contains(point) { return true }
         let overlays: [UIView] = [panel, menu, sideRow, leftColumn, rightColumn]
         for view in overlays where !view.isHidden && view.frame.contains(point) { return true }
+        // A secondary page lives on its own glass card; inside it is chrome, outside it closes like the panel does.
+        if let pageCard, !pageCard.isHidden, pageCard.frame.contains(point) { return true }
         // The system keyboard is chrome too: it lives in another window, so a tap on it used to look "outside" and
         // closed the palette while swallowing the character (#W635 P0).
         if keyboardOverlap > 0 && point.y > bounds.maxY - keyboardOverlap { return true }
@@ -3121,6 +2914,15 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // A page card owns the whole screen while it is open: any point outside it dismisses the card and the tap is
+        // swallowed. This comes before the bar, the columns, the panel and the menu, so those cannot act behind the card
+        // (the panel can still be open underneath, and its exposed strip must not take the tap) — review, 2026-12-07.
+        if let card = pageCard, !card.isHidden, !card.frame.contains(point) {
+            DispatchQueue.main.async { [weak self] in
+                self?.dismissPageCard(reason: "outside", consumed: true)
+            }
+            return self
+        }
         // Hidden means "gamepad UI off", not "bar off": the bar (or the floating icon) must stay tappable so the player
         // can always bring the controls back (#W1180).
         if controlsHidden {
@@ -3148,6 +2950,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let chrome: [UIView] = [panel, menu, barHit, bar, sideRow, leftColumn, rightColumn]
         if mouseMode, mouseLayer.frame.contains(point) { return super.hitTest(point, with: event) }
         for view in chrome where !view.isHidden && view.frame.contains(point) {
+            return super.hitTest(point, with: event)
+        }
+        if let pageCard, !pageCard.isHidden, pageCard.frame.contains(point) {
             return super.hitTest(point, with: event)
         }
         // The guide answers for itself: it returns nil outside its own window (or capsule), and that is what lets the
@@ -3211,6 +3016,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutExpanded()
         layoutCursor()
         if !panel.isHidden { layoutPanelCard() }
+        layoutPageCard()
     }
 
     func finish() {

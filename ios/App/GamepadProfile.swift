@@ -130,6 +130,42 @@ struct SlotEdit: Identifiable {
 }
 
 #if os(iOS)
+func axisText(_ mode: PadAxisMode) -> String {
+    switch mode {
+    case .none: return HubLanguage.text("None")
+    case .cursor: return HubLanguage.text("Mouse cursor")
+    case .arrows: return HubLanguage.text("Arrow keys")
+    case .wasd: return "WASD"
+    case .wheel: return HubLanguage.text("Scroll")
+    case .joystick: return "Joystick"
+    }
+}
+
+func shapeText(_ shape: PadControl.Shape) -> String {
+    switch shape {
+    case .round: return HubLanguage.text("Round")
+    case .square: return HubLanguage.text("Square")
+    case .pill: return HubLanguage.text("Pill")
+    }
+}
+
+func kindText(_ kind: PadAction.Kind) -> String {
+    switch kind {
+    case .none: return HubLanguage.text("None")
+    case .key: return HubLanguage.text("Key")
+    case .combination: return HubLanguage.text("Key combination")
+    case .mouse: return HubLanguage.text("Mouse button")
+    case .wheel: return HubLanguage.text("Scroll")
+    case .joyButton: return HubLanguage.text("Gamepad button")
+    case .skip: return HubLanguage.text("Ctrl skip")
+    case .menu: return HubLanguage.text("Game menu")
+    case .toggleTouch: return HubLanguage.text("Toggle touch controls")
+    case .toggleCursor: return HubLanguage.text("Toggle cursor")
+    case .screenshot: return HubLanguage.text("Screenshot")
+    }
+}
+
+
 /// One slot's editor, as a page of its own: a distinct type forces SwiftUI to build a new view when the page switches
 /// (#W1051 2).
 struct SlotEditorPage: View {
