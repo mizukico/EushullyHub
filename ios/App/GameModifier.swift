@@ -150,7 +150,7 @@ struct GameModifierView: View {
         return parts.joined(separator: " ")
     }
 
-    /// The library page's own view: the in-game page is native UIKit now (`ZModifierPageViewController`), so this Form
+    /// The library page's own view: the in-game page is native UIKit now (`ZModifierPageView`), so this Form
     /// is only ever used by the game library (user, 2026-12-07).
     var body: some View { formBody }
 

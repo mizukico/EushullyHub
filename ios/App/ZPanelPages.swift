@@ -296,7 +296,7 @@ final class ZModifierPageView: UIView {
         buildPage()
     }
 
-    required init?(coder: NSCoder) { super.init(coder: coder) }
+    required init?(coder: NSCoder) { nil }
 
     // MARK: model access
 
@@ -741,7 +741,7 @@ final class ZGamepadPageView: UIView {
         buildPage()
     }
 
-    required init?(coder: NSCoder) { super.init(coder: coder) }
+    required init?(coder: NSCoder) { nil }
 
     private func buildPage() {
         page?.removeFromSuperview()
