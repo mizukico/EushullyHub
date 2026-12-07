@@ -19,6 +19,7 @@ SELFTEST = re.compile(r"\[ZControl\] page card selftest (\w+)")
 OPEN = re.compile(r"\[ZControl\] card open title=(\S+) .*cards=(\d+)")
 CLOSED = re.compile(r"\[ZControl\] card closed reason=(\w+) consumed=(\d+) cards=(\d+)")
 CRASH = re.compile(r"unexpected termination|SIGABRT|Fatal error")
+CARD_FAILED = re.compile(r"\[ZControl\] card failed")
 
 
 def main():
@@ -39,8 +40,9 @@ def main():
     opens = OPEN.findall(text)
     closes = CLOSED.findall(text)
     crashes = CRASH.findall(text)
+    card_failed = CARD_FAILED.findall(text)
 
-    report.append(f"lines: selftest={len(kinds)} open={len(opens)} closed={len(closes)} crash={len(crashes)}")
+    report.append(f"lines: selftest={len(kinds)} open={len(opens)} closed={len(closes)} crash={len(crashes)} card-failed={len(card_failed)}")
     for kind in dict.fromkeys(kinds):
         report.append(f"page card selftest kind={kind}")
     for title, cards in opens:
@@ -51,6 +53,8 @@ def main():
         report.append(f"card closed reason={reason} consumed={consumed} cards={cards}")
         if reason != "outside" or int(consumed) != 1 or int(cards) != 0:
             failures.append(f"close reason={reason} consumed={consumed} cards={cards}")
+    if card_failed:
+        failures.append(f"card failed ×{len(card_failed)}（卡片没进 window，就是真机 0.5.15 的症状，产品红）")
     if crashes:
         failures.append(f"unexpected termination ×{len(crashes)}（崩了就是产品红）")
     if not kinds:

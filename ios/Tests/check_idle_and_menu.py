@@ -90,7 +90,7 @@ def main() -> int:
     if "ZControlSpec.metrics.panelRadiusMeasured" not in function_body(text, "private func layoutPageCard("):
         problems.append("card radius: the card does not use the panel radius")
     dismiss = function_body(text, "private func dismissPageCard(")
-    if "removeFromSuperview()" not in dismiss or "removeFromParent()" not in dismiss:
+    if "content?.removeFromSuperview()" not in dismiss or "card.removeFromSuperview()" not in dismiss:
         problems.append("card leaves no view: dismissPageCard does not remove the card and its controller")
     if "outside" not in text:
         problems.append("card closes on an outside tap: no outside dismissal in hitTest")
@@ -108,10 +108,10 @@ def main() -> int:
     control = (SOURCE.parent / "ZControl.swift").read_text(encoding="utf-8")
     if "UIHostingController(" in native:
         problems.append("pages are native: ZPanelPages.swift still hosts SwiftUI")
-    for call in ("content: ZModifierPageViewController(game: game)", "content: ZGamepadPageViewController("):
+    for call in ("content: ZModifierPageView(game: game)", "content: ZGamepadPageView("):
         if call not in control:
             problems.append(f"pages are native: ZControl does not open the native page ({call})")
-    for needle, label in (('view.accessibilityIdentifier = "action-editor"', "slot editor is in the card"),
+    for needle, label in (('accessibilityIdentifier = "action-editor"', "slot editor is in the card"),
                           ('row.accessibilityIdentifier = "action-editor-back"', "slot editor can go back"),
                           ("editingSlot = slot", "slot row opens the editor"),
                           ("slot tap id=%@", "slot taps are logged")):
