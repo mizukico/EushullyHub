@@ -1409,13 +1409,16 @@ final class ZControlUITests: XCTestCase {
     /// （check_session_skip.py 判）；这里只负责点两下并把状态打出来。
     func test_log_and_skip_buttons() {
         _ = expand()
-        let logButton = app.buttons["zcontrol.button.1"]
-        XCTAssertTrue(logButton.waitForExistence(timeout: 5), "找不到第 2 个按钮 zcontrol.button.1（log/履歴）")
+        // 数字 id 随列顺序变化（贴左/贴右会互换），按稳定的 label 找，id 只作兜底。
+        var logButton = app.buttons["Open session log"]
+        if !logButton.exists { logButton = app.buttons["zcontrol.button.1"] }
+        XCTAssertTrue(logButton.waitForExistence(timeout: 5), "找不到会话记录按钮（label Open session log）")
         logButton.tap()
         Thread.sleep(forTimeInterval: 1.0)
         save("log-button")
-        let skipButton = app.buttons["zcontrol.button.2"]
-        XCTAssertTrue(skipButton.waitForExistence(timeout: 5), "找不到第 3 个按钮 zcontrol.button.2（skip）")
+        var skipButton = app.buttons["Keep fast-forward"]
+        if !skipButton.exists { skipButton = app.buttons["zcontrol.button.2"] }
+        XCTAssertTrue(skipButton.waitForExistence(timeout: 5), "找不到 skip 按钮（label Keep fast-forward）")
         skipButton.tap()
         Thread.sleep(forTimeInterval: 0.6)
         save("skip-on")
@@ -1430,8 +1433,9 @@ final class ZControlUITests: XCTestCase {
     /// 所以判据是「出现攻略浮窗 guide-collapse」或「出现选文件的浮层（Cancel/Recent 一类）」。
     func test_guide_button_opens_guide() {
         _ = expand()
-        let entry = app.buttons["zcontrol.button.guide"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "找不到攻略入口 zcontrol.button.guide")
+        var entry = app.buttons["Guide"]
+        if !entry.exists { entry = app.buttons["zcontrol.button.guide"] }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "找不到攻略入口（label Guide / id zcontrol.button.guide 都不在）")
         XCTAssertEqual(entry.label, "Guide", "攻略入口 label 应为 Guide，实际 \(entry.label)")
         save("guide-entry-before")
         entry.tap()
