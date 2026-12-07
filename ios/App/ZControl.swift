@@ -554,28 +554,13 @@ enum ZGlass {
     }
 }
 
-/// The modifier, presented as a glass sheet (#W277): the same dark glass as the panel, a grabber, and the live view
-/// inside it — no full-screen NavigationView of its own.
-/// Hides a Form/List's own background so it sits on the dark glass card instead of a white sheet.
-private struct GlassReadable: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.0, *) {
-            content.scrollContentBackground(.hidden).listRowBackground(Color.clear)
-        } else {
-            content
-        }
-    }
-}
-
 private struct ZGamepadSheet: View {
     let gameID: String
     let onSave: () -> Void
 
     var body: some View {
-        // No NavigationView: it collapsed the content to zero height. The slot editor is presented as a sheet by
-        // GamepadSettingsView, so nothing here needs a navigation stack (#W1019).
+        // The page card supplies the glass; the settings page draws the panel's own rows (user, 2026-12-07).
         GamepadSettingsView(gameID: gameID, onSave: onSave)
-            .modifier(GlassReadable())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -654,6 +639,7 @@ struct ZPanelRow<Trailing: View>: View {
 struct ZPanelButtonRow: View {
     let title: LocalizedStringKey
     var destructive = false
+    var identifier: String = ""
     let action: () -> Void
 
     var body: some View {
@@ -669,6 +655,7 @@ struct ZPanelButtonRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -827,6 +814,76 @@ struct ZPanelValueRow<Actions: View>: View {
             Text(title).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
             Text(detail).font(ZPanelKit.valueFont.monospaced()).foregroundColor(ZPanelKit.inkSecondary)
             actions
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .padding(.vertical, 8)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// A choice row over any Hashable value: the panel's picker, as a menu with the current value on the right.
+struct ZPanelChoiceRow<Value: Hashable>: View {
+    let label: LocalizedStringKey
+    let selectionTitle: String
+    let options: [(value: Value, title: String)]
+    @Binding var selection: Value
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(label).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
+            Spacer(minLength: 8)
+            Menu {
+                ForEach(options.indices, id: \.self) { index in
+                    Button(options[index].title) { selection = options[index].value }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(selectionTitle).font(ZPanelKit.valueFont).foregroundColor(ZPanelKit.inkSecondary)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(ZPanelKit.inkSecondary)
+                }
+            }
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .frame(minHeight: ZPanelKit.rowMinHeight)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// A caption with a row of action chips under it (layout presets use this shape).
+struct ZPanelChipsRow<Actions: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(ZPanelKit.rowFont).foregroundColor(ZPanelKit.ink)
+            actions
+        }
+        .padding(.horizontal, ZPanelKit.padding)
+        .padding(.vertical, 8)
+        .background(ZPanelKit.rowFill)
+        .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+    }
+}
+
+/// The one control the panel does not have: the drag-editable key layout. It keeps its own interaction and only gets the
+/// panel's frame around it, so it does not look foreign inside the card.
+struct ZPanelCanvasRow<Content: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(ZPanelKit.captionFont).foregroundColor(ZPanelKit.inkCaption)
+            content
+                .frame(height: 180)
+                .clipShape(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: ZPanelKit.corner, style: .continuous)
+                    .stroke(ZPanelKit.inkCaption.opacity(0.45), lineWidth: 1))
         }
         .padding(.horizontal, ZPanelKit.padding)
         .padding(.vertical, 8)

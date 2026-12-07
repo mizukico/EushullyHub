@@ -105,7 +105,7 @@ def main() -> int:
     # 7. the slot editor is a page inside the card, not a presented sheet
     pad = (SOURCE.parent / "GamepadProfile.swift").read_text(encoding="utf-8")
     for needle, label in (('accessibilityIdentifier("action-editor")', "slot editor is in the card"),
-                          ('accessibilityIdentifier("action-editor-back")', "slot editor can go back"),
+                          ('identifier: "action-editor-back"', "slot editor can go back"),
                           ("editingSlot = SlotEdit(id: slot)", "slot row opens the editor")):
         if needle not in pad:
             problems.append(f"{label}: missing {needle}")
@@ -121,9 +121,9 @@ def main() -> int:
         problems.append("slot editor logs its branch: the open log line is missing")
 
 
-    if 'Section("Bindings") { slotRows }' not in pad:
+    if 'ZPanelSection(title: "Bindings") { slotRows }' not in pad:
         problems.append("slot rows stay enabled: the bindings section is missing")
-    if "configuration.disabled" in pad and "Section(\"Bindings\")" not in pad:
+    if "configuration.disabled" in pad and "ZPanelSection(title: \"Bindings\")" not in pad:
         problems.append("slot rows stay enabled: the bindings are inside the disabled configuration")
     if "slot tap id=%@" not in pad:
         problems.append("slot taps are logged: the immediate tap log is missing")
