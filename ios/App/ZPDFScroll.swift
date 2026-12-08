@@ -53,10 +53,17 @@ final class ZPDFScrollView: UIScrollView, UIScrollViewDelegate {
 
     required init?(coder: NSCoder) { nil }
 
+    private var laidOutWidth: CGFloat = 0
+    private var zoomLaidOut: CGFloat = 1
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 1 else { return }
-        layoutPages()
+        // Only a real width change re-lays the column: this runs on every pass otherwise, and a 104-page column does not
+        // need re-measuring for an unchanged width (2026-12-08).
+        if abs(bounds.width - laidOutWidth) > 0.5 {
+            laidOutWidth = bounds.width
+            layoutPages()
+        }
         renderVisiblePages()
     }
 
@@ -186,8 +193,12 @@ final class ZPDFScrollView: UIScrollView, UIScrollViewDelegate {
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { container }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
-        renderedScale = 0          // force a re-render at the new scale on the next pass
-        layoutPages()
+        // Re-layout only when the zoom really moved: a pinch streams many tiny deltas.
+        if abs(zoomScale - zoomLaidOut) > 0.01 {
+            zoomLaidOut = zoomScale
+            renderedScale = 0      // force a re-render at the new scale on the next pass
+            layoutPages()
+        }
         renderVisiblePages()
     }
 

@@ -2697,7 +2697,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         } completion: { [weak self] _ in
             content?.removeFromSuperview()
             card.removeFromSuperview()
-            self?.updateProbe()
+            // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
             NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
                   reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
         }

@@ -917,6 +917,11 @@ final class ZGamepadPageView: UIView {
     private var buildReason = "init"
     private var preview: ZPadPreviewView?
     private var overrideSwitch: UISwitch?
+    /// The list page is built once and reused: rebuilding its thirty-odd rows on every slot tap was the 588 ms freeze
+    /// (2026-12-08). Only the small editor page is built on a tap.
+    private var listPage: ZPanelScrollPage?
+    /// Constraints of the page currently attached: deactivated before the next one is added.
+    private var pageConstraints: [NSLayoutConstraint] = []
 
     init(gameID: String?, onSave: (() -> Void)?) {
         self.gameID = gameID
@@ -949,22 +954,29 @@ final class ZGamepadPageView: UIView {
             NSLog("[ZControl] page build n=%d", pageBuildCount)
         }
         if let slot = editingSlot {
+            // Only the small editor is built; the list page is kept and re-attached when Back is tapped.
             page = ZPanelScrollPage(sections: [
                 ZPanelSectionView(title: nil, rows: [backRow()]),
                 ZPanelSectionView(title: slot, rows: actionRows(for: slot))
             ])
             accessibilityIdentifier = "action-editor"
+        } else if let cached = listPage {
+            page = cached
+            accessibilityIdentifier = "gamepad.page"
         } else {
             page = ZPanelScrollPage(sections: listSections(), name: "gamepad")
+            listPage = page
             accessibilityIdentifier = "gamepad.page"
         }
+        NSLayoutConstraint.deactivate(pageConstraints)
         addSubview(page)
-        NSLayoutConstraint.activate([
+        pageConstraints = [
             page.leadingAnchor.constraint(equalTo: leadingAnchor),
             page.trailingAnchor.constraint(equalTo: trailingAnchor),
             page.topAnchor.constraint(equalTo: topAnchor),
             page.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
+        ]
+        NSLayoutConstraint.activate(pageConstraints)
     }
 
     private func listSections() -> [UIView] {
