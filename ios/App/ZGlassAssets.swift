@@ -32,13 +32,20 @@ enum ZGlassAssets {
         if let cached = memory[key] { return cached }
 
         let url = cacheDirectory.appendingPathComponent("\(key).png")
+        let insets = UIEdgeInsets(top: radius + 1, left: radius + 1, bottom: radius + 1, right: radius + 1)
         if let data = try? Data(contentsOf: url), let image = UIImage(data: data, scale: scale) {
-            memory[key] = image
-            return image
+            // A decoded PNG carries no cap insets: returning it as it is made the nine-slice a plain image, so every
+            // surface stretched its rounded corners into one big white ring after the app was reopened (device report,
+            // 2026-12-08). The insets have to be re-applied on the cache path too.
+            let stretched = image.resizableImage(withCapInsets: insets, resizingMode: .stretch)
+            memory[key] = stretched
+            return stretched
         }
 
-        // Render a probe just larger than the corner radius; cap insets keep the corners crisp when stretched.
-        let side = max(radius * 2 + 2, 24)
+        // Render a probe just larger than the corner radius; cap insets keep the corners crisp when stretched. The probe
+        // must leave a real centre strip: with side = 2r+2 the centre was zero points wide, which is the degenerate case
+        // that stretched a corner arc across the whole card.
+        let side = radius * 2 + 8
         let size = CGSize(width: side, height: side)
         let renderer = UIGraphicsImageRenderer(size: size, format: {
             let format = UIGraphicsImageRendererFormat.default()
@@ -69,7 +76,6 @@ enum ZGlassAssets {
             UIColor(white: 1, alpha: 0.55).setStroke()
             stroke.stroke()
         }
-        let insets = UIEdgeInsets(top: radius + 1, left: radius + 1, bottom: radius + 1, right: radius + 1)
         let stretched = image.resizableImage(withCapInsets: insets, resizingMode: .stretch)
         memory[key] = stretched
         if let data = image.pngData() {

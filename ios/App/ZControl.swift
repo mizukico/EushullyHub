@@ -488,41 +488,9 @@ final class ZHitButton: UIButton {
 }
 
 enum ZGlass {
-    /// The bar is light glass, the panel and the menu dark glass: both are `UIVisualEffect`, never a flat imitation.
-    /// iOS 26's Liquid Glass when the system has it, the ultra thin dark material otherwise (#W338 6). Resolved through
-    /// the class name so the build does not depend on the newer SDK symbol.
-    static func systemGlass(style: UIBlurEffect.Style) -> UIVisualEffect {
-        if #available(iOS 26.0, *) {
-            // UIGlassEffect's public initialiser is initWithStyle:, and an object created with the wrong one may be
-            // invalid — check the selector instead of guessing.
-            // `initWithStyle:` is an *instance* method, so the class has to be asked with instancesRespond(to:);
-            // asking the class object with responds(to:) is always false and the glass would never be used.
-            let initialiser = NSSelectorFromString("initWithStyle:")
-            if let glassClass = NSClassFromString("UIGlassEffect") as? NSObject.Type,
-               glassClass.instancesRespond(to: initialiser),
-               let instance = (glassClass as AnyObject).perform(NSSelectorFromString("alloc"))?
-                   .takeUnretainedValue() as AnyObject?,
-               let effect = instance.perform(initialiser, with: 0)?.takeUnretainedValue() as? UIVisualEffect {
-                NSLog("[ZControl] glass=UIGlassEffect")
-                return effect
-            }
-            NSLog("[ZControl] glass=UIBlurEffect (UIGlassEffect unavailable)")
-        }
-        return UIBlurEffect(style: style)
-    }
-
-    static func make(style: UIBlurEffect.Style, tint: UIColor) -> UIVisualEffectView {
-        let glass = UIVisualEffectView(effect: systemGlass(style: style))
-        glass.translatesAutoresizingMaskIntoConstraints = true
-        glass.layer.masksToBounds = true
-        let fillView = UIView()
-        fillView.backgroundColor = tint
-        fillView.isUserInteractionEnabled = false
-        fillView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        glass.contentView.addSubview(fillView)
-        return glass
-    }
-
+    /// Glass is a pre-rendered asset now (user, 2026-12-08): `ZGlassAssets.card` composes the material layer and the tint
+    /// once, calibrated so the composite matches the 0.5.15 live look at the default scene brightness. No live
+    /// `UIVisualEffectView` is created anywhere in the control layer.
     /// ZS material: a light, strongly blurred glass with dark ink on it (#W514). The sampled card colour (230,125,120)
     /// is the warm scene showing through a low-opacity light base, not a white fill.
     static let barTint = UIColor(white: 0.38, alpha: 0.55)      // renders ≈ 38% grey over a dark scene, as sampled
@@ -595,7 +563,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let defaults = UserDefaults.standard
 
     // Bar (side bar or floating icon)
-    private let bar = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.barTint)
+    private let bar = ZGlassCardView(tint: ZGlass.barTint, radius: ZControlSpec.barRadius, light: true)
     private let barHit = UIView()
     private let chevron = UILabel()
     /// The floating icon's glyph: the gamepad when collapsed, the chevron on a handle.
@@ -613,7 +581,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var sideButtons: [UIButton] = []
 
     // Long-press menu
-    private let menu = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+    private let menu = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.menuRadius, light: true)
     private let menuStack = UIStackView()
     /// The form the menu rows were built for, and the height their first layout measured: both let a long press re-place
     /// an already-built menu instead of rebuilding six buttons inside the frame that opens it (2026-12-07).
@@ -621,7 +589,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var cachedMenuHeight: CGFloat?
 
     // Control panel
-    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+    private let panel = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.panelRadius, light: true)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -907,7 +875,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             button.tintColor = ZGlass.ink
         }
         button.accessibilityLabel = label
-        // Pre-rendered glass, not a live blur: a UIVisualEffectView per button composited on every expansion was the
+        // Pre-rendered glass: a live blur per button composited on every expansion was the
         // cost this change removes (2026-12-07).
         let glass = UIImageView(image: ZGlassAssets.card(tint: ZGlass.lightPanelTint,
                                                          radius: ZControlSpec.roundButton / 2, light: true))
@@ -1465,7 +1433,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Whether the menu's glass has been through its first composite; the warm-up runs once per process.
     private var menuGlassWarmed = false
 
-    /// The long-press menu is a live `UIVisualEffectView`, and its first on-screen composite is what cost 44-156 ms on
+    /// The long-press menu is a pre-rendered glass card, and its first on-screen draw is what cost 44-156 ms on
     /// 27 of 45 first long presses: the blur pipeline of that material is built then. Warming it here, on the chrome
     /// build's quiet path, moves that cost to the launch; the menu goes on screen for a few frames at 1 % alpha, which
     /// over the game is not visible. Hiding it in this same runloop turn would leave nothing for the render server to
@@ -1640,7 +1608,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             dragging = true
             let pressRaster = CACurrentMediaTime()
             startDragLink()
-            // A UIVisualEffectView re-renders its blur whenever it moves; on a per-frame drag that is the frame drop.
+            // Moving the card used to re-composite a blur every frame; the asset does not.
             // A flat tint of the same colour is visually equivalent while the finger is down.
         // No live effect to swap out any more: the asset does not re-composite while it moves.
             // The bar is a pre-rendered asset: no flat-tint swap is needed while dragging (2026-12-07).
@@ -2397,7 +2365,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         dismissPageCard(reason: "replace")
         let started = CFAbsoluteTimeGetCurrent()
 
-        let card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+        let card = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.panelRadius, light: true)
         card.accessibilityIdentifier = "zcontrol.card"
         card.isHidden = true
         addSubview(card)
