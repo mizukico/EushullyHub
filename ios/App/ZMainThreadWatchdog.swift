@@ -16,6 +16,8 @@ final class ZMainThreadWatchdog {
     private var lastMain: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
     private var label = "idle"
     private var started = false
+    private var pingSerial = 0
+    private var pending: [Int: CFAbsoluteTime] = [:]
     private var reported = false
 
     private init() {}
@@ -29,20 +31,39 @@ final class ZMainThreadWatchdog {
         started = true
         lock.unlock()
 
-        // Main side: refresh the activity stamp. If the main thread stalls, this stops firing and the background side sees
-        // the gap; the log is written from the background thread, which is never blocked.
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.touchMain() }
-        RunLoop.main.add(timer, forMode: .common)
-        mainTimer = timer
-
+        // A round-trip probe: the background side stamps a ping, hops to the main queue and stamps it again. If the main
+        // thread is blocked, the second half never runs and the gap is the stall. This does not depend on any UI pass,
+        // which is why it catches a frozen main thread the old timer-based version missed (2026-12-08: 12 s with 0 lines).
         let source = DispatchSource.makeTimerSource(queue: queue)
-        source.schedule(deadline: .now() + 0.05, repeating: 0.05)
-        source.setEventHandler { [weak self] in self?.check() }
+        source.schedule(deadline: .now() + 0.2, repeating: 0.2)
+        source.setEventHandler { [weak self] in self?.ping() }
         source.resume()
         self.source = source
-        NSLog("[ZControl] main thread watchdog started interval=50ms threshold=300ms")
+        NSLog("[ZControl] main thread watchdog started ping=200ms threshold=300ms")
     }
 
+    private func ping() {
+        lock.lock()
+        pingSerial += 1
+        let serial = pingSerial
+        let during = label
+        pending[serial] = CFAbsoluteTimeGetCurrent()
+        let now = CFAbsoluteTimeGetCurrent()
+        let stale = pending.min { $0.value < $1.value }
+        let backlog = pending.count
+        lock.unlock()
+        // An earlier ping that never came back is the proof: the main queue is not draining.
+        if let oldest = stale, now - oldest.value > 0.3 {
+            NSLog("[ZControl] main stall ms=%d during=%@ pendingPings=%d",
+                  Int((now - oldest.value) * 1000), during, backlog)
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.pending.removeValue(forKey: serial)
+            self.lock.unlock()
+        }
+    }
     /// The operation now running on the main thread; the stall line reports it.
     func begin(_ label: String) {
         lock.lock()

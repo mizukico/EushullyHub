@@ -16,7 +16,7 @@ enum ZGlassAssets {
     /// Bumped whenever the compositing changes. The disk cache is keyed by it, so an older, more transparent PNG can never
     /// be loaded again after an update (device report, 2026-12-08: the calibrated asset was never used because the cache
     /// key had not changed).
-    static let version = 2
+    static let version = 3
     private static let versionKey = "zcontrol.glass.version"
 
     /// A stretched, pre-rendered glass card. Only the four corners and the edges are unique, so one small asset serves
@@ -66,7 +66,9 @@ enum ZGlassAssets {
             // asset captured only its tint and the card came out far too transparent (device report, 2026-12-08). The
             // material is approximated by its measured contribution instead: white 51 % for the light frosted styles,
             // black 55 % for the dark chrome one, and the caller tint goes on top.
-            let material: CGFloat = light ? 0.51 : 0.55
+            // Calibrated so the composite is 0.85: 1-(1-0.79)(1-0.30)=0.853 for the light surfaces, and
+            // 1-(1-0.67)(1-0.55)=0.852 for the dark chrome one (user, 2026-12-08: still too transparent at 0.659).
+            let material: CGFloat = light ? 0.79 : 0.67
             (light ? UIColor.white : UIColor.black).withAlphaComponent(material).setFill()
             let materialPath = UIBezierPath(roundedRect: rect, cornerRadius: radius)
             materialPath.fill()
