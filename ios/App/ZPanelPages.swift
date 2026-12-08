@@ -1143,6 +1143,7 @@ final class ZGamepadPageView: UIView {
 
     private func backRow() -> UIView {
         let row = actionRow(HubLanguage.text("Back")) { [weak self] in
+            self?.buildReason = "slot-back"
             self?.editingSlot = nil
             self?.buildPage()
         }
