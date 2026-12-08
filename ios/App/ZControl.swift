@@ -593,7 +593,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let defaults = UserDefaults.standard
 
     // Bar (side bar or floating icon)
-    private let bar = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.barTint)
+    private let bar = ZGlassCardView(tint: ZGlass.barTint, radius: ZControlSpec.barRadius, light: true)
     private let barHit = UIView()
     private let chevron = UILabel()
     /// The floating icon's glyph: the gamepad when collapsed, the chevron on a handle.
@@ -611,7 +611,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var sideButtons: [UIButton] = []
 
     // Long-press menu
-    private let menu = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+    private let menu = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.menuRadius, light: true)
     private let menuStack = UIStackView()
     /// The form the menu rows were built for, and the height their first layout measured: both let a long press re-place
     /// an already-built menu instead of rebuilding six buttons inside the frame that opens it (2026-12-07).
@@ -619,7 +619,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var cachedMenuHeight: CGFloat?
 
     // Control panel
-    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+    private let panel = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.panelRadius, light: true)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -930,7 +930,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         button.accessibilityLabel = label
         // Pre-rendered glass: a live blur per button composited on every expansion was the
         // cost this change removes (2026-12-07).
-        let glass = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+        let glass = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.roundButton / 2, light: true)
         glass.isUserInteractionEnabled = false
         glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         glass.frame = button.bounds
@@ -1289,7 +1289,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Swaps a live blur for its own tint, and back. A blur over the game's GL view is re-composited on every frame of
     /// an alpha/scale animation, which is the popup-only stutter the user described (2026-12-08).
+    /// Static glass has no blur to switch off: the asset is pasted either way, so flattening is a no-op here (W1467).
     private func setGlass(_ glass: UIVisualEffectView, flat: Bool) {
+        _ = glass
+        _ = flat
+        return
+    }
+
+    private func setGlassDisabled(_ glass: UIVisualEffectView, flat: Bool) {
         glass.effect = flat ? nil : ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
         glass.backgroundColor = flat ? ZGlass.lightPanelTint : .clear
     }
@@ -2559,7 +2566,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             card = cached
             cachedPageCard = nil
         } else {
-            card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+            card = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.panelRadius, light: true)
             card.accessibilityIdentifier = "zcontrol.card"
             card.isHidden = true
 
@@ -2689,20 +2696,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Only the card being scrolled flattens its glass: the blur under moving content is re-composited every frame, which
     /// is the "scroll stutters near the edges" report. The flat wash is the card's own tint, so the look barely moves;
     /// the effect comes back 250 ms after the scroll stops (2026-12-08).
-    private func wireScrollFlatten(in view: UIView, card: UIVisualEffectView, title: String) {
+    private func wireScrollFlatten(in view: UIView, card: UIView, title: String) {
         if let page = view as? ZPanelScrollPage {
             page.onScrollActive = { [weak card] active in
-                guard let card else { return }
+                guard card != nil else { return }
                 if active {
                     ZMainThreadWatchdog.shared.begin("scroll")
-                    setGlass(card, flat: true)
-                    // Moving content must not be a stale bitmap: rasterising recomputes the whole card.
-                    card.layer.shouldRasterize = false
                     NSLog("[ZControl] scroll flatten on title=%@", title)
                 } else {
-                    setGlass(card, flat: false)
-                    // The blur is back: leave the layer un-rasterised (see the open path).
-                    card.layer.shouldRasterize = false
                     NSLog("[ZControl] scroll flatten off title=%@", title)
                     ZMainThreadWatchdog.shared.end()
                 }

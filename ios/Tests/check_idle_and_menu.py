@@ -79,7 +79,7 @@ def main() -> int:
     # 4. the secondary pages are overlay cards (user 2026-12-07): same light glass as the panel, an ink title, a close
     # button, an outside tap that dismisses them, and a view that is really removed when they close. They are not sheets.
     card = function_body(text, "private func presentPageCard(")
-    if "ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint" not in card:
+    if "ZGlassCardView(tint: ZGlass.lightPanelTint" not in card:
         problems.append("card uses the panel glass: presentPageCard does not build on lightPanelTint")
     if "titleLabel.textColor = ZGlass.ink" not in card:
         problems.append("card title is ink: the card title is not ink")
