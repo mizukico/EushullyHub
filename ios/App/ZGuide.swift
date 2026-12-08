@@ -349,12 +349,26 @@ final class ZGuideView: UIView {
         capsule?.removeFromSuperview()
         capsule = nil
         hideCapsuleMenu()
-        guideWindow.isHidden = false
         isUserInteractionEnabled = true
+        // Lay the window out while it is still hidden, so the material capture below sees the game behind the guide and
+        // not the guide itself (W1467).
         layoutWindow()
+        installStaticMaterial()
+        guideWindow.isHidden = false
         configureHeaderButtons()
         playHint()
         logCapsule(step: "window")
+    }
+
+    /// The guide window's material: one screen capture + one blur when it opens, nothing per frame (W1467). The fallback
+    /// is the pre-rendered dark asset inside `ZStaticGlass`.
+    private func installStaticMaterial() {
+        guard let host = guideWindow.superview else { return }
+        let material = ZStaticGlass.material(for: guideWindow.frame, host: host, tint: ZGlass.capsuleTint,
+                                             light: false, seed: "guide", radius: ZControlSpec.guideWindowRadius)
+        if let image = material.image { guideWindow.setMaterialImage(image) }
+        NSLog("[ZControl] card material=static ms=%.1f src=%@ cache=%@ seed=guide",
+              material.ms, material.src, material.cache)
     }
 
     /// Whether the capsule is in the tree right now, logged at every transition (`showWindow`, `showCapsule`,

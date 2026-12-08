@@ -1296,18 +1296,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         return
     }
 
-    private func setGlassDisabled(_ glass: UIVisualEffectView, flat: Bool) {
-        glass.effect = flat ? nil : ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
-        glass.backgroundColor = flat ? ZGlass.lightPanelTint : .clear
-    }
-
     /// Swaps one expanded button's live blur for its own tint, and back. The button's own background and the glass's
     /// tint fill already carry the wash, so only the effect is dropped here: a second tint would make the button darker
-    /// for the length of the growth.
+    /// for the length of the growth. Static glass has no effect to swap: the button's asset is pasted either way (W1467).
     private func setButtonGlass(_ button: UIView, flat: Bool) {
-        guard let glass = button.subviews.first(where: { $0 is UIVisualEffectView }) as? UIVisualEffectView
-        else { return }
-        glass.effect = flat ? nil : ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
+        _ = button
+        _ = flat
+        return
     }
 
     /// Everything the expanded cluster's placement is derived from. Rebuilding the buttons or the whole chrome changes a
@@ -2000,6 +1995,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         if !menu.isHidden { closeMenu(); return }
         ensureMenuRows()
         placeMenu()
+        // The menu is still hidden: capture the screen for its material before it is shown (W1467).
+        installStaticMaterial(on: menu, seed: "menu", radius: ZControlSpec.menuRadius)
         menu.alpha = 1          // a warm frame that is still running must not leave the menu at 1 % alpha
         menu.isHidden = false
         // The first frame that has to composite the menu's live blur: logs the moment so a later run can line a
@@ -2351,6 +2348,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let started = CFAbsoluteTimeGetCurrent()
         layoutPanelCard()
         if panel.isHidden {
+            // Same rule as the card: capture the screen once, before the panel is shown (W1467).
+            installStaticMaterial(on: panel, seed: "panel", radius: ZControlSpec.metrics.panelRadiusMeasured)
             panel.alpha = 0
             panel.isHidden = false
             // No live blur during the fade: the blur would be re-composited every frame over the game (2026-12-08).
@@ -2551,6 +2550,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var pageCardTitleLabel: UILabel?
     private var pageCardBody: UIView?
 
+    /// Puts a captured material on a card (W1467): one screen capture and one blur at open, nothing while it sits,
+    /// scrolls or drags. `ZStaticGlass` falls back to the pre-rendered asset when the capture is slow or blank, and logs
+    /// both paths.
+    private func installStaticMaterial(on card: UIVisualEffectView, seed: String, radius: CGFloat, light: Bool = true) {
+        guard let card = card as? ZGlassCardView else { return }
+        let material = ZStaticGlass.material(for: card.frame, host: self, tint: ZGlass.lightPanelTint,
+                                             light: light, seed: seed, radius: radius)
+        if let image = material.image { card.setMaterialImage(image) }
+        NSLog("[ZControl] card material=static ms=%.1f src=%@ cache=%@ seed=%@",
+              material.ms, material.src, material.cache, seed)
+    }
+
     /// Opens a secondary page on a glass card exactly like the control panel: same material, radius, centring and fade.
     /// The card is built once and then reused: a fresh `UIVisualEffectView` on every open paid for the blur pipeline and
     /// its first composite again each time (#W1465 note 2).
@@ -2630,6 +2641,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         wireScrollFlatten(in: content, card: card, title: title)
         layoutPageCard()
         layoutIfNeeded()
+        // The material is captured from the screen before the card is shown: one capture + one blur, nothing per frame
+        // afterwards (W1467). The card is still hidden here, so the capture is the game and the chrome behind it.
+        installStaticMaterial(on: card, seed: "card", radius: ZControlSpec.metrics.panelRadiusMeasured)
 
         card.layer.removeAllAnimations()
         card.alpha = 0

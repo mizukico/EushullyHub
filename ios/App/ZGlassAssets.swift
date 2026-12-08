@@ -103,4 +103,9 @@ final class ZGlassCardView: UIVisualEffectView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    /// Replaces the pre-rendered asset with a captured-and-blurred bitmap (W1467 snapshot path). Cheap: one image swap.
+    func setMaterialImage(_ image: UIImage) {
+        background.image = image
+    }
 }
