@@ -49,12 +49,15 @@ enum ZGlassAssets {
         let started = CFAbsoluteTimeGetCurrent()
         let image = renderer.image { context in
             let rect = CGRect(origin: .zero, size: size)
-            let effect = UIVisualEffectView(effect: UIBlurEffect(style: effectStyle))
-            effect.frame = rect
-            effect.layer.cornerRadius = radius
-            effect.layer.masksToBounds = true
-            effect.layoutIfNeeded()
-            effect.layer.render(in: context.cgContext)
+            // A UIVisualEffectView composites its blur in the system, not in layer.render(in:), so rendering one into an
+            // asset captured only its tint and the card came out far too transparent (device report, 2026-12-08). The
+            // material is approximated by its measured contribution instead: white 51 % for the light frosted styles,
+            // black 55 % for the dark chrome one, and the caller tint goes on top.
+            let material: CGFloat = light ? 0.51 : 0.55
+            (light ? UIColor.white : UIColor.black).withAlphaComponent(material).setFill()
+            let materialPath = UIBezierPath(roundedRect: rect, cornerRadius: radius)
+            materialPath.fill()
+            _ = effectStyle
 
             let fill = UIBezierPath(roundedRect: rect, cornerRadius: radius)
             tint.setFill()
