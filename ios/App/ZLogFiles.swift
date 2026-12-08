@@ -8,7 +8,15 @@ import UIKit
 final class ZLogFiles {
     static let shared = ZLogFiles()
 
-    private let queue = DispatchQueue(label: "zcontrol.logfile", qos: .utility)
+'    private let queue = DispatchQueue(label: "zcontrol.logfile", qos: .utility)
+    private var alive: DispatchSourceTimer?
+    /// Wall-clock stamp for the lines engine stderr does not stamp itself.
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()'
     private var handle: FileHandle?
     private var reader: FileHandle?
     private var originalStderr: Int32 = -1
@@ -51,7 +59,19 @@ final class ZLogFiles {
             }
             self.queue.async { self.append(data) }
         }
-        NSLog("[ZControl] log file %@", current?.path ?? "none")
+'        // A heartbeat on the log queue: even with no events at all, the file proves the app kept running.
+        let alive = DispatchSource.makeTimerSource(queue: queue)
+        alive.schedule(deadline: .now() + 2, repeating: 2)
+        alive.setEventHandler { [weak self] in
+            guard let self, let handle = self.handle else { return }
+            let line = "[t=\(Self.clock.string(from: Date()))] [ZControl] alive\n"
+            handle.write(Data(line.utf8))
+            try? handle.synchronize()
+        }
+        alive.resume()
+        self.alive = alive
+        archiveIncidentIfNeeded(in: folder)
+        NSLog("[ZControl] log file %@", current?.path ?? "none")'
     }
 
     /// The newest log, for the export sheet.
@@ -65,10 +85,22 @@ final class ZLogFiles {
 
     // MARK: - private
 
-    private func append(_ data: Data) {
+'    private func append(_ data: Data) {
         guard let handle else { return }
-        handle.write(data)
-        written += data.count
+        let text = String(decoding: data, as: UTF8.self)
+        let stamped = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            // NSLog already stamps its own lines; engine stderr does not, and a blank stretch is what shows the freeze.
+            if trimmed.range(of: #"^\d{4}-\d{2}-\d{2} "#, options: .regularExpression) != nil {
+                return String(line) + "\n"
+            }
+            return "[t=\(Self.clock.string(from: Date()))] " + line + "\n"
+        }.joined()
+        let payload = Data(stamped.utf8)
+        handle.write(payload)
+        // Flush each line: a frozen main thread must not cost the tail of the log.
+        try? handle.synchronize()
+        written += payload.count'
         if written > maxBytes {
             let folder = ZLogFiles.directory
             handle.closeFile()
@@ -95,6 +127,31 @@ final class ZLogFiles {
         current = url
         written = 0
         return true
+    }
+
+    /// A log from the previous run that contains a stall is copied into `Logs/incidents` before it can rotate away, so the
+    /// user only has to reopen the app and fetch that folder (2026-12-08).
+    private func archiveIncidentIfNeeded(in folder: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
+            .filter { $0.pathExtension == "log" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent } ?? []
+        guard let previous = files.first(where: { $0 != current }) else { return }
+        guard let text = try? String(contentsOf: previous, encoding: .utf8) else { return }
+        var reasons: [String] = []
+        if text.contains("main stall") { reasons.append("main-stall") }
+        if text.contains("frame gap big") { reasons.append("frame-gap-big") }
+        if text.contains("frame gap ms=") { reasons.append("frame-gap") }
+        guard !reasons.isEmpty else { return }
+        let incidents = folder.appendingPathComponent("incidents", isDirectory: true)
+        try? FileManager.default.createDirectory(at: incidents, withIntermediateDirectories: true)
+        let destination = incidents.appendingPathComponent(previous.lastPathComponent)
+        try? FileManager.default.removeItem(at: destination)
+        guard (try? FileManager.default.copyItem(at: previous, to: destination)) != nil else { return }
+        let kept = (try? FileManager.default.contentsOfDirectory(at: incidents, includingPropertiesForKeys: nil))?
+            .sorted { $0.lastPathComponent > $1.lastPathComponent } ?? []
+        for old in kept.dropFirst(3) { try? FileManager.default.removeItem(at: old) }
+        NSLog("[ZControl] incident log archived %@ reasons=%@", destination.lastPathComponent,
+              reasons.joined(separator: ","))
     }
 
     private func prune(_ folder: URL) {
