@@ -18,9 +18,18 @@ final class ZPDFScrollView: UIScrollView, UIScrollViewDelegate {
     /// Pages being rendered on the background queue, so one scroll pass does not queue the same page twice.
     private var rendering: Set<String> = []
     private var pageCount: Int { document.pageCount }
+    /// Page aspect ratios, read once: `PDFDocument.page(at:)` on every zoom tick was the cost that froze a 104-page zoom.
+    private let pageAspects: [CGFloat]
 
     init(document: PDFDocument) {
         self.document = document
+        var aspects: [CGFloat] = []
+        aspects.reserveCapacity(document.pageCount)
+        for index in 0..<document.pageCount {
+            let box = document.page(at: index)?.bounds(for: .mediaBox) ?? .zero
+            aspects.append(box.width > 0 && box.height > 0 ? box.height / box.width : 1)
+        }
+        pageAspects = aspects
         super.init(frame: .zero)
         self.delegate = self
         backgroundColor = .clear
@@ -58,10 +67,8 @@ final class ZPDFScrollView: UIScrollView, UIScrollViewDelegate {
         var y: CGFloat = 0
         var rects: [CGRect] = []
         rects.reserveCapacity(pageCount)
-        for index in 0..<pageCount {
-            guard let page = document.page(at: index) else { continue }
-            let box = page.bounds(for: .mediaBox)
-            let height = box.height > 0 ? width * box.height / box.width : width
+        for aspect in pageAspects {
+            let height = width * aspect
             rects.append(CGRect(x: 0, y: y, width: width, height: height))
             y += height
         }

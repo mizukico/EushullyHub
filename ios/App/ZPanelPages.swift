@@ -305,6 +305,8 @@ final class ZModifierPageView: UIView {
     private var page: ZPanelScrollPage!
     /// How many times the page was built: one open must print one build (ghost report, 2026-12-08).
     private var pageBuildCount = 0
+    /// Why the page was rebuilt: init / after-batch / slot-tap / role-switch (2026-12-08 freeze report).
+    private var buildReason = "init"
     private var speedLabel: UILabel?
     private var speedSlider: UISlider?
     private var characterButton: UIButton?
@@ -333,6 +335,7 @@ final class ZModifierPageView: UIView {
         }
         // The page opens with placeholders; the party batch reads run on the engine queue, never on the main thread
         // (2026-12-07: each read may wait up to 200 ms, and a few hundred of them froze the page for seconds).
+        buildReason = "init"
         buildPage()
         loadPartyState()
     }
@@ -593,7 +596,13 @@ final class ZModifierPageView: UIView {
         // the "ghost / one layer does not scroll" report (2026-12-08).
         page?.removeFromSuperview()
         pageBuildCount += 1
-        NSLog("[ZControl] page build n=%d", pageBuildCount)
+        let buildStarted = CFAbsoluteTimeGetCurrent()
+        defer {
+            let rows = page?.stack.arrangedSubviews.count ?? 0
+            NSLog("[ZControl] page build cost ms=%.1f page=modifier rows=%d reason=%@",
+                  (CFAbsoluteTimeGetCurrent() - buildStarted) * 1000, rows, buildReason)
+            NSLog("[ZControl] page build n=%d", pageBuildCount)
+        }
         var sections: [UIView] = []
         sections.append(ZPanelSectionView(title: HubLanguage.text("Game speed"), rows: [speedRow()]))
 
@@ -904,6 +913,8 @@ final class ZGamepadPageView: UIView {
     private var page: ZPanelScrollPage!
     /// How many times the page was built: one open must print one build (ghost report, 2026-12-08).
     private var pageBuildCount = 0
+    /// Why the page was rebuilt: init / after-batch / slot-tap / role-switch (2026-12-08 freeze report).
+    private var buildReason = "init"
     private var preview: ZPadPreviewView?
     private var overrideSwitch: UISwitch?
 
@@ -915,6 +926,7 @@ final class ZGamepadPageView: UIView {
         backgroundColor = .clear
         profile = GamepadProfiles.load(gameID)
         usesOverride = gameID.map(GamepadProfiles.hasOverride) ?? false
+        buildReason = "init"
         buildPage()
     }
 
@@ -929,7 +941,13 @@ final class ZGamepadPageView: UIView {
     private func buildPage() {
         page?.removeFromSuperview()
         pageBuildCount += 1
-        NSLog("[ZControl] page build n=%d", pageBuildCount)
+        let buildStarted = CFAbsoluteTimeGetCurrent()
+        defer {
+            let rows = page?.stack.arrangedSubviews.count ?? 0
+            NSLog("[ZControl] page build cost ms=%.1f page=gamepad rows=%d reason=%@",
+                  (CFAbsoluteTimeGetCurrent() - buildStarted) * 1000, rows, buildReason)
+            NSLog("[ZControl] page build n=%d", pageBuildCount)
+        }
         if let slot = editingSlot {
             page = ZPanelScrollPage(sections: [
                 ZPanelSectionView(title: nil, rows: [backRow()]),
@@ -981,6 +999,7 @@ final class ZGamepadPageView: UIView {
             profile = GamepadProfiles.load(nil)
         }
         onSave?()
+        buildReason = "toggle"
         buildPage()
     }
 
@@ -1053,6 +1072,7 @@ final class ZGamepadPageView: UIView {
     @objc private func presetTapped(_ sender: UIControl) {
         presetActions[sender.tag]?()
         selected = nil
+        buildReason = "preset"
         buildPage()
     }
 
@@ -1104,6 +1124,7 @@ final class ZGamepadPageView: UIView {
     @objc private func slotTapped(_ sender: UIControl) {
         let slot = GamepadProfile.slots[sender.tag]
         NSLog("[ZControl] slot tap id=%@", slot)
+        buildReason = "slot-tap"
         editingSlot = slot
         buildPage()
     }
@@ -1137,6 +1158,7 @@ final class ZGamepadPageView: UIView {
         profile = GamepadProfiles.load(gameID)
         if gameID != nil { usesOverride = false }
         onSave?()
+        buildReason = "reset"
         buildPage()
         NSLog("[ZControl] gamepad profile reset game=%@", gameID ?? "global")
     }
@@ -1147,6 +1169,7 @@ final class ZGamepadPageView: UIView {
             : PadControl(title: "A", x: 0.5, y: 0.5, action: .key(13))
         profile.controls.append(control)
         selected = control.id
+        buildReason = "add-control"
         buildPage()
     }
 

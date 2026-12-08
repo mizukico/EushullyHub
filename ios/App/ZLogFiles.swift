@@ -209,7 +209,9 @@ final class ZLogFiles {
             url = folder.appendingPathComponent("zcontrol-\(formatter.string(from: Date()))-\(index).log")
             index += 1
         }
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        // UTF-8 with a BOM: the file is UTF-8 throughout, and the BOM stops Windows/handheld viewers from opening it as
+        // GBK (which turned 手柄与触控 into 鎵嬫焺涓庤Е鎺? in the device log).
+        FileManager.default.createFile(atPath: url.path, contents: Data([0xEF, 0xBB, 0xBF]))
         guard let file = try? FileHandle(forWritingAtPath: url.path) else { return false }
         handle = file
         current = url
