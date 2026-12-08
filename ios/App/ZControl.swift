@@ -2290,8 +2290,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutPanelCard()
         if panel.isHidden {
             applyStaticMaterial(to: panel, seed: "panel")
-            // The game keeps simulating but stops presenting while a control surface is open (#W1539).
-            ZRenderPause.begin(reason: "panel")
             panel.alpha = 0
             panel.isHidden = false
             // No live blur during the fade: the blur would be re-composited every frame over the game (2026-12-08).
@@ -2363,8 +2361,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             guard let self else { return }
             self.panel.isHidden = true
             self.panel.alpha = 1
-            // The game presents again once no control surface is left (#W1539).
-            ZRenderPause.end()
             ZMainThreadWatchdog.shared.end()
         }
         updateProbe()
@@ -2568,7 +2564,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutIfNeeded()
         // One capture of the screen, blurred once, becomes this card's material; it is never recomputed (#W1539).
         applyStaticMaterial(to: card, seed: "card")
-        ZRenderPause.begin(reason: "card")
 
         card.layer.removeAllAnimations()
         card.alpha = 0
@@ -2812,7 +2807,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             // Cached with its blur restored, so the next open never starts flat.
             card.layer.shouldRasterize = false
             self?.cachedPageCard = card
-            ZRenderPause.end()
             // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
             NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
                   reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
