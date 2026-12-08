@@ -1046,8 +1046,11 @@ final class ZGuideView: UIView {
 
     // MARK: - Hit testing (outside taps belong to the game)
 
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let inWindow = !guideWindow.isHidden && guideWindow.frame.contains(point)
+    /// For the overlay's zombie audit: the capsule is the visible form, and the window if it is still on screen.
+    var isCapsule: Bool { capsule != nil && !(capsule?.isHidden ?? true) }
+    var guideWindowIfVisible: UIView? { guideWindow.isHidden ? nil : guideWindow }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {        let inWindow = !guideWindow.isHidden && guideWindow.frame.contains(point)
         // The capsule is 32 pt wide but has a 44 pt band: test the band, not the bare frame.
         let inCapsule = capsule.map { !$0.isHidden && $0.point(inside: convert(point, to: $0), with: event) } ?? false
         let inMenu = capsuleMenu.map { $0.frame.contains(point) } ?? false
