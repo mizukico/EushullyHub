@@ -490,7 +490,7 @@ final class ZHitButton: UIButton {
 enum ZGlass {
     /// Glass is a pre-rendered asset now (user, 2026-12-08): `ZGlassAssets.card` composes the material layer and the tint
     /// once, calibrated so the composite matches the 0.5.15 live look at the default scene brightness. No live
-    /// `UIVisualEffectView` is created anywhere in the control layer.
+    /// live blur view is created anywhere in the control layer.
     /// ZS material: a light, strongly blurred glass with dark ink on it (#W514). The sampled card colour (230,125,120)
     /// is the warm scene showing through a low-opacity light base, not a white fill.
     static let barTint = UIColor(white: 0.38, alpha: 0.55)      // renders ≈ 38% grey over a dark scene, as sampled
