@@ -56,6 +56,23 @@ enum ZFrozenBackdrop {
         return Frame(image: image, ms: ms, size: size)
     }
 
+    /// Crops one surface's rectangle out of a captured frame. `rect` is in the captured image's own point space (the
+    /// screen), so the caller converts its glass view's frame into window coordinates first. The result is opaque and
+    /// only as large as that surface: the game stays live everywhere else (#W1522).
+    static func crop(_ image: UIImage, to rect: CGRect) -> UIImage? {
+        guard let cg = image.cgImage else { return nil }
+        let scale = image.scale
+        let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale,
+                            width: rect.width * scale, height: rect.height * scale).integral
+        let inside = pixels.intersection(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        guard inside.width > 1, inside.height > 1, let cropped = cg.cropping(to: inside) else {
+            NSLog("[ZControl] frozen backdrop blank reason=crop-empty rect=%@",
+                  NSCoder.string(for: rect))
+            return nil
+        }
+        return UIImage(cgImage: cropped, scale: scale, orientation: .up)
+    }
+
     /// A blank capture (a black or flat frame) means the GL layer was not part of the snapshot; the live blur stays.
     private static func isBlank(_ image: UIImage) -> Bool {
         guard let cg = image.cgImage else { return true }

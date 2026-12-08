@@ -2347,7 +2347,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutPanelCard()
         if panel.isHidden {
             // The panel's glass samples a frozen frame too, so scrolling its list never re-composites the blur (#W1521).
-            installFrozenBackdrop(seed: "panel")
+            installFrozenBackdrop(for: panel, seed: "panel")
             panel.alpha = 0
             panel.isHidden = false
             // No live blur during the fade: the blur would be re-composited every frame over the game (2026-12-08).
@@ -2425,7 +2425,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self.panel.isHidden = true
             self.panel.alpha = 1
             self.setGlass(self.panel, flat: false)
-            self.removeFrozenBackdrop()
+            self.removeFrozenBackdrop(for: self.panel)
             ZMainThreadWatchdog.shared.end()
         }
         updateProbe()
@@ -2625,10 +2625,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         pageCard = card
         pageCardContent = content
         ZDiagState.shared.set(card: title)
-        // The card's live blur samples a frozen screen capture, so no scroll wiring is needed any more (#W1521).
-        installFrozenBackdrop(seed: "card")
         layoutPageCard()
         layoutIfNeeded()
+        // The card's live blur samples a frozen crop of the screen taken now, with the card still hidden and its frame
+        // final, so the crop is exactly the card's rectangle (#W1521/#W1522). No scroll wiring is needed any more.
+        installFrozenBackdrop(for: card, seed: "card")
 
         card.layer.removeAllAnimations()
         card.alpha = 0
@@ -2692,38 +2693,49 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         subviews.filter { $0.accessibilityIdentifier == "zcontrol.card" && !$0.isHidden }.count
     }
 
-    /// The frozen screen frame behind an open surface: the card, panel and guide windows keep their live blur, but it
-    /// samples this bitmap instead of the running game, so it is composited once and never recomputed while the menu is
-    /// open (#W1521). Opaque and interaction-free, at the bottom of this overlay.
-    private var frozenBackdrop: UIImageView?
-    /// How many surfaces are open on top of it: a panel under a card, or the guide over either, reuses one capture.
-    private var frozenSurfaces = 0
+    /// The frozen sampling source behind the open surfaces: the card, the panel and the guide window keep their live
+    /// blur, but it samples this capture instead of the running game, so the material is composited once and never
+    /// recomputed while the menu is open (#W1521). One capture is shared by every surface opened in the same session;
+    /// each surface gets its own opaque crop of exactly its own rectangle, so the game stays live outside it (#W1522).
+    private var frozenSource: (image: UIImage, at: CFAbsoluteTime)?
+    private var frozenBackdrops: [ObjectIdentifier: UIImageView] = [:]
 
-    /// Installs the frozen backdrop for one open surface. The first caller captures; the others reuse the frame.
-    func installFrozenBackdrop(seed: String) {
-        frozenSurfaces += 1
-        guard frozenBackdrop == nil else { return }
-        let frame = ZFrozenBackdrop.capture(window: window)
-        // A blank or slow capture leaves the live blur exactly as it was in 0.5.28: never a black card, never a block.
-        guard let image = frame.image else { return }
-        let view = UIImageView(image: image)
-        view.frame = bounds
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    /// Installs the frozen sampling source under one surface, cropped to that surface's rectangle in this overlay.
+    /// The layer is opaque, so it must never be larger than the surface it sits under.
+    func installFrozenBackdrop(for surface: UIView, seed: String) {
+        guard frozenBackdrops[ObjectIdentifier(surface)] == nil else { return }
+        let rect = convert(surface.bounds, from: surface)
+        guard rect.width > 2, rect.height > 2 else { return }
+        let source: UIImage
+        if let frozenSource {
+            source = frozenSource.image
+        } else {
+            let frame = ZFrozenBackdrop.capture(window: window)
+            // A blank or slow capture installs nothing: the live blur stays exactly as it was in 0.5.28.
+            guard let image = frame.image else { return }
+            frozenSource = (image, CFAbsoluteTimeGetCurrent())
+            source = image
+        }
+        // The capture is in screen points; the surface rect is in this overlay's space, which fills the window, so it is
+        // converted to the window before cropping.
+        let inWindow = window.map { $0.convert(rect, to: nil) } ?? rect
+        guard let cropped = ZFrozenBackdrop.crop(source, to: inWindow) else { return }
+        let view = UIImageView(image: cropped)
+        view.frame = rect
         view.isUserInteractionEnabled = false
         view.backgroundColor = .black
         view.isOpaque = true
-        // Below the bar, the card and the guide: the live glass above it samples this frame instead of the GL view.
+        // At the bottom of this overlay: behind the bar, the card/panel and the guide, so their live glass samples it.
         insertSubview(view, at: 0)
-        frozenBackdrop = view
-        NSLog("[ZControl] frozen backdrop installed seed=%@ frame=%@", seed, NSCoder.string(for: view.frame))
+        frozenBackdrops[ObjectIdentifier(surface)] = view
+        NSLog("[ZControl] frozen backdrop installed seed=%@ frame=%@", seed, NSCoder.string(for: rect))
     }
 
-    /// Removes the backdrop when the last open surface goes away, so the next open captures a fresh frame.
-    func removeFrozenBackdrop() {
-        frozenSurfaces = max(0, frozenSurfaces - 1)
-        guard frozenSurfaces == 0, let view = frozenBackdrop else { return }
-        frozenBackdrop = nil
+    /// Removes one surface's frozen layer when it closes; the session's capture goes away with the last one.
+    func removeFrozenBackdrop(for surface: UIView) {
+        guard let view = frozenBackdrops.removeValue(forKey: ObjectIdentifier(surface)) else { return }
         view.removeFromSuperview()
+        if frozenBackdrops.isEmpty { frozenSource = nil }
         NSLog("[ZControl] frozen backdrop removed")
     }
 
@@ -2900,7 +2912,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             card.layer.shouldRasterize = false
             self?.cachedPageCard = card
             // The last open surface going away releases the frozen frame; the next open captures a fresh one.
-            self?.removeFrozenBackdrop()
+            self?.removeFrozenBackdrop(for: card)
             // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
             NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
                   reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
