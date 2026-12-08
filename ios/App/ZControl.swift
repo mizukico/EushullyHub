@@ -573,7 +573,9 @@ enum ZProbeID {
 
 final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDelegate {
     /// `-ZControlTouchTrace 1` on the command line turns touch logging on, so a device log can prove where a tap went.
-    private static let touchTrace = ProcessInfo.processInfo.arguments.contains("-ZControlTouchTrace")
+    /// `-ZControlTouchTrace 1` adds the per-touch trace (#W1164). `fileprivate`, not `private`: `ZTouchObserver` lives in
+    /// this file but outside this type and reads it.
+    fileprivate static let touchTrace = ProcessInfo.processInfo.arguments.contains("-ZControlTouchTrace")
     /// Taps that fell outside every overlay and were handed to the game (used by the self-test).
     private(set) var passthroughTaps = 0
     /// Taps that reached the mock game in self-test mode.
@@ -2712,6 +2714,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// the effect comes back 250 ms after the scroll stops (2026-12-08).
     private func wireScrollFlatten(in view: UIView, card: UIView, title: String) {
         if let page = view as? ZPanelScrollPage {
+            // The static branch has no live blur to swap, so the closure only logs; it captures the card weakly and
+            // touches no overlay member, which is why it needs no `self` (W1467/W1503).
             page.onScrollActive = { [weak card] active in
                 guard card != nil else { return }
                 if active {
