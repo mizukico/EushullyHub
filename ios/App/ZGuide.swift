@@ -354,6 +354,9 @@ final class ZGuideView: UIView {
         // the guide itself (#W1521/#W1522).
         layoutWindow()
         installFrozenBackdropIfNeeded()
+        // The guide window is reused: a previous session may have left it flat after its first scroll (#W1536).
+        (superview as? ZControlOverlay)?.restoreSurfaceGlass(for: guideWindow, name: "guide")
+        (superview as? ZControlOverlay)?.watchFirstScroll(surface: guideWindow, name: "guide")
         guideWindow.isHidden = false
         configureHeaderButtons()
         playHint()
@@ -405,6 +408,7 @@ final class ZGuideView: UIView {
     private func releaseFrozenBackdrop() {
         guard frozenBackdropHeld else { return }
         frozenBackdropHeld = false
+        (superview as? ZControlOverlay)?.stopWatchingScrolls(surface: guideWindow)
         (superview as? ZControlOverlay)?.removeFrozenBackdrop(for: guideWindow)
     }
 
@@ -727,6 +731,9 @@ final class ZGuideView: UIView {
         case .text(let url): renderText(url)
         case .web(let url): renderWeb(url)
         }
+        // The scroll views only exist after the body has been built: watch them now, so the first user scroll turns the
+        // guide's glass flat for the rest of the session (#W1536).
+        (superview as? ZControlOverlay)?.watchFirstScroll(surface: guideWindow, name: "guide")
     }
 
     private func clearBody() {

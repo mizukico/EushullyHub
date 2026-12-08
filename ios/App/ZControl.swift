@@ -1290,10 +1290,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     /// Swaps a live blur for its own tint, and back. A blur over the game's GL view is re-composited on every frame of
-    /// an alpha/scale animation, which is the popup-only stutter the user described (2026-12-08).
-    private func setGlass(_ glass: UIVisualEffectView, flat: Bool) {
-        glass.effect = flat ? nil : ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
-        glass.backgroundColor = flat ? ZGlass.lightPanelTint : .clear
+    /// an alpha/scale animation, which is the popup-only stutter the user described (2026-12-08). The guide window keeps
+    /// its darker material, so the style and tint are caller-supplied (#W1536).
+    private func setGlass(_ glass: UIVisualEffectView, flat: Bool,
+                          style: UIBlurEffect.Style = .systemUltraThinMaterialLight,
+                          tint: UIColor = ZGlass.lightPanelTint) {
+        glass.effect = flat ? nil : ZGlass.systemGlass(style: style)
+        glass.backgroundColor = flat ? tint : .clear
     }
 
     /// Swaps one expanded button's live blur for its own tint, and back. The button's own background and the glass's
@@ -2348,6 +2351,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         if panel.isHidden {
             // The panel's glass samples a frozen frame too, so scrolling its list never re-composites the blur (#W1521).
             installFrozenBackdrop(for: panel, seed: "panel")
+            // First scroll flattens the panel for the rest of its life (#W1536).
+            watchFirstScroll(surface: panel, name: "panel")
             panel.alpha = 0
             panel.isHidden = false
             // No live blur during the fade: the blur would be re-composited every frame over the game (2026-12-08).
@@ -2425,6 +2430,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self.panel.isHidden = true
             self.panel.alpha = 1
             self.setGlass(self.panel, flat: false)
+            self.clearScrollWatches(surface: self.panel)
             self.removeFrozenBackdrop(for: self.panel)
             ZMainThreadWatchdog.shared.end()
         }
@@ -2630,6 +2636,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // The card's live blur samples a frozen crop of the screen taken now, with the card still hidden and its frame
         // final, so the crop is exactly the card's rectangle (#W1521/#W1522). No scroll wiring is needed any more.
         installFrozenBackdrop(for: card, seed: "card")
+        // The first user scroll turns this card flat for the rest of its life (#W1536).
+        watchFirstScroll(surface: card, name: "card")
 
         card.layer.removeAllAnimations()
         card.alpha = 0
@@ -2739,6 +2747,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         frozenBackdrops[ObjectIdentifier(surface)] = view
         NSLog("[ZControl] frozen backdrop installed seed=%@ rect=%@", seed, NSCoder.string(for: rect))
+        NSLog("[ZControl] glass mode=material reason=open seed=%@", seed)
     }
 
     /// Removes one surface's frozen layer when it closes; the session's capture goes away with the last one.
@@ -2747,6 +2756,75 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         view.removeFromSuperview()
         if frozenBackdrops.isEmpty { frozenSource = nil }
         NSLog("[ZControl] frozen backdrop removed")
+    }
+
+    /// One-shot scroll watchers: the first user scroll turns a surface flat for the rest of its life (#W1536). KVO on
+    /// contentOffset is used instead of the scroll view's delegate, so it also covers the guide's own scroll views; the
+    /// isTracking/isDragging/isDecelerating gate keeps programmatic offset changes (layout, reopen) from counting.
+    private var flatWatches: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
+    private var watchedScrolls: [ObjectIdentifier: Set<ObjectIdentifier>] = [:]
+
+    /// Watches every scroll view inside `surface` for its first user scroll. Safe to call repeatedly: a scroll view is
+    /// watched once, and the card calls it again after a page rebuild.
+    func watchFirstScroll(surface: UIView, name: String) {
+        let surfaceKey = ObjectIdentifier(surface)
+        let present = scrollViews(in: surface)
+        // Forget scroll views that are gone (a rebuilt page): their object ids may be reused by the new ones.
+        var seen = (watchedScrolls[surfaceKey] ?? []).intersection(present.map { ObjectIdentifier($0) })
+        for scrollView in present {
+            let scrollKey = ObjectIdentifier(scrollView)
+            guard !seen.contains(scrollKey) else { continue }
+            seen.insert(scrollKey)
+            let token = scrollView.observe(\.contentOffset, options: [.new]) { [weak self, weak scrollView] _, _ in
+                guard let self, let scrollView,
+                      scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating else { return }
+                self.flattenForScroll(surface: surface, name: name)
+                self.clearScrollWatches(surface: surface)
+            }
+            flatWatches[surfaceKey, default: []].append(token)
+        }
+        watchedScrolls[surfaceKey] = seen
+    }
+
+    /// The surface goes flat for good: no effect, the flat tint, and the frozen material layer under it hidden. There is
+    /// deliberately no restore when the scroll ends: that restore is the 267-285 ms freeze the device log pinned down
+    /// (#W1536).
+    private func flattenForScroll(surface: UIView, name: String) {
+        guard let glass = surface as? UIVisualEffectView else { return }
+        if name == "guide" {
+            setGlass(glass, flat: true, style: .systemChromeMaterialDark, tint: ZGlass.capsuleTint)
+        } else {
+            setGlass(glass, flat: true)
+        }
+        frozenBackdrops[ObjectIdentifier(surface)]?.isHidden = true
+        NSLog("[ZControl] glass mode=flat reason=scroll surface=%@", name)
+    }
+
+    /// Puts the live material back on a surface that is reused (the guide window reopens after a flat session).
+    func restoreSurfaceGlass(for surface: UIView, name: String) {
+        guard let glass = surface as? UIVisualEffectView else { return }
+        if name == "guide" {
+            setGlass(glass, flat: false, style: .systemChromeMaterialDark)
+        } else {
+            setGlass(glass, flat: false)
+        }
+    }
+
+    private func clearScrollWatches(surface: UIView) {
+        let key = ObjectIdentifier(surface)
+        flatWatches[key]?.forEach { $0.invalidate() }
+        flatWatches[key] = nil
+        watchedScrolls[key] = nil
+    }
+
+    /// Drops a surface's scroll watchers when it goes away (#W1536).
+    func stopWatchingScrolls(surface: UIView) { clearScrollWatches(surface: surface) }
+
+    private func scrollViews(in view: UIView) -> [UIScrollView] {
+        var found: [UIScrollView] = []
+        if let scroll = view as? UIScrollView { found.append(scroll) }
+        for subview in view.subviews { found.append(contentsOf: scrollViews(in: subview)) }
+        return found
     }
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
@@ -2897,6 +2975,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         ZGlass.frame(card, radius: ZControlSpec.metrics.panelRadiusMeasured)
         card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner,
                                     .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        // The modifier page rebuilds after its batch read and gets a new scroll view: re-walk here (idempotent) so the
+        // rebuilt page is still watched for its first scroll (#W1536).
+        watchFirstScroll(surface: card, name: "card")
     }
 
     @objc private func pageCardCloseTapped() { dismissPageCard(reason: "button") }
@@ -2921,6 +3002,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self?.setGlass(card, flat: false)
             card.layer.shouldRasterize = false
             self?.cachedPageCard = card
+            // The scroll watchers die with the open card; the next open installs fresh ones (#W1536).
+            self?.clearScrollWatches(surface: card)
             // The last open surface going away releases the frozen frame; the next open captures a fresh one.
             self?.removeFrozenBackdrop(for: card)
             // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
