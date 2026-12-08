@@ -266,6 +266,8 @@ final class ZModifierPageView: UIView {
     private let locale = Locale.current
 
     private var page: ZPanelScrollPage!
+    /// How many times the page was built: one open must print one build (ghost report, 2026-12-08).
+    private var pageBuildCount = 0
     private var speedLabel: UILabel?
     private var speedSlider: UISlider?
     private var characterButton: UIButton?
@@ -542,6 +544,14 @@ final class ZModifierPageView: UIView {
     // MARK: page
 
     private func buildPage() {
+        // A rebuild has to remove the previous page first: without this the second build (init, then the batch read
+        // coming back) stacked a second scroll view on top, and the one underneath stayed put while the other scrolled —
+        // the "ghost / one layer does not scroll" report (2026-12-08).
+        page?.removeFromSuperview()
+        pageBuildCount += 1
+        NSLog("[ZControl] page build n=%d", pageBuildCount)
+        pageBuildCount += 1
+        NSLog("[ZControl] page build n=%d", pageBuildCount)
         var sections: [UIView] = []
         sections.append(ZPanelSectionView(title: HubLanguage.text("Game speed"), rows: [speedRow()]))
 
@@ -850,6 +860,8 @@ final class ZGamepadPageView: UIView {
     private var editingSlot: String?
 
     private var page: ZPanelScrollPage!
+    /// How many times the page was built: one open must print one build (ghost report, 2026-12-08).
+    private var pageBuildCount = 0
     private var preview: ZPadPreviewView?
     private var overrideSwitch: UISwitch?
 
