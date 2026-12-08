@@ -2548,6 +2548,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         observer.delaysTouchesBegan = false
         observer.delaysTouchesEnded = false
         observer.onTouch = { [weak self] point, hit in
+            guard let self else { return }
             let inOverlay = hit.map { $0.isDescendant(of: self) } ?? false
             NSLog("[ZControl] touch point=(%.0f,%.0f) hit=%@ inOverlay=%@",
                   point.x, point.y,
