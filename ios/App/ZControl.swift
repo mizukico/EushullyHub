@@ -1738,6 +1738,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         case "control-menu": openPanel()
         case "game-settings": presentGamepadSettings()
         case "modifier": presentModifier()
+
         case "guide": openGuide()
         // The gear is the control panel's entry (there is no control-menu button in the row), modifier stays on the pencil.
         case "settings": openPanel()
@@ -2031,7 +2032,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             ("mouse", "computermouse.fill", HubLanguage.text("Mouse mode")),
             ("speed", "gauge.with.dots.needle.50percent", HubLanguage.text("Cursor speed")),
             ("gamepad", "gamecontroller", HubLanguage.text("Gamepad and touch controls")),
-            ("guide", "book.closed", HubLanguage.text("Guide"))
+            ("guide", "book.closed", HubLanguage.text("Guide")),
+            ("export-logs", "square.and.arrow.up", HubLanguage.text("Export logs"))
         ]))
     }
 
@@ -2272,6 +2274,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         case "title": ome_request_return_to_title()
         case "mouse": toggleMouseMode()
         case "speed": cycleSpeed()
+        case "export-logs": exportLogs()
         case "guide": openGuide()
         case "gamepad": presentGamepadSettings()
         default:
@@ -2515,6 +2518,22 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
                   reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
         }
+    }
+
+    /// Shares the newest log file: the only way to get logs off a phone with no Mac attached (2026-12-08).
+    private func exportLogs() {
+        guard let url = ZLogFiles.shared.newest() else {
+            NSLog("[ZControl] export logs: no log file yet")
+            return
+        }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = panel
+            popover.sourceRect = panel.bounds
+        }
+        let presenter = host ?? window?.rootViewController
+        presenter?.present(sheet, animated: true)
+        NSLog("[ZControl] export logs %@", url.lastPathComponent)
     }
 
     private func askExit() {

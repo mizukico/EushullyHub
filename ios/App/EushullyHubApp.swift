@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 
 @main
 struct EushullyHubApp: App {
+    /// stderr is redirected into Documents/Logs before anything else writes a line (2026-12-08).
+    init() { ZLogFiles.shared.start() }
+
     @AppStorage(HubLanguage.storageKey) private var language = HubLanguage.system.rawValue
     @AppStorage("hub.appearance") private var appearance = HubAppearance.system.rawValue
 
