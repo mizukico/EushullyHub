@@ -550,8 +550,6 @@ final class ZModifierPageView: UIView {
         page?.removeFromSuperview()
         pageBuildCount += 1
         NSLog("[ZControl] page build n=%d", pageBuildCount)
-        pageBuildCount += 1
-        NSLog("[ZControl] page build n=%d", pageBuildCount)
         var sections: [UIView] = []
         sections.append(ZPanelSectionView(title: HubLanguage.text("Game speed"), rows: [speedRow()]))
 
@@ -880,6 +878,8 @@ final class ZGamepadPageView: UIView {
 
     private func buildPage() {
         page?.removeFromSuperview()
+        pageBuildCount += 1
+        NSLog("[ZControl] page build n=%d", pageBuildCount)
         if let slot = editingSlot {
             page = ZPanelScrollPage(sections: [
                 ZPanelSectionView(title: nil, rows: [backRow()]),
