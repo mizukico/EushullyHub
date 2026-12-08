@@ -488,9 +488,39 @@ final class ZHitButton: UIButton {
 }
 
 enum ZGlass {
-    /// Glass is a pre-rendered asset now (user, 2026-12-08): `ZGlassAssets.card` composes the material layer and the tint
-    /// once, calibrated so the composite matches the 0.5.15 live look at the default scene brightness. No live
-    /// live blur view is created anywhere in the control layer.
+    static func systemGlass(style: UIBlurEffect.Style) -> UIVisualEffect {
+        if #available(iOS 26.0, *) {
+            // `initWithStyle:` is an instance method: the class has to be asked with instancesRespond(to:).
+            let initialiser = NSSelectorFromString("initWithStyle:")
+            if let glassClass = NSClassFromString("UIGlassEffect") as? NSObject.Type,
+               glassClass.instancesRespond(to: initialiser),
+               let instance = (glassClass as AnyObject).perform(NSSelectorFromString("alloc"))?
+                   .takeUnretainedValue() as AnyObject?,
+               let effect = instance.perform(initialiser, with: 0)?.takeUnretainedValue() as? UIVisualEffect {
+                NSLog("[ZControl] glass=UIGlassEffect")
+                return effect
+            }
+            NSLog("[ZControl] glass=UIBlurEffect (UIGlassEffect unavailable)")
+        }
+        return UIBlurEffect(style: style)
+    }
+
+    /// Live frosted glass, as in 0.5.13 (user, 2026-12-08: back to the real blur and measure whether it is the cost).
+    /// Timed per creation, so a panel or card open shows what the blur composite costs next to `card open … first=`.
+    static func make(style: UIBlurEffect.Style, tint: UIColor) -> UIVisualEffectView {
+        let started = CFAbsoluteTimeGetCurrent()
+        let glass = UIVisualEffectView(effect: systemGlass(style: style))
+        glass.translatesAutoresizingMaskIntoConstraints = true
+        glass.layer.masksToBounds = true
+        let fillView = UIView()
+        fillView.backgroundColor = tint
+        fillView.isUserInteractionEnabled = false
+        fillView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        glass.contentView.addSubview(fillView)
+        NSLog("[ZControl] glass make style=%d ms=%.1f", style.rawValue,
+              (CFAbsoluteTimeGetCurrent() - started) * 1000)
+        return glass
+    }
     /// ZS material: a light, strongly blurred glass with dark ink on it (#W514). The sampled card colour (230,125,120)
     /// is the warm scene showing through a low-opacity light base, not a white fill.
     static let barTint = UIColor(white: 0.38, alpha: 0.55)      // renders ≈ 38% grey over a dark scene, as sampled
@@ -563,7 +593,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let defaults = UserDefaults.standard
 
     // Bar (side bar or floating icon)
-    private let bar = ZGlassCardView(tint: ZGlass.barTint, radius: ZControlSpec.barRadius, light: true)
+    private let bar = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.barTint)
     private let barHit = UIView()
     private let chevron = UILabel()
     /// The floating icon's glyph: the gamepad when collapsed, the chevron on a handle.
@@ -581,7 +611,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var sideButtons: [UIButton] = []
 
     // Long-press menu
-    private let menu = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.menuRadius, light: true)
+    private let menu = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
     private let menuStack = UIStackView()
     /// The form the menu rows were built for, and the height their first layout measured: both let a long press re-place
     /// an already-built menu instead of rebuilding six buttons inside the frame that opens it (2026-12-07).
@@ -589,7 +619,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var cachedMenuHeight: CGFloat?
 
     // Control panel
-    private let panel = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.panelRadius, light: true)
+    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -888,8 +918,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         button.accessibilityLabel = label
         // Pre-rendered glass: a live blur per button composited on every expansion was the
         // cost this change removes (2026-12-07).
-        let glass = UIImageView(image: ZGlassAssets.card(tint: ZGlass.lightPanelTint,
-                                                         radius: ZControlSpec.roundButton / 2, light: true))
+        let glass = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
         glass.isUserInteractionEnabled = false
         glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         glass.frame = button.bounds
@@ -1939,7 +1968,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     private func applyForm() {
         ZMainThreadWatchdog.shared.start()
-        prewarmGlassAssets()
         startHeartbeat()
         startFrameCounter()
         startLayerAudit()
@@ -2421,7 +2449,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         dismissPageCard(reason: "replace")
         let started = CFAbsoluteTimeGetCurrent()
 
-        let card = ZGlassCardView(tint: ZGlass.lightPanelTint, radius: ZControlSpec.panelRadius, light: true)
+        let card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
         card.accessibilityIdentifier = "zcontrol.card"
         card.isHidden = true
         addSubview(card)
@@ -2520,106 +2548,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
     /// inside instead of shrinking its controls. Centred on the screen, never docked to the bottom.
-    /// Renders every glass asset the chrome can use, once, on a quiet path: the first press then only pastes an image
-    /// instead of starting the blur pipeline (user, 2026-12-07).
-    private func prewarmGlassAssets() {
-        ZGlassAssets.clearDiskCacheIfVersionChanged()
-        let combos: [(String, UIColor, CGFloat, Bool, UIBlurEffect.Style?)] = [
-            ("bar", ZGlass.barTint, ZControlSpec.barRadius, true, nil),
-            ("menu", ZGlass.lightPanelTint, ZControlSpec.menuRadius, true, nil),
-            ("panel", ZGlass.lightPanelTint, ZControlSpec.panelRadius, true, nil),
-            ("card", ZGlass.lightPanelTint, ZControlSpec.panelRadius, true, nil),
-            ("button", ZGlass.lightPanelTint, ZControlSpec.roundButton / 2, true, nil),
-            ("guide", ZGlass.capsuleTint, ZControlSpec.guideWindowRadius, false, .systemChromeMaterialDark),
-            ("guideMenu", ZGlass.capsuleTint, ZControlSpec.menuRadius, true, .systemMaterialLight)
-        ]
-        for combo in combos {
-            _ = ZGlassAssets.card(tint: combo.1, radius: combo.2, light: combo.3, style: combo.4)
-        }
-        NSLog("[ZControl] glass prewarmed count=%d", combos.count)
-    }
-
-    /// Engine heartbeat (2026-12-08): if `steps` stops growing while `frames` keeps counting, the engine thread stopped
-    /// and the game is not the one waiting for us. The believed button state is printed with it, so a button left pressed
-    /// is visible in the same line.
-    /// Every two seconds: print the overlay's direct children and heal the "a view the model says is gone is still on
-    /// screen" cases. The user reports taps that never reach the overlay and a menu that only resets after backgrounding;
-    /// a stale full-screen view would look exactly like that (2026-12-08).
-    private func startLayerAudit() {
-        guard auditTimer == nil else { return }
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.auditLayers() }
-        RunLoop.main.add(timer, forMode: .common)
-        auditTimer = timer
-    }
-
-    private func auditLayers() {
-        for view in subviews {
-            let name = view.accessibilityIdentifier ?? String(describing: type(of: view))
-            NSLog("[ZControl] layer name=%@ hidden=%d alpha=%.2f frame=%@ interactive=%d",
-                  name, view.isHidden ? 1 : 0, view.alpha, NSCoder.string(for: view.frame),
-                  view.isUserInteractionEnabled ? 1 : 0)
-        }
-        if pageCard == nil {
-            for view in subviews where view.accessibilityIdentifier == "zcontrol.card" {
-                view.removeFromSuperview()
-                NSLog("[ZControl] zombie card removed frame=%@", NSCoder.string(for: view.frame))
-            }
-        }
-        if let guide, guide.isCapsule, let window = guide.guideWindowIfVisible {
-            window.isHidden = true
-            NSLog("[ZControl] zombie guide window hidden capsule=1")
-        }
-        if !mouseMode, !mouseLayer.isHidden {
-            mouseLayer.isHidden = true
-            NSLog("[ZControl] zombie mouse layer hidden mouseMode=0")
-        }
-        installTouchObserver()
-    }
-
-    /// A window-level observer for every touch: it never recognizes, so it never consumes or cancels anything, and it
-    /// prints what the window's own hit-test picked. That is how a stale view eating every tap becomes visible in a log
-    /// (2026-12-08).
-    private func installTouchObserver() {
-        guard touchObserver == nil, let window else { return }
-        let observer = ZTouchObserver()
-        observer.cancelsTouchesInView = false
-        observer.delaysTouchesBegan = false
-        observer.delaysTouchesEnded = false
-        observer.onTouch = { [weak self] point, hit in
-            guard let self else { return }
-            let inOverlay = hit.map { $0.isDescendant(of: self) } ?? false
-            NSLog("[ZControl] touch point=(%.0f,%.0f) hit=%@ inOverlay=%@",
-                  point.x, point.y,
-                  hit.map { String(describing: type(of: $0)) } ?? "nil",
-                  inOverlay ? "yes" : "no")
-        }
-        window.addGestureRecognizer(observer)
-        touchObserver = observer
-        NSLog("[ZControl] touch observer installed")
-    }
-
-    private func startHeartbeat() {        guard heartbeatTimer == nil else { return }
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            var steps: Int64 = 0
-            let ok = ome_get_step_count(&steps)
-            NSLog("[ZControl] heartbeat steps=%lld ok=%d frames=%d believedButton=%d",
-                  steps, ok, self.frameCounter, self.believedButton)
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        heartbeatTimer = timer
-    }
-
-    /// A display link only counts frames: it is the "is the UI still drawing?" half of the heartbeat.
-    private func startFrameCounter() {
-        guard heartbeatFrameLink == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(tickFrame))
-        link.add(to: .main, forMode: .common)
-        heartbeatFrameLink = link
-    }
-
-    @objc private func tickFrame() { frameCounter += 1 }
-
     private func layoutPageCard() {
         guard let card = pageCard else { return }
         let physical = physicalBounds
