@@ -1589,29 +1589,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         dragLink?.isPaused = true
     }
 
-    /// Whether the card material has been through its first on-screen composite; runs once per process.
-    private var panelGlassWarmed = false
-
-    /// The blur pipeline is built on the first on-screen composite, not when the view is created: a 1×1 view of the same
-    /// material at 1 % alpha, on screen for one turn at startup, moves that cost off the first card the user opens
-    /// (#W1465 note 4). The menu warm-up above pays for the same material; this keeps the card's own first frame quiet
-    /// even when the menu was never opened.
-    private func warmPanelGlass() {
-        guard !panelGlassWarmed else { return }
-        panelGlassWarmed = true
-        // The card and the panel use the light material; the guide window uses the dark chrome one, and it is created on
-        // the first guide open. Both are composited once here so neither first show pays for the pipeline (#W1465 note 4).
-        for style in [UIBlurEffect.Style.systemUltraThinMaterialLight, .systemChromeMaterialDark] {
-            let warm = UIVisualEffectView(effect: ZGlass.systemGlass(style: style))
-            warm.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
-            warm.alpha = 0.01
-            warm.isUserInteractionEnabled = false
-            addSubview(warm)
-            DispatchQueue.main.async { warm.removeFromSuperview() }
-        }
-        NSLog("[ZControl] panel glass warm")
-    }
-
     /// One display-link tick: move the layer, never the layout.
     /// Moves the capsule to the recorded target right now, without layout or implicit animation.
     private func applyDragPosition() {
@@ -2062,7 +2039,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         startFrameSampler()
         prepareDragChrome()
         warmMenuGlass()
-        warmPanelGlass()
     }
 
     private func setForm(_ next: ZForm) {
