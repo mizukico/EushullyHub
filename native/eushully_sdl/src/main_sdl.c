@@ -85,6 +85,7 @@ static SDL_Rect g_viewport = { 0, 0, 800, 600 };
 #if !defined(_WIN32)
 static _Atomic int g_running = 1;
 static _Atomic int g_app_paused = 0;
+static _Atomic int g_render_paused = 0;
 static _Atomic int g_needs_present = 0;
 static _Atomic int g_metrics_dirty = 0;
 static _Atomic int g_touch_cancel_requested = 0;
@@ -97,6 +98,7 @@ static _Atomic int g_pending_trim_level = 0;
 #else
 static volatile int g_running = 1;
 static volatile int g_app_paused = 0;
+static volatile int g_render_paused = 0;
 static volatile int g_needs_present = 0;
 static volatile int g_metrics_dirty = 0;
 static volatile int g_touch_cancel_requested = 0;
@@ -108,6 +110,26 @@ static volatile int g_pending_trim_level = 0;
 static inline int win32_xchg_int(volatile int* p, int val) { int old = *p; *p = val; return old; }
 #define ATOMIC_XCHG_ACQREL(v, val) win32_xchg_int(&(v), (val))
 #endif
+/* W1537: presentation pause. The control panels cover the game with a live blur, and re-compositing that blur over a
+ * picture that changes every frame is what made them stutter; freezing the picture costs one composite. Only the frame
+ * turn and the swap stop here - the interpreter thread, the audio and our own overlay keep running - and the last
+ * presented frame stays on screen until the first frame after resume, which is presented at once because
+ * g_needs_present is never cleared while paused. Any thread may call it: the state is an atomic, so the UIKit panel may
+ * call it from the main thread while this loop runs. Returns the previous state (1 = was paused). */
+int ome_render_pause(int paused)
+{
+    int wanted = paused != 0 ? 1 : 0;
+    int previous = ATOMIC_XCHG_ACQREL(g_render_paused, wanted) ? 1 : 0;
+    if (previous != wanted)
+        LOGI("[render] pause=%d", wanted);
+    return previous;
+}
+
+int ome_render_is_paused(void)
+{
+    return ATOMIC_LOAD_ACQ(g_render_paused) ? 1 : 0;
+}
+
 static int g_headless = 0;
 
 /* Static crash metadata & lock-free recent-log ring buffer (async-signal-safe). */
@@ -1984,6 +2006,21 @@ int main(int argc, char** argv) {
 #ifdef EUSHULLY_IOS
         if (!g_headless) eushully_ios_tick();
 #endif
+        // W1537: an open control panel freezes the game's picture. No frame turn is asked for, so the engine lowers and
+        // submits nothing and the present block below never runs; the interpreter thread and the audio keep running,
+        // eushully_ios_tick() above keeps driving our own overlay, and g_needs_present stays set so the first frame
+        // after resume is presented at once. The 16 ms wait keeps the loop at a display frame instead of spinning.
+        if (!g_headless && ATOMIC_LOAD_ACQ(g_render_paused)) {
+            if (SDL_WaitEventTimeout(&ev, 16)) {
+                if (handle_sdl_event(&ev, &touch)) consecutive_idle = 0;
+                while (SDL_PollEvent(&ev)) {
+                    if (handle_sdl_event(&ev, &touch)) consecutive_idle = 0;
+                }
+            }
+            drain_pending_touch_cancel(&touch);
+            last_present_ticks = SDL_GetPerformanceCounter();
+            continue;
+        }
         if (click_at_frame > 0 && frame_count == click_at_frame) {
             ome_input_pointer_move(click_x, click_y);
             ome_input_mouse_button(0, 1, click_x, click_y);
