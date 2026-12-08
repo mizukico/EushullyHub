@@ -105,7 +105,7 @@ final class ZGuideView: UIView {
 
     // Chrome
     // The guide keeps the deeper glass on purpose: it is a small window over the picture (#W588 3).
-    private let guideWindow = ZGlass.make(style: .systemChromeMaterialDark, tint: ZGlass.capsuleTint)
+    private let guideWindow = ZGlass.staticCard(style: .systemChromeMaterialDark, tint: ZGlass.capsuleTint)
     private let titleLabel = UILabel()
     private let body = UIView()
     private let footer = UILabel()

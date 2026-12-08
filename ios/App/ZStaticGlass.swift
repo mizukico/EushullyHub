@@ -149,6 +149,7 @@ final class ZStaticGlassCard: UIView {
     /// Where callers put their rows, exactly like an effect view's `contentView`.
     let contentView = UIView()
     private let materialView = UIImageView()
+    private var liveFallback: UIView?
     private let tint: UIColor
     private let light: Bool
 
@@ -180,4 +181,29 @@ final class ZStaticGlassCard: UIView {
 
     /// The granular texture: the placeholder while the blur runs, and the fallback when the capture is not usable.
     func applyTexture() { materialView.image = ZStaticGlass.texture(tint: tint, light: light) }
+
+    /// A live glass kept hidden behind the bitmap: if the capture cannot produce a trustworthy frame, the card falls back
+    /// to the 0.5.28 material instead of showing a flat wash (#W1542/#W1673). Never visible otherwise, so it costs nothing.
+    func installLiveFallback(_ view: UIView) {
+        liveFallback?.removeFromSuperview()
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        view.translatesAutoresizingMaskIntoConstraints = false
+        insertSubview(view, belowSubview: contentView)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            view.topAnchor.constraint(equalTo: topAnchor),
+            view.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+        liveFallback = view
+    }
+
+    /// Shows the live fallback if this surface has one; returns whether it did.
+    @discardableResult
+    func showLiveFallback() -> Bool {
+        guard let liveFallback else { return false }
+        liveFallback.isHidden = false
+        return true
+    }
 }

@@ -488,9 +488,41 @@ final class ZHitButton: UIButton {
 }
 
 enum ZGlass {
-    /// The material factory: a plain view with a static frosted image, never an effect view (#W1539). The name is kept so
-    /// the call sites and the static checks read the same.
-    static func make(style: UIBlurEffect.Style, tint: UIColor) -> ZStaticGlassCard {
+    static func systemGlass(style: UIBlurEffect.Style) -> UIVisualEffect {
+        if #available(iOS 26.0, *) {
+            // `initWithStyle:` is an instance method: the class has to be asked with instancesRespond(to:).
+            let initialiser = NSSelectorFromString("initWithStyle:")
+            if let glassClass = NSClassFromString("UIGlassEffect") as? NSObject.Type,
+               glassClass.instancesRespond(to: initialiser),
+               let instance = (glassClass as AnyObject).perform(NSSelectorFromString("alloc"))?
+                   .takeUnretainedValue() as AnyObject?,
+               let effect = instance.perform(initialiser, with: 0)?.takeUnretainedValue() as? UIVisualEffect {
+                NSLog("[ZControl] glass=UIGlassEffect")
+                return effect
+            }
+            NSLog("[ZControl] glass=UIBlurEffect (UIGlassEffect unavailable)")
+        }
+        return UIBlurEffect(style: style)
+    }
+
+    /// Live frosted glass, as in 0.5.13 (user, 2026-12-08: back to the real blur and measure whether it is the cost).
+    /// Timed per creation, so a panel or card open shows what the blur composite costs next to `card open … first=`.
+    static func make(style: UIBlurEffect.Style, tint: UIColor) -> UIVisualEffectView {
+        let started = CFAbsoluteTimeGetCurrent()
+        let glass = UIVisualEffectView(effect: systemGlass(style: style))
+        glass.translatesAutoresizingMaskIntoConstraints = true
+        glass.layer.masksToBounds = true
+        let fillView = UIView()
+        fillView.backgroundColor = tint
+        fillView.isUserInteractionEnabled = false
+        fillView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        glass.contentView.addSubview(fillView)
+        NSLog("[ZControl] glass make style=%d ms=%.1f", style.rawValue,
+              (CFAbsoluteTimeGetCurrent() - started) * 1000)
+        return glass
+    }
+    /// The static material factory for the three big surfaces only: the card, the panel and the guide window (#W1673).
+    static func staticCard(style: UIBlurEffect.Style, tint: UIColor) -> ZStaticGlassCard {
         ZStaticGlassCard(tint: tint, light: style != .systemChromeMaterialDark)
     }
 
@@ -594,7 +626,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var cachedMenuHeight: CGFloat?
 
     // Control panel
-    private let panel = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+    private let panel = ZGlass.staticCard(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
@@ -2499,7 +2531,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             card = cached
             cachedPageCard = nil
         } else {
-            card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+            // The card is the static material; the live glass built here is its hidden fallback for a failed
+            // capture (#W1673).
+            card = ZStaticGlassCard(tint: ZGlass.lightPanelTint)
+            card.installLiveFallback(ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint))
             card.accessibilityIdentifier = "zcontrol.card"
             card.isHidden = true
 
@@ -2647,8 +2682,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // so no menu waits on the capture or the blur (#W1662).
         surface.applyTexture()
         guard let shot = ZStaticGlass.capture(rect: rect, host: self, seed: seed) else {
-            NSLog("[ZControl] static material capture=0.0ms blur=0.0ms total=%.1fms src=asset seed=%@ colors=%d",
-                  (CFAbsoluteTimeGetCurrent() - started) * 1000, seed,
+            // No trustworthy frame: the live glass takes over if the surface kept one, otherwise the texture (#W1542).
+            let live = surface.showLiveFallback()
+            NSLog("[ZControl] static material capture=0.0ms blur=0.0ms total=%.1fms src=%@ seed=%@ colors=%d",
+                  (CFAbsoluteTimeGetCurrent() - started) * 1000, live ? "live" : "asset", seed,
                   ZStaticGlass.distinctColors(ZStaticGlass.texture(tint: tint, light: light)))
             return
         }
