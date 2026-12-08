@@ -2548,6 +2548,86 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
     /// inside instead of shrinking its controls. Centred on the screen, never docked to the bottom.
+    /// Every two seconds: print the overlay's direct children and heal the "a view the model says is gone is still on
+    /// screen" cases. The user reports taps that never reach the overlay and a menu that only resets after backgrounding;
+    /// a stale full-screen view would look exactly like that (2026-12-08).
+    private func startLayerAudit() {
+        guard auditTimer == nil else { return }
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.auditLayers() }
+        RunLoop.main.add(timer, forMode: .common)
+        auditTimer = timer
+    }
+
+    private func auditLayers() {
+        for view in subviews {
+            let name = view.accessibilityIdentifier ?? String(describing: type(of: view))
+            NSLog("[ZControl] layer name=%@ hidden=%d alpha=%.2f frame=%@ interactive=%d",
+                  name, view.isHidden ? 1 : 0, view.alpha, NSCoder.string(for: view.frame),
+                  view.isUserInteractionEnabled ? 1 : 0)
+        }
+        if pageCard == nil {
+            for view in subviews where view.accessibilityIdentifier == "zcontrol.card" {
+                view.removeFromSuperview()
+                NSLog("[ZControl] zombie card removed frame=%@", NSCoder.string(for: view.frame))
+            }
+        }
+        if let guide, guide.isCapsule, let window = guide.guideWindowIfVisible {
+            window.isHidden = true
+            NSLog("[ZControl] zombie guide window hidden capsule=1")
+        }
+        if !mouseMode, !mouseLayer.isHidden {
+            mouseLayer.isHidden = true
+            NSLog("[ZControl] zombie mouse layer hidden mouseMode=0")
+        }
+        installTouchObserver()
+    }
+
+    /// A window-level observer for every touch: it never recognizes, so it never consumes or cancels anything, and it
+    /// prints what the window's own hit-test picked. That is how a stale view eating every tap becomes visible in a log
+    /// (2026-12-08).
+    private func installTouchObserver() {
+        guard touchObserver == nil, let window else { return }
+        let observer = ZTouchObserver()
+        observer.cancelsTouchesInView = false
+        observer.delaysTouchesBegan = false
+        observer.delaysTouchesEnded = false
+        observer.onTouch = { [weak self] point, hit in
+            guard let self else { return }
+            let inOverlay = hit.map { $0.isDescendant(of: self) } ?? false
+            NSLog("[ZControl] touch point=(%.0f,%.0f) hit=%@ inOverlay=%@",
+                  point.x, point.y,
+                  hit.map { String(describing: type(of: $0)) } ?? "nil",
+                  inOverlay ? "yes" : "no")
+        }
+        window.addGestureRecognizer(observer)
+        touchObserver = observer
+        NSLog("[ZControl] touch observer installed")
+    }
+
+    private func startHeartbeat() {
+        guard heartbeatTimer == nil else { return }
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            var steps: Int64 = 0
+            let ok = ome_get_step_count(&steps)
+            NSLog("[ZControl] heartbeat steps=%lld ok=%d frames=%d believedButton=%d",
+                  steps, ok, self.frameCounter, self.believedButton)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        heartbeatTimer = timer
+    }
+
+    /// A display link only counts frames: it is the "is the UI still drawing?" half of the heartbeat.
+    private func startFrameCounter() {
+        guard heartbeatFrameLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tickFrame))
+        link.add(to: .main, forMode: .common)
+        heartbeatFrameLink = link
+    }
+
+    @objc private func tickFrame() { frameCounter += 1 }
+
+
     private func layoutPageCard() {
         guard let card = pageCard else { return }
         let physical = physicalBounds
