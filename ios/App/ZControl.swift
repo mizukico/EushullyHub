@@ -573,7 +573,9 @@ enum ZProbeID {
 
 final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDelegate {
     /// `-ZControlTouchTrace 1` on the command line turns touch logging on, so a device log can prove where a tap went.
-    private static let touchTrace = ProcessInfo.processInfo.arguments.contains("-ZControlTouchTrace")
+    /// `-ZControlTouchTrace 1` adds the per-touch trace (#W1164). `fileprivate`, not `private`: `ZTouchObserver` lives in
+    /// this file but outside this type and reads it.
+    fileprivate static let touchTrace = ProcessInfo.processInfo.arguments.contains("-ZControlTouchTrace")
     /// Taps that fell outside every overlay and were handed to the game (used by the self-test).
     private(set) var passthroughTaps = 0
     /// Taps that reached the mock game in self-test mode.
@@ -2691,16 +2693,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// the effect comes back 250 ms after the scroll stops (2026-12-08).
     private func wireScrollFlatten(in view: UIView, card: UIVisualEffectView, title: String) {
         if let page = view as? ZPanelScrollPage {
-            page.onScrollActive = { [weak card] active in
-                guard let card else { return }
+            // Escaping closure stored on the page: it must capture the overlay weakly and name `self`, or the card →
+            // content → page → closure chain keeps the overlay alive (and the compiler rejects a bare method call).
+            page.onScrollActive = { [weak self, weak card] active in
+                guard let self, let card else { return }
                 if active {
                     ZMainThreadWatchdog.shared.begin("scroll")
-                    setGlass(card, flat: true)
+                    self.setGlass(card, flat: true)
                     // Moving content must not be a stale bitmap: rasterising recomputes the whole card.
                     card.layer.shouldRasterize = false
                     NSLog("[ZControl] scroll flatten on title=%@", title)
                 } else {
-                    setGlass(card, flat: false)
+                    self.setGlass(card, flat: false)
                     // The blur is back: leave the layer un-rasterised (see the open path).
                     card.layer.shouldRasterize = false
                     NSLog("[ZControl] scroll flatten off title=%@", title)
