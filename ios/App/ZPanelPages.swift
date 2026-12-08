@@ -229,9 +229,23 @@ final class ZPanelScrollPage: UIScrollView, UIScrollViewDelegate {
     let stack = UIStackView()
     /// Called with true while the page is moving and false 250 ms after it stopped: the card flattens its live glass
     /// during a scroll, because a blur under moving content is re-composited every frame (2026-12-08).
+    /// Every scroll event restarts the 250 ms timer, so `off` never depends on UIScrollView's end callbacks: a bounce,
+    /// an extra `didScroll` after `didEndDecelerating`, or the card closing mid-scroll left the card flat for the rest
+    /// of its life (#W1465 2). The timer itself is reused and only its fire date moves, so a 60 Hz scroll allocates
+    /// nothing.
     var onScrollActive: ((Bool) -> Void)?
     private var flattenTimer: Timer?
     private var flattening = false
+
+    /// Puts the glass back immediately. The card calls it before fading out and before a page rebuild, so a card is
+    /// never dismissed or replaced in the flat state.
+    func restoreGlass() {
+        flattenTimer?.invalidate()
+        flattenTimer = nil
+        guard flattening else { return }
+        flattening = false
+        onScrollActive?(false)
+    }
 
     private let pageName: String
     init(sections: [UIView], name: String = "page") {
@@ -258,29 +272,34 @@ final class ZPanelScrollPage: UIScrollView, UIScrollViewDelegate {
     required init?(coder: NSCoder) { nil }
 
     private func setActive(_ active: Bool) {
-        flattenTimer?.invalidate()
-        flattenTimer = nil
-        if active {
-            guard !flattening else { return }
-            flattening = true
-            onScrollActive?(true)
+        guard active else {
+            restoreGlass()
             return
         }
-        flattenTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in
-            guard let self, self.flattening else { return }
-            self.flattening = false
-            self.onScrollActive?(false)
+        if !flattening {
+            flattening = true
+            onScrollActive?(true)
         }
+        if flattenTimer == nil {
+            let timer = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in
+                self?.restoreGlass()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            flattenTimer = timer
+        }
+        flattenTimer?.fireDate = Date().addingTimeInterval(0.25)
     }
 
     override func layoutSubviews() {
         let started = CFAbsoluteTimeGetCurrent()
         super.layoutSubviews()
+        // A page that left the window can never scroll again: put the card's glass back here as the last resort.
+        if flattening && window == nil { restoreGlass() }
         ZLayoutStats.shared.record((CFAbsoluteTimeGetCurrent() - started) * 1000, page: pageName)
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { setActive(true) }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { if !flattening { setActive(true) } }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { setActive(true) }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         if !decelerate { setActive(false) }
     }
@@ -594,6 +613,7 @@ final class ZModifierPageView: UIView {
         // A rebuild has to remove the previous page first: without this the second build (init, then the batch read
         // coming back) stacked a second scroll view on top, and the one underneath stayed put while the other scrolled —
         // the "ghost / one layer does not scroll" report (2026-12-08).
+        page?.restoreGlass()
         page?.removeFromSuperview()
         pageBuildCount += 1
         let buildStarted = CFAbsoluteTimeGetCurrent()
@@ -944,6 +964,7 @@ final class ZGamepadPageView: UIView {
     }
 
     private func buildPage() {
+        page?.restoreGlass()
         page?.removeFromSuperview()
         pageBuildCount += 1
         let buildStarted = CFAbsoluteTimeGetCurrent()

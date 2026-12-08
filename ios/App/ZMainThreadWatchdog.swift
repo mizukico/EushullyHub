@@ -15,6 +15,9 @@ final class ZMainThreadWatchdog {
     private var mainTimer: Timer?
     private var lastMain: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
     private var label = "idle"
+    /// The operation that finished last. `label` is "idle" whenever nothing is running, so a frame gap that starts
+    /// after an operation ended could never be attributed; this keeps the name (#W1465 3).
+    private var lastAction = "none"
     private var started = false
     private var pingSerial = 0
     private var pending: [Int: CFAbsoluteTime] = [:]
@@ -80,8 +83,18 @@ final class ZMainThreadWatchdog {
         return label
     }
 
+    /// The operation that ended most recently, for a gap that starts after it: "idle" alone explains nothing.
+    var lastActionLabel: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastAction
+    }
+
     func end() {
         lock.lock()
+        // Only a real operation becomes the remembered one: an overlapping scroll that already reset the label must not
+        // erase the card/panel name the next frame gap needs.
+        if label != "idle" { lastAction = label }
         label = "idle"
         lastMain = CFAbsoluteTimeGetCurrent()
         lock.unlock()

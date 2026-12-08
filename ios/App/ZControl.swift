@@ -655,6 +655,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var heartbeatFrameLink: CADisplayLink?
     private var frameCounter = 0
     private var heartbeatLastFrame: CFTimeInterval = 0
+    /// App foreground/background transitions, logged so a "frames stopped" window can be put on one side of the line
+    /// (#W1465 3): the engine keeps stepping while the app is inactive, so steps alone prove nothing.
+    private var appStateObservers: [NSObjectProtocol] = []
     private var believedButton: Int32 = -1
     private var lastFrameTimestamp: CFTimeInterval = 0
     /// The last measured numbers, published through the probe.
@@ -748,6 +751,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// nothing, so a bottom-docked cluster cannot re-enter layout (device report, 2026-12-08: 12 s freeze).
     private var expansionLaidOutInPass = false
     private var placedFrames: [ObjectIdentifier: CGRect] = [:]
+    /// The inputs `layoutExpanded` places the cluster from. A layout pass that repeats them (the tap's own call, then the
+    /// pass UIKit runs right after it) used to place everything and print a second `expanded ready` 4–97 ms later: the
+    /// device log had 33 of them in two minutes (#W1465 note 1).
+    private var expandedLayoutKey = ""
+    /// Counters that say "the cluster was rebuilt": a rebuild must be laid out even when the geometry reads the same.
+    private var sideButtonGeneration = 0
+    private var chromeGeneration = 0
 
     /// Physical screen edges in this view's coordinates: the bar and the panel dock to these, not to the safe area.
     private var physicalBounds: CGRect {
@@ -843,6 +853,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     private func rebuildSideButtons() {
         assertRowSymbols()
+        sideButtonGeneration += 1
         for stack in [sideRow, leftColumn, rightColumn] {
             for view in stack.arrangedSubviews {
                 stack.removeArrangedSubview(view)
@@ -1259,6 +1270,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             view.alpha = 0
             view.transform = CGAffineTransform(scaleX: ZControlMetrics.expandScaleFrom,
                                                y: ZControlMetrics.expandScaleFrom)
+            // Each button carries its own live blur: animating alpha/scale over the game's GL view re-composites all
+            // eight every frame. The button's own tint carries the 166 ms growth instead (user's popup-only stutter
+            // observation, 2026-12-08).
+            setButtonGlass(view, flat: true)
         }
         UIView.animate(withDuration: ZControlMetrics.expandAnimationDuration, delay: 0,
                        options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
@@ -1266,7 +1281,35 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                 view.alpha = 1
                 view.transform = .identity
             }
+        } completion: { _ in
+            // The blur comes back only after the animation, so no animated frame pays for it.
+            for view in views { self.setButtonGlass(view, flat: false) }
         }
+    }
+
+    /// Swaps a live blur for its own tint, and back. A blur over the game's GL view is re-composited on every frame of
+    /// an alpha/scale animation, which is the popup-only stutter the user described (2026-12-08).
+    private func setGlass(_ glass: UIVisualEffectView, flat: Bool) {
+        glass.effect = flat ? nil : ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
+        glass.backgroundColor = flat ? ZGlass.lightPanelTint : .clear
+    }
+
+    /// Swaps one expanded button's live blur for its own tint, and back. The button's own background and the glass's
+    /// tint fill already carry the wash, so only the effect is dropped here: a second tint would make the button darker
+    /// for the length of the growth.
+    private func setButtonGlass(_ button: UIView, flat: Bool) {
+        guard let glass = button.subviews.first(where: { $0 is UIVisualEffectView }) as? UIVisualEffectView
+        else { return }
+        glass.effect = flat ? nil : ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
+    }
+
+    /// Everything the expanded cluster's placement is derived from. Rebuilding the buttons or the whole chrome changes a
+    /// generation counter, so a rebuilt cluster is laid out even when the geometry reads the same.
+    private func currentExpandedKey() -> String {
+        let physical = physicalBounds
+        return "\(expanded ? 1 : 0)|\(form.rawValue)|\(placement.edge)|\(placement.offset)|\(floatingOrigin)"
+            + "|\(physical.width)x\(physical.height)|\(ZControlSpec.scale)"
+            + "|\(sideButtonGeneration)|\(chromeGeneration)"
     }
 
     private func layoutExpanded() {
@@ -1275,6 +1318,13 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             return
         }
         expansionLaidOutInPass = true
+        // Same inputs as the last placement: nothing to place, and no second `expanded ready` line for one open.
+        if currentExpandedKey() == expandedLayoutKey {
+            if ZControlOverlay.perfTrace { NSLog("[ZControl] layout pass skipped: cluster unchanged") }
+            return
+        }
+        // Recorded at the end, after any rebuildSideButtons inside this call has moved its generation.
+        defer { expandedLayoutKey = currentExpandedKey() }
         if ZControlOverlay.perfTrace {
             NSLog("[ZControl] layout pass expanded=%d form=%@ depth=%d horizontal=%@",
                   expanded ? 1 : 0, form == .sideBar ? "sidebar" : "floating", layoutDepth,
@@ -1454,7 +1504,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         guard ZControlOverlay.perfTrace, frameLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(sampleFrame))
         link.add(to: .main, forMode: .common)
-        heartbeatFrameLink = link
+        // The sampler counts frames for `frameMaxMs`/`frameP1LowMs`, so it owns `frameLink`; writing it into
+        // `heartbeatFrameLink` left `sampleFrame` returning at once and took the heartbeat's own link slot (#W1465 3).
+        frameLink = link
         NSLog("[ZControl] perf trace on")
     }
 
@@ -1531,6 +1583,29 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func stopDragLink() {
         // Keep the clock alive (paused) so the next drag starts immediately.
         dragLink?.isPaused = true
+    }
+
+    /// Whether the card material has been through its first on-screen composite; runs once per process.
+    private var panelGlassWarmed = false
+
+    /// The blur pipeline is built on the first on-screen composite, not when the view is created: a 1×1 view of the same
+    /// material at 1 % alpha, on screen for one turn at startup, moves that cost off the first card the user opens
+    /// (#W1465 note 4). The menu warm-up above pays for the same material; this keeps the card's own first frame quiet
+    /// even when the menu was never opened.
+    private func warmPanelGlass() {
+        guard !panelGlassWarmed else { return }
+        panelGlassWarmed = true
+        // The card and the panel use the light material; the guide window uses the dark chrome one, and it is created on
+        // the first guide open. Both are composited once here so neither first show pays for the pipeline (#W1465 note 4).
+        for style in [UIBlurEffect.Style.systemUltraThinMaterialLight, .systemChromeMaterialDark] {
+            let warm = UIVisualEffectView(effect: ZGlass.systemGlass(style: style))
+            warm.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+            warm.alpha = 0.01
+            warm.isUserInteractionEnabled = false
+            addSubview(warm)
+            DispatchQueue.main.async { warm.removeFromSuperview() }
+        }
+        NSLog("[ZControl] panel glass warm")
     }
 
     /// One display-link tick: move the layer, never the layout.
@@ -1981,6 +2056,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         startFrameSampler()
         prepareDragChrome()
         warmMenuGlass()
+        warmPanelGlass()
     }
 
     private func setForm(_ next: ZForm) {
@@ -2270,12 +2346,24 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         if panel.isHidden {
             panel.alpha = 0
             panel.isHidden = false
+            // No live blur during the fade: the blur would be re-composited every frame over the game (2026-12-08).
+            setGlass(panel, flat: true)
+            ZMainThreadWatchdog.shared.begin("panel open")
             UIView.animate(withDuration: ZControlMetrics.panelFadeDuration,
                            delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
                 self.panel.alpha = 1
+            } completion: { [weak self] _ in
+                guard let self else { return }
+                self.setGlass(self.panel, flat: false)
+                ZMainThreadWatchdog.shared.end()
             }
         } else {
+            // Already on screen (or still fading out): keep it fully open and make sure it is not left flat by a
+            // close animation that overlapped this open.
+            panel.layer.removeAllAnimations()
+            panel.isHidden = false
             panel.alpha = 1
+            setGlass(panel, flat: false)
         }
         updateProbe()
         NSLog("[ZControl] panel open in %.1f ms", (CFAbsoluteTimeGetCurrent() - started) * 1000)
@@ -2322,12 +2410,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     @objc private func closePanel() {
         guard !panel.isHidden else { return }
+        // Flat during the fade: no blur recomposited per frame on the way out either (2026-12-08).
+        setGlass(panel, flat: true)
+        ZMainThreadWatchdog.shared.begin("panel close")
         UIView.animate(withDuration: ZControlMetrics.panelFadeDuration, delay: 0,
                        options: [.beginFromCurrentState, .curveEaseIn]) {
             self.panel.alpha = 0
-        } completion: { _ in
+        } completion: { [weak self] _ in
+            guard let self else { return }
             self.panel.isHidden = true
             self.panel.alpha = 1
+            self.setGlass(self.panel, flat: false)
+            ZMainThreadWatchdog.shared.end()
         }
         updateProbe()
     }
@@ -2442,55 +2536,85 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// The card currently showing a secondary page, and the page view inside it. Both are plain views: the pages are
     /// native UIKit and need no view controller, so the card needs no parent-controller registration at all (2026-12-07:
     /// a device run showed no page because the old code refused without a parent controller).
-    private var pageCard: UIView?
+    private var pageCard: UIVisualEffectView?
     private var pageCardContent: UIView?
+    /// The closed card, kept for reuse: building a fresh `UIVisualEffectView` on every open paid for the blur pipeline
+    /// and its first composite again each time. The same card is now only shown again (#W1465 note 2).
+    private var cachedPageCard: UIVisualEffectView?
+    private var pageCardTitleLabel: UILabel?
+    private var pageCardBody: UIView?
 
     /// Opens a secondary page on a glass card exactly like the control panel: same material, radius, centring and fade.
+    /// The card is built once and then reused: a fresh `UIVisualEffectView` on every open paid for the blur pipeline and
+    /// its first composite again each time (#W1465 note 2).
     private func presentPageCard(title: String, content: UIView) {
-        dismissPageCard(reason: "replace")
+        // A replace takes the open card back at once: a second card would fade over the first.
+        if pageCard != nil { dismissPageCard(reason: "replace", animated: false) }
+        ZMainThreadWatchdog.shared.begin("card open")
         let started = CFAbsoluteTimeGetCurrent()
 
-        let card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
-        card.accessibilityIdentifier = "zcontrol.card"
-        card.isHidden = true
-        addSubview(card)
+        let reused = cachedPageCard != nil
+        let card: UIVisualEffectView
+        if let cached = cachedPageCard {
+            card = cached
+            cachedPageCard = nil
+        } else {
+            card = ZGlass.make(style: .systemUltraThinMaterialLight, tint: ZGlass.lightPanelTint)
+            card.accessibilityIdentifier = "zcontrol.card"
+            card.isHidden = true
 
-        let titleLabel = UILabel()
-        titleLabel.text = title
-        titleLabel.textColor = ZGlass.ink
-        titleLabel.font = .systemFont(ofSize: ZControlSpec.metrics.panelTitleFont, weight: .bold)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        card.contentView.addSubview(titleLabel)
+            let titleLabel = UILabel()
+            titleLabel.textColor = ZGlass.ink
+            titleLabel.font = .systemFont(ofSize: ZControlSpec.metrics.panelTitleFont, weight: .bold)
+            titleLabel.translatesAutoresizingMaskIntoConstraints = false
+            card.contentView.addSubview(titleLabel)
 
-        let close = UIButton(type: .system)
-        close.setImage(ZControlSpec.symbolImage("xmark", pointSize: ZControlSpec.metrics.panelCloseGlyph),
-                       for: .normal)
-        close.tintColor = ZGlass.ink
-        close.accessibilityLabel = HubLanguage.text("Close")
-        close.accessibilityIdentifier = "zcontrol.card.close"
-        close.addTarget(self, action: #selector(pageCardCloseTapped), for: .touchUpInside)
-        close.translatesAutoresizingMaskIntoConstraints = false
-        card.contentView.addSubview(close)
+            let close = UIButton(type: .system)
+            close.setImage(ZControlSpec.symbolImage("xmark", pointSize: ZControlSpec.metrics.panelCloseGlyph),
+                           for: .normal)
+            close.tintColor = ZGlass.ink
+            close.accessibilityLabel = HubLanguage.text("Close")
+            close.accessibilityIdentifier = "zcontrol.card.close"
+            close.addTarget(self, action: #selector(pageCardCloseTapped), for: .touchUpInside)
+            close.translatesAutoresizingMaskIntoConstraints = false
+            card.contentView.addSubview(close)
+
+            let body = UIView()
+            body.translatesAutoresizingMaskIntoConstraints = false
+            card.contentView.addSubview(body)
+            // The panel's own insets: title 20 from the top, close `panelPaddingMeasured` in, content flush left, 4 under
+            // the title, 16 above the bottom.
+            NSLayoutConstraint.activate([
+                titleLabel.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor,
+                                                    constant: ZControlSpec.metrics.panelPaddingMeasured),
+                titleLabel.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 20),
+                close.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor,
+                                                constant: -ZControlSpec.metrics.panelPaddingMeasured),
+                close.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+                close.widthAnchor.constraint(equalToConstant: 44),
+                close.heightAnchor.constraint(equalToConstant: 44),
+                body.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
+                body.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
+                body.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+                body.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -16)
+            ])
+            pageCardTitleLabel = titleLabel
+            pageCardBody = body
+        }
+        // The closed card leaves the hierarchy (a hidden layer must not float above the game) and comes back here.
+        if card.superview == nil { addSubview(card) }
+        guard let body = pageCardBody else { return }
+        pageCardTitleLabel?.text = title
 
         content.translatesAutoresizingMaskIntoConstraints = false
         content.backgroundColor = .clear
         content.overrideUserInterfaceStyle = .light
-        card.contentView.addSubview(content)
-        // The panel's own insets: title 20 from the top, close `panelPaddingMeasured` in, content flush left, 4 under the
-        // title, 16 above the bottom.
+        body.addSubview(content)
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor,
-                                                constant: ZControlSpec.metrics.panelPaddingMeasured),
-            titleLabel.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 20),
-            close.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor,
-                                            constant: -ZControlSpec.metrics.panelPaddingMeasured),
-            close.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 44),
-            close.heightAnchor.constraint(equalToConstant: 44),
-            content.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor),
-            content.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
-            content.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -16)
+            content.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: body.trailingAnchor),
+            content.topAnchor.constraint(equalTo: body.topAnchor),
+            content.bottomAnchor.constraint(equalTo: body.bottomAnchor)
         ])
 
         pageCard = card
@@ -2500,22 +2624,34 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         layoutPageCard()
         layoutIfNeeded()
 
+        card.layer.removeAllAnimations()
         card.alpha = 0
         card.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
         card.isHidden = false
+        // No live blur while it grows: every animated frame would re-blur the GL view behind it (2026-12-08). The flat
+        // card is rasterised for the length of the animation only; a live blur is never left rasterised, because a
+        // cached backdrop can come out grey or black.
+        setGlass(card, flat: true)
+        card.layer.shouldRasterize = true
+        card.layer.rasterizationScale = UIScreen.main.scale
         UIView.animate(withDuration: ZControlMetrics.panelFadeDuration, delay: 0,
                        options: [.beginFromCurrentState, .curveEaseOut]) {
             card.alpha = 1
             card.transform = .identity
+        } completion: { [weak self] _ in
+            guard let self else { return }
+            self.setGlass(card, flat: false)
+            card.layer.shouldRasterize = false
+            ZMainThreadWatchdog.shared.end()
         }
         updateProbe()
         // Never a silent no-op: if the card cannot be shown, the user sees a red notice instead of a dead button.
         if card.window == nil && bounds.width > 1 {
             showCardFailure(title)
         }
-        NSLog("[ZControl] card open title=%@ frame=%@ content=%@ first=%.1fms cards=%d",
+        NSLog("[ZControl] card open title=%@ frame=%@ content=%@ first=%.1fms cards=%d reused=%@",
               title, NSCoder.string(for: card.frame), NSCoder.string(for: content.bounds),
-              (CFAbsoluteTimeGetCurrent() - started) * 1000, pageCardCount())
+              (CFAbsoluteTimeGetCurrent() - started) * 1000, pageCardCount(), reused ? "yes" : "no")
     }
 
     /// A red line in the middle of the screen when a page cannot open: the user must see that something failed rather
@@ -2545,8 +2681,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
     }
 
+    /// Only a card on screen counts: the closed one is cached, not showing.
     private func pageCardCount() -> Int {
-        subviews.filter { $0.accessibilityIdentifier == "zcontrol.card" }.count
+        subviews.filter { $0.accessibilityIdentifier == "zcontrol.card" && !$0.isHidden }.count
     }
 
     /// Only the card being scrolled flattens its glass: the blur under moving content is re-composited every frame, which
@@ -2557,13 +2694,17 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             page.onScrollActive = { [weak card] active in
                 guard let card else { return }
                 if active {
-                    card.effect = nil
-                    card.backgroundColor = ZGlass.lightPanelTint
+                    ZMainThreadWatchdog.shared.begin("scroll")
+                    setGlass(card, flat: true)
+                    // Moving content must not be a stale bitmap: rasterising recomputes the whole card.
+                    card.layer.shouldRasterize = false
                     NSLog("[ZControl] scroll flatten on title=%@", title)
                 } else {
-                    card.effect = ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
-                    card.backgroundColor = .clear
+                    setGlass(card, flat: false)
+                    // The blur is back: leave the layer un-rasterised (see the open path).
+                    card.layer.shouldRasterize = false
                     NSLog("[ZControl] scroll flatten off title=%@", title)
+                    ZMainThreadWatchdog.shared.end()
                 }
             }
         }
@@ -2583,14 +2724,20 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     private func auditLayers() {
-        for view in subviews {
-            let name = view.accessibilityIdentifier ?? String(describing: type(of: view))
-            NSLog("[ZControl] layer name=%@ hidden=%d alpha=%.2f frame=%@ interactive=%d",
-                  name, view.isHidden ? 1 : 0, view.alpha, NSCoder.string(for: view.frame),
-                  view.isUserInteractionEnabled ? 1 : 0)
+        if ZControlOverlay.perfTrace {
+            for view in subviews {
+                let name = view.accessibilityIdentifier ?? String(describing: type(of: view))
+                NSLog("[ZControl] layer name=%@ hidden=%d alpha=%.2f frame=%@ interactive=%d",
+                      name, view.isHidden ? 1 : 0, view.alpha, NSCoder.string(for: view.frame),
+                      view.isUserInteractionEnabled ? 1 : 0)
+            }
+        } else {
+            // One line instead of ten every two seconds: the per-view dump was 58 % of the device log (2026-12-08).
+            NSLog("[ZControl] layer audit count=%d cards=%d", subviews.count, pageCardCount())
         }
         if pageCard == nil {
-            for view in subviews where view.accessibilityIdentifier == "zcontrol.card" {
+            // The closed card is kept for reuse, so it is not a zombie.
+            for view in subviews where view.accessibilityIdentifier == "zcontrol.card" && view !== cachedPageCard {
                 view.removeFromSuperview()
                 NSLog("[ZControl] zombie card removed frame=%@", NSCoder.string(for: view.frame))
             }
@@ -2618,6 +2765,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         observer.onTouch = { [weak self] point, hit in
             guard let self else { return }
             ZDiagState.shared.set(touch: "(\(Int(point.x)),\(Int(point.y)))")
+            // The hit view only exists in trace mode (see ZTouchObserver): that second window hit-test was one of the
+            // three hitTest calls per touch (2026-12-08).
+            guard ZControlOverlay.touchTrace else { return }
             let inOverlay = hit.map { $0.isDescendant(of: self) } ?? false
             NSLog("[ZControl] touch point=(%.0f,%.0f) hit=%@ inOverlay=%@",
                   point.x, point.y,
@@ -2631,15 +2781,41 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     private func startHeartbeat() {
         guard heartbeatTimer == nil else { return }
+        // Foreground/background transitions: a window where frames stop is only a bug while the app is foreground, so
+        // every transition is stamped next to the heartbeat (#W1465 3).
+        installAppStateLogging()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
             var steps: Int64 = 0
             let ok = ome_get_step_count(&steps)
-            NSLog("[ZControl] heartbeat steps=%lld ok=%d frames=%d believedButton=%d",
-                  steps, ok, self.frameCounter, self.believedButton)
+            let state = UIApplication.shared.applicationState.rawValue
+            let scene = self.window?.windowScene?.activationState.rawValue ?? -1
+            let paused = (self.heartbeatFrameLink?.isPaused ?? true) ? 1 : 0
+            let now = CACurrentMediaTime()
+            let frameAge = self.heartbeatLastFrame > 0 ? (now - self.heartbeatLastFrame) * 1000 : -1
+            NSLog("[ZControl] heartbeat steps=%lld ok=%d frames=%d believedButton=%d state=%d scene=%d paused=%d"
+                    + " lastFrameMs=%.0f",
+                  steps, ok, self.frameCounter, self.believedButton, state, scene, paused, frameAge)
         }
         RunLoop.main.add(timer, forMode: .common)
         heartbeatTimer = timer
+    }
+
+    /// Logs `[ZControl] app state=active|inactive|background|foreground` for every app transition.
+    private func installAppStateLogging() {
+        guard appStateObservers.isEmpty else { return }
+        let names: [(Notification.Name, String)] = [
+            (UIApplication.didBecomeActiveNotification, "active"),
+            (UIApplication.willResignActiveNotification, "inactive"),
+            (UIApplication.didEnterBackgroundNotification, "background"),
+            (UIApplication.willEnterForegroundNotification, "foreground")
+        ]
+        for (name, label) in names {
+            let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                NSLog("[ZControl] app state=%@", label)
+            }
+            appStateObservers.append(token)
+        }
     }
 
     /// A display link only counts frames: it is the "is the UI still drawing?" half of the heartbeat.
@@ -2658,10 +2834,14 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let now = CACurrentMediaTime()
         if heartbeatLastFrame > 0 {
             let gap = (now - heartbeatLastFrame) * 1000
+            // `last` names the action that finished most recently: a gap that starts after an operation ended otherwise
+            // only ever says "idle" (the device log had ten big gaps, all idle) (#W1465 3).
             if gap > 300 {
-                NSLog("[ZControl] frame gap big ms=%.0f during=%@", gap, ZMainThreadWatchdog.shared.currentLabel)
+                NSLog("[ZControl] frame gap big ms=%.0f during=%@ last=%@", gap,
+                      ZMainThreadWatchdog.shared.currentLabel, ZMainThreadWatchdog.shared.lastActionLabel)
             } else if gap > 100 {
-                NSLog("[ZControl] frame gap ms=%.0f during=%@", gap, ZMainThreadWatchdog.shared.currentLabel)
+                NSLog("[ZControl] frame gap ms=%.0f during=%@ last=%@", gap,
+                      ZMainThreadWatchdog.shared.currentLabel, ZMainThreadWatchdog.shared.lastActionLabel)
             }
         }
         heartbeatLastFrame = now
@@ -2683,24 +2863,44 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     @objc private func pageCardCloseTapped() { dismissPageCard(reason: "button") }
 
-    /// Fades the card out and takes it out of the hierarchy: no transparent layer stays behind to eat touches.
+    /// Fades the card out and keeps it hidden for the next open: the view, its blur and its constraints survive, so no
+    /// transparent layer stays behind to eat touches and no new blur pipeline is built.
     /// `consumed` says whether the dismissing tap was swallowed (it is for an outside tap on a settings card).
-    private func dismissPageCard(reason: String, consumed: Bool = false) {
+    private func dismissPageCard(reason: String, consumed: Bool = false, animated: Bool = true) {
         guard let card = pageCard else { return }
         let content = pageCardContent
         pageCard = nil
         pageCardContent = nil
+        ZMainThreadWatchdog.shared.begin("card close")
+        let finish: () -> Void = { [weak self] in
+            content?.removeFromSuperview()
+            card.removeFromSuperview()
+            card.layer.removeAllAnimations()
+            card.alpha = 0
+            card.transform = .identity
+            card.isHidden = true
+            // Cached with its blur restored, so the next open never starts flat.
+            self?.setGlass(card, flat: false)
+            card.layer.shouldRasterize = false
+            self?.cachedPageCard = card
+            // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
+            NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
+                  reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
+            ZMainThreadWatchdog.shared.end()
+        }
+        guard animated else {
+            finish()
+            return
+        }
+        // Flat on the way out too: no blur recomposited on every fading frame (2026-12-08).
+        setGlass(card, flat: true)
+        card.layer.shouldRasterize = true
+        card.layer.rasterizationScale = UIScreen.main.scale
         UIView.animate(withDuration: ZControlMetrics.panelFadeDuration, delay: 0,
                        options: [.beginFromCurrentState, .curveEaseIn]) {
             card.alpha = 0
             card.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
-        } completion: { [weak self] _ in
-            content?.removeFromSuperview()
-            card.removeFromSuperview()
-            // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
-            NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
-                  reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
-        }
+        } completion: { _ in finish() }
     }
 
     /// Shares the newest log file: the only way to get logs off a phone with no Mac attached (2026-12-08).
@@ -2762,6 +2962,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // brings the pad back, which is the rule the product owner set (#W1180).
         controlsHidden = true
         expanded = false
+        // The cluster is hidden by hand here, so the next layout must not be skipped as "unchanged".
+        expandedLayoutKey = ""
         sideRow.isHidden = true
         leftColumn.isHidden = true
         rightColumn.isHidden = true
@@ -3122,6 +3324,20 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         return false
     }
 
+    /// UIKit calls hitTest two or three times for one touch (its own delivery plus internal re-tests), so one finger
+    /// used to print the same point three times 0–1 ms apart. A point is logged once a second (#W1465 note 2).
+    private var lastHitTestKey = ""
+    private var lastHitTestAt: CFAbsoluteTime = 0
+
+    private func hitTestLogAllowed(_ kind: String, _ point: CGPoint) -> Bool {
+        let key = "\(kind)|\(Int(point.x))|\(Int(point.y))"
+        let now = CFAbsoluteTimeGetCurrent()
+        if key == lastHitTestKey && now - lastHitTestAt < 1 { return false }
+        lastHitTestKey = key
+        lastHitTestAt = now
+        return true
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         // A page card owns the whole screen while it is open: any point outside it dismisses the card and the tap is
         // swallowed. This comes before the bar, the columns, the panel and the menu, so those cannot act behind the card
@@ -3130,7 +3346,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             DispatchQueue.main.async { [weak self] in
                 self?.dismissPageCard(reason: "outside", consumed: true)
             }
-            NSLog("[ZControl] hitTest -> self point=(%.0f,%.0f) card=%d guide=%d panel=%d", point.x, point.y, pageCard != nil ? 1 : 0, guide != nil ? 1 : 0, panel.isHidden ? 0 : 1)
+            if hitTestLogAllowed("self", point) {
+                NSLog("[ZControl] hitTest -> self point=(%.0f,%.0f) card=%d guide=%d panel=%d",
+                      point.x, point.y, pageCard != nil ? 1 : 0, guide != nil ? 1 : 0, panel.isHidden ? 0 : 1)
+            }
             return self
         }
         // Hidden means "gamepad UI off", not "bar off": the bar (or the floating icon) must stay tappable so the player
@@ -3151,7 +3370,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                 return nil
             }
         }
-        if ZControlOverlay.touchTrace {
+        if ZControlOverlay.touchTrace && hitTestLogAllowed("trace", point) {
             NSLog("[ZControl] hitTest point=(%.0f,%.0f) frame=%@ bar=%@ band=%@",
                   point.x, point.y, NSCoder.string(for: frame),
                   NSCoder.string(for: bar.frame), NSCoder.string(for: barBand()))
@@ -3168,7 +3387,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // The guide answers for itself: it returns nil outside its own window (or capsule), and that is what lets the
         // touch fall through to the game instead of stopping on this transparent layer.
         if let guide, let hit = guide.hitTest(point, with: event) { return hit }
-        NSLog("[ZControl] hitTest -> nil point=(%.0f,%.0f) card=%d guide=%d panel=%d bar=%d", point.x, point.y, pageCard != nil ? 1 : 0, guide != nil ? 1 : 0, panel.isHidden ? 0 : 1, barBand().contains(point) ? 1 : 0)
+        if hitTestLogAllowed("nil", point) {
+            NSLog("[ZControl] hitTest -> nil point=(%.0f,%.0f) card=%d guide=%d panel=%d bar=%d",
+                  point.x, point.y, pageCard != nil ? 1 : 0, guide != nil ? 1 : 0,
+                  panel.isHidden ? 0 : 1, barBand().contains(point) ? 1 : 0)
+        }
         return nil
     }
 
@@ -3177,6 +3400,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func rebuildChrome() {
         // A portrait first frame must not freeze the layout: the game enters landscape and comes back through here.
         guard bounds.width > bounds.height else { return }
+        chromeGeneration += 1
         if chromeBuilt {
             for view in [bar, barHit, menu, panel, sideRow, leftColumn, rightColumn, mouseLayer, cursor] as [UIView] {
                 view.gestureRecognizers?.forEach(view.removeGestureRecognizer)
@@ -3252,6 +3476,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     func finish() {
         releaseAllInputs()
+        for token in appStateObservers { NotificationCenter.default.removeObserver(token) }
+        appStateObservers.removeAll()
         if let swipe = restoreSwipe { host?.view.removeGestureRecognizer(swipe) }
         NotificationCenter.default.removeObserver(self)
         removeFromSuperview()
@@ -3319,6 +3545,9 @@ final class ZTouchObserver: UIGestureRecognizer {
         state = .failed
         guard let touch = touches.first, let window = view else { return }
         let point = touch.location(in: window)
-        onTouch?(point, window.hitTest(point, with: event))
+        // The window hit-test exists only to name the hit view; doing it on every touch was one of the three hitTest
+        // calls UIKit ends up making for one finger (2026-12-08).
+        let hit = ZControlOverlay.touchTrace ? window.hitTest(point, with: event) : nil
+        onTouch?(point, hit)
     }
 }

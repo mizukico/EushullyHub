@@ -213,6 +213,9 @@ final class ZLogFiles {
         // GBK (which turned 手柄与触控 into 鎵嬫焺涓庤Е鎺? in the device log).
         FileManager.default.createFile(atPath: url.path, contents: Data([0xEF, 0xBB, 0xBF]))
         guard let file = try? FileHandle(forWritingAtPath: url.path) else { return false }
+        // A fresh file handle starts at offset 0: without this seek the first written line overwrites the BOM. The device
+        // log started with 5B 74 3D (`[t=`), not EF BB BF, which is exactly that (2026-12-08).
+        try? file.seekToEnd()
         handle = file
         current = url
         written = 0
