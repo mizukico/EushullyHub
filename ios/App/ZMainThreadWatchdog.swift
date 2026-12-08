@@ -103,8 +103,48 @@ final class ZMainThreadWatchdog {
     }
 }
 
-/// Measures one labelled operation on the main thread and logs its duration, so a stall can be attributed even when it is
-/// shorter than the watchdog threshold.
+/// Times the pages' layout passes: one line per pass over 4 ms, and a two-second summary, so "a scroll runs dozens of
+/// layouts per second" can be told apart from "the blur re-composites" with numbers (2026-12-08).
+final class ZLayoutStats {
+    static let shared = ZLayoutStats()
+
+    private let lock = NSLock()
+    private var count = 0
+    private var total = 0.0
+    private var maxMs = 0.0
+    private var timer: Timer?
+
+    private init() {}
+
+    func record(_ ms: Double, page: String) {
+        lock.lock()
+        count += 1
+        total += ms
+        maxMs = max(maxMs, ms)
+        lock.unlock()
+        if ms > 4 {
+            NSLog("[ZControl] layout cost ms=%.1f page=%@", ms, page)
+        }
+        guard timer == nil else { return }
+        let created = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.flush() }
+        RunLoop.main.add(created, forMode: .common)
+        timer = created
+    }
+
+    private func flush() {
+        lock.lock()
+        let passes = count
+        let sum = total
+        let worst = maxMs
+        count = 0
+        total = 0
+        maxMs = 0
+        lock.unlock()
+        guard passes > 0 else { return }
+        NSLog("[ZControl] layout stats count=%d totalMs=%.1f maxMs=%.1f", passes, sum, worst)
+    }
+}
+
 func ZMeasure<T>(_ label: String, _ body: () -> T) -> T {
     let started = CFAbsoluteTimeGetCurrent()
     ZMainThreadWatchdog.shared.begin(label)

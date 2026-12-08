@@ -233,7 +233,9 @@ final class ZPanelScrollPage: UIScrollView, UIScrollViewDelegate {
     private var flattenTimer: Timer?
     private var flattening = false
 
-    init(sections: [UIView]) {
+    private let pageName: String
+    init(sections: [UIView], name: String = "page") {
+        pageName = name
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         alwaysBounceVertical = true
@@ -269,6 +271,12 @@ final class ZPanelScrollPage: UIScrollView, UIScrollViewDelegate {
             self.flattening = false
             self.onScrollActive?(false)
         }
+    }
+
+    override func layoutSubviews() {
+        let started = CFAbsoluteTimeGetCurrent()
+        super.layoutSubviews()
+        ZLayoutStats.shared.record((CFAbsoluteTimeGetCurrent() - started) * 1000, page: pageName)
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { setActive(true) }
@@ -572,6 +580,12 @@ final class ZModifierPageView: UIView {
 
     // MARK: page
 
+    override func layoutSubviews() {
+        let started = CFAbsoluteTimeGetCurrent()
+        super.layoutSubviews()
+        ZLayoutStats.shared.record((CFAbsoluteTimeGetCurrent() - started) * 1000, page: "modifier")
+    }
+
     private func buildPage() {
         // A rebuild has to remove the previous page first: without this the second build (init, then the batch read
         // coming back) stacked a second scroll view on top, and the one underneath stayed put while the other scrolled —
@@ -612,7 +626,7 @@ final class ZModifierPageView: UIView {
         }
 
         sections.append(ZPanelSectionView(title: HubLanguage.text("Custom global variable"), rows: customRows()))
-        page = ZPanelScrollPage(sections: sections)
+        page = ZPanelScrollPage(sections: sections, name: "modifier")
         addSubview(page)
         NSLayoutConstraint.activate([
             page.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -905,6 +919,12 @@ final class ZGamepadPageView: UIView {
 
     required init?(coder: NSCoder) { nil }
 
+    override func layoutSubviews() {
+        let started = CFAbsoluteTimeGetCurrent()
+        super.layoutSubviews()
+        ZLayoutStats.shared.record((CFAbsoluteTimeGetCurrent() - started) * 1000, page: "gamepad")
+    }
+
     private func buildPage() {
         page?.removeFromSuperview()
         pageBuildCount += 1
@@ -916,7 +936,7 @@ final class ZGamepadPageView: UIView {
             ])
             accessibilityIdentifier = "action-editor"
         } else {
-            page = ZPanelScrollPage(sections: listSections())
+            page = ZPanelScrollPage(sections: listSections(), name: "gamepad")
             accessibilityIdentifier = "gamepad.page"
         }
         addSubview(page)
