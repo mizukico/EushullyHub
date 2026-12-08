@@ -654,6 +654,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private var touchObserver: ZTouchObserver?
     private var heartbeatFrameLink: CADisplayLink?
     private var frameCounter = 0
+    private var heartbeatLastFrame: CFTimeInterval = 0
     private var believedButton: Int32 = -1
     private var lastFrameTimestamp: CFTimeInterval = 0
     /// The last measured numbers, published through the probe.
@@ -2494,6 +2495,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
         pageCard = card
         pageCardContent = content
+        wireScrollFlatten(in: content, card: card, title: title)
         layoutPageCard()
         layoutIfNeeded()
 
@@ -2544,6 +2546,27 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     private func pageCardCount() -> Int {
         subviews.filter { $0.accessibilityIdentifier == "zcontrol.card" }.count
+    }
+
+    /// Only the card being scrolled flattens its glass: the blur under moving content is re-composited every frame, which
+    /// is the "scroll stutters near the edges" report. The flat wash is the card's own tint, so the look barely moves;
+    /// the effect comes back 250 ms after the scroll stops (2026-12-08).
+    private func wireScrollFlatten(in view: UIView, card: UIVisualEffectView, title: String) {
+        if let page = view as? ZPanelScrollPage {
+            page.onScrollActive = { [weak card] active in
+                guard let card else { return }
+                if active {
+                    card.effect = nil
+                    card.backgroundColor = ZGlass.lightPanelTint
+                    NSLog("[ZControl] scroll flatten on title=%@", title)
+                } else {
+                    card.effect = ZGlass.systemGlass(style: .systemUltraThinMaterialLight)
+                    card.backgroundColor = .clear
+                    NSLog("[ZControl] scroll flatten off title=%@", title)
+                }
+            }
+        }
+        for subview in view.subviews { wireScrollFlatten(in: subview, card: card, title: title) }
     }
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
@@ -2625,7 +2648,19 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         heartbeatFrameLink = link
     }
 
-    @objc private func tickFrame() { frameCounter += 1 }
+    @objc private func tickFrame() {
+        frameCounter += 1
+        let now = CACurrentMediaTime()
+        if heartbeatLastFrame > 0 {
+            let gap = (now - heartbeatLastFrame) * 1000
+            if gap > 300 {
+                NSLog("[ZControl] frame gap big ms=%.0f during=%@", gap, ZMainThreadWatchdog.shared.currentLabel)
+            } else if gap > 100 {
+                NSLog("[ZControl] frame gap ms=%.0f during=%@", gap, ZMainThreadWatchdog.shared.currentLabel)
+            }
+        }
+        heartbeatLastFrame = now
+    }
 
 
     private func layoutPageCard() {

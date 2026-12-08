@@ -225,14 +225,20 @@ final class ZPanelSectionView: UIView {
 }
 
 /// The scrolling page inside the card: the palette's page padding and 14 between sections.
-final class ZPanelScrollPage: UIScrollView {
+final class ZPanelScrollPage: UIScrollView, UIScrollViewDelegate {
     let stack = UIStackView()
+    /// Called with true while the page is moving and false 250 ms after it stopped: the card flattens its live glass
+    /// during a scroll, because a blur under moving content is re-composited every frame (2026-12-08).
+    var onScrollActive: ((Bool) -> Void)?
+    private var flattenTimer: Timer?
+    private var flattening = false
 
     init(sections: [UIView]) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         alwaysBounceVertical = true
         showsVerticalScrollIndicator = false
+        delegate = self
         stack.axis = .vertical
         stack.spacing = ZPanelUI.sectionSpacing
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -248,6 +254,29 @@ final class ZPanelScrollPage: UIScrollView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    private func setActive(_ active: Bool) {
+        flattenTimer?.invalidate()
+        flattenTimer = nil
+        if active {
+            guard !flattening else { return }
+            flattening = true
+            onScrollActive?(true)
+            return
+        }
+        flattenTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in
+            guard let self, self.flattening else { return }
+            self.flattening = false
+            self.onScrollActive?(false)
+        }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { setActive(true) }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { if !flattening { setActive(true) } }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { setActive(false) }
+    }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { setActive(false) }
 }
 
 // MARK: - Modifier page (native)
