@@ -179,6 +179,13 @@ float ome_get_speed(void);
 void  ome_set_ctrl_skip(int held);
 void  ome_request_return_to_title(void);
 void  ome_request_redraw(void);
+/// Stops presenting the game's picture (the runner's own function, native/eushully_sdl/src/main_sdl.c, not the engine
+/// core's): the frame turn is no longer asked for, so nothing is lowered, submitted or swapped, and the last presented
+/// frame stays on screen. The interpreter thread and the audio keep running, and our own overlay keeps animating; on
+/// resume the next frame is presented at once (the pending-present flag was never cleared). Callable from any thread.
+/// Returns the previous state, 1 when it was paused (W1537).
+int   ome_render_pause(int paused);
+int   ome_render_is_paused(void);
 void  ome_gpu_reset_textures(void);
 void  ome_trim_memory(int level);
 int   ome_is_waiting(void);
