@@ -2631,9 +2631,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let rect = convert(surface.bounds, from: surface)
         guard rect.width > 2, rect.height > 2 else { return }
         let tint = light ? ZGlass.lightPanelTint : ZGlass.capsuleTint
+        let started = CFAbsoluteTimeGetCurrent()
         if let image = ZStaticGlass.captureMaterial(rect: rect, host: self, tint: tint, light: light, seed: seed) {
             surface.applyMaterial(image)
+            return
         }
+        // A flat or missing capture must never be pasted as the material: the granular texture takes over (#W1542).
+        surface.applyTexture()
+        NSLog("[ZControl] static material ms=%.1f src=asset seed=%@ colors=%d",
+              (CFAbsoluteTimeGetCurrent() - started) * 1000, seed,
+              ZStaticGlass.distinctColors(ZStaticGlass.texture(tint: tint, light: light)))
     }
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
