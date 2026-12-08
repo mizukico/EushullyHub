@@ -10,6 +10,7 @@ final class ZLogFiles {
 
     private let queue = DispatchQueue(label: "zcontrol.logfile", qos: .utility)
     private var alive: DispatchSourceTimer?
+    private var stats: DispatchSourceTimer?
     /// Wall-clock stamp for the lines engine stderr does not stamp itself.
     private static let clock: DateFormatter = {
         let formatter = DateFormatter()
@@ -70,6 +71,17 @@ final class ZLogFiles {
         }
         alive.resume()
         self.alive = alive
+        // Ten-second cost report and a forced flush whenever the app leaves the foreground.
+        let stats = DispatchSource.makeTimerSource(queue: queue)
+        stats.schedule(deadline: .now() + 10, repeating: 10)
+        stats.setEventHandler { [weak self] in self?.reportStats() }
+        stats.resume()
+        self.stats = stats
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
+                                               object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async { self.flushPending() }
+        }
         archiveIncidentIfNeeded(in: folder)
         NSLog("[ZControl] log file %@", current?.path ?? "none")
     }
@@ -85,22 +97,81 @@ final class ZLogFiles {
 
     // MARK: - private
 
+    /// Lines that must reach the disk immediately: the ones that prove a freeze happened or a page opened.
+    private static let criticalTags = ["alive", "freeze dump", "freeze summary", "main stall", "frame gap big",
+                                       "card open", "card closed", "failed", "error", "incident"]
+    private var pending = Data()
+    private var lastFlush = CFAbsoluteTimeGetCurrent()
+    private var perSecond: [String: Int] = [:]
+    private var suppressed: [String: Int] = [:]
+    private var second = 0
+    private var linesWritten = 0
+    private var flushes = 0
+    private var ioMs = 0.0
+    private let ratePerSecond = 20
+    private let flushInterval = 0.25
+
     private func append(_ data: Data) {
         guard let handle else { return }
-        let text = String(decoding: data, as: UTF8.self)
-        let stamped = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            // NSLog already stamps its own lines; engine stderr does not, and a blank stretch is what shows the freeze.
-            if trimmed.range(of: #"^\d{4}-\d{2}-\d{2} "#, options: .regularExpression) != nil {
-                return String(line) + "\n"
+        let now = CFAbsoluteTimeGetCurrent()
+        let currentSecond = Int(now)
+        if currentSecond != second {
+            second = currentSecond
+            perSecond.removeAll()
+            if !suppressed.isEmpty {
+                for (label, count) in suppressed {
+                    pending.append(Data("[t=\(Self.clock.string(from: Date()))] [ZControl] suppressed label=\(label) count=\(count)\n".utf8))
+                }
+                suppressed.removeAll()
             }
-            return "[t=\(Self.clock.string(from: Date()))] " + line + "\n"
-        }.joined()
-        let payload = Data(stamped.utf8)
-        handle.write(payload)
-        // Flush each line: a frozen main thread must not cost the tail of the log.
+        }
+        let text = String(decoding: data, as: UTF8.self)
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let isCritical = Self.criticalTags.contains { trimmed.contains($0) }
+            var label = "other"
+            if let range = trimmed.range(of: "\\[ZControl\\] ([a-z]+)", options: .regularExpression) {
+                label = String(trimmed[range]).replacingOccurrences(of: "[ZControl] ", with: "")
+            }
+            // Ordinary lines are capped per label per second; the overflow is counted and merged into one line.
+            if !isCritical {
+                let seen = perSecond[label, default: 0] + 1
+                perSecond[label] = seen
+                if seen > ratePerSecond {
+                    suppressed[label, default: 0] += 1
+                    continue
+                }
+            }
+            // NSLog already stamps its own lines; engine stderr does not, and a blank stretch is what shows the freeze.
+            let stamped: String
+            if trimmed.range(of: #"^\d{4}-\d{2}-\d{2} "#, options: .regularExpression) != nil {
+                stamped = String(raw) + "\n"
+            } else {
+                stamped = "[t=\(Self.clock.string(from: Date()))] " + raw + "\n"
+            }
+            if isCritical {
+                writeNow(Data(stamped.utf8), handle: handle)
+            } else {
+                pending.append(Data(stamped.utf8))
+            }
+        }
+        // Ordinary lines reach the disk at most four times a second, not once per line.
+        if !pending.isEmpty, now - lastFlush >= flushInterval {
+            writeNow(pending, handle: handle)
+            pending.removeAll()
+            lastFlush = now
+        }
+    }
+
+    private func writeNow(_ data: Data, handle: FileHandle) {
+        let started = CFAbsoluteTimeGetCurrent()
+        handle.write(data)
         try? handle.synchronize()
-        written += payload.count
+        ioMs += (CFAbsoluteTimeGetCurrent() - started) * 1000
+        flushes += 1
+        linesWritten += data.reduce(0) { $0 + ($1 == 10 ? 1 : 0) }
+        written += data.count
         if written > maxBytes {
             let folder = ZLogFiles.directory
             handle.closeFile()
@@ -108,6 +179,23 @@ final class ZLogFiles {
             _ = openNewFile(in: folder)
             prune(folder)
         }
+    }
+
+    private func flushPending() {
+        guard let handle, !pending.isEmpty else { return }
+        writeNow(pending, handle: handle)
+        pending.removeAll()
+        lastFlush = CFAbsoluteTimeGetCurrent()
+    }
+
+    /// Ten-second cost report: the criterion is under 1 % of the wall clock.
+    private func reportStats() {
+        guard let handle else { return }
+        let line = "[t=\(Self.clock.string(from: Date()))] [ZControl] log stats lines=\(linesWritten) flushed=\(flushes) ms=\(Int(ioMs))\n"
+        writeNow(Data(line.utf8), handle: handle)
+        linesWritten = 0
+        flushes = 0
+        ioMs = 0
     }
 
     @discardableResult
