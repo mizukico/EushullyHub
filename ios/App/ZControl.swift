@@ -713,6 +713,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// another pass, and a frame that never compares equal froze the layer (2026-12-07).
     private var layingOut = false
     private var layoutDepth = 0
+    /// One expansion layout per layout pass, and the frames it last applied: a pass that would place the same frames does
+    /// nothing, so a bottom-docked cluster cannot re-enter layout (device report, 2026-12-08: 12 s freeze).
+    private var expansionLaidOutInPass = false
+    private var placedFrames: [ObjectIdentifier: CGRect] = [:]
 
     /// Physical screen edges in this view's coordinates: the bar and the panel dock to these, not to the safe area.
     private var physicalBounds: CGRect {
@@ -1191,12 +1195,36 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// ZS never captured an expansion (its collapse is one frame, ~31 ms), so this 166.6 ms 0.77 -> 1.0 fade is the
     /// closest evidence we have and is kept as-is rather than invented further (#W516 2).
+    /// Applies a frame only when it really changed (5 % of a point), and reports the first difference: a pass that keeps
+    /// "changing" by sub-points is what kept the layout loop alive (2026-12-08). Returns whether anything moved.
+    @discardableResult
+    private func applyFrame(_ frame: CGRect, to view: UIView) -> Bool {
+        if let previous = placedFrames[ObjectIdentifier(view)],
+           abs(previous.minX - frame.minX) < 0.05, abs(previous.minY - frame.minY) < 0.05,
+           abs(previous.width - frame.width) < 0.05, abs(previous.height - frame.height) < 0.05 {
+            return false
+        }
+        placedFrames[ObjectIdentifier(view)] = frame
+        if ZControlOverlay.perfTrace {
+            NSLog("[ZControl] place %@ from=%@ to=%@", String(describing: type(of: view)),
+                  NSCoder.string(for: view.frame), NSCoder.string(for: frame))
+        }
+        view.frame = frame
+        return true
+    }
+
     private func animateExpansion(_ views: [UIView]) {
         // A layout pass right after the tap (layoutSubviews calls layoutExpanded again, 8-16 ms in) used to reset
         // alpha/scale and restart this animation, so the column visibly re-grew. Views already animating in are left
         // alone: the frames have already been placed, only the animation must not start over.
         if views.contains(where: { $0.layer.animation(forKey: "opacity") != nil
             || $0.layer.animation(forKey: "transform") != nil }) { return }
+        // A transform set from inside the layout pass asks for another layout; on a bottom-docked cluster that fed a loop
+        // (2026-12-08). Inside a layout pass the buttons are simply shown.
+        if layingOut {
+            for view in views { view.alpha = 1; view.transform = .identity }
+            return
+        }
         for view in views {
             view.alpha = 0
             view.transform = CGAffineTransform(scaleX: ZControlMetrics.expandScaleFrom,
@@ -1212,6 +1240,16 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     private func layoutExpanded() {
+        if expansionLaidOutInPass {
+            if ZControlOverlay.perfTrace { NSLog("[ZControl] layout pass skipped: already expanded in this pass") }
+            return
+        }
+        expansionLaidOutInPass = true
+        if ZControlOverlay.perfTrace {
+            NSLog("[ZControl] layout pass expanded=%d form=%@ depth=%d horizontal=%@",
+                  expanded ? 1 : 0, form == .sideBar ? "sidebar" : "floating", layoutDepth,
+                  (placement.edge == .top || placement.edge == .bottom) ? "yes" : "no")
+        }
         ZControlSpec.scale = designScale
         let horizontalClass = form == .sideBar && (placement.edge == .top || placement.edge == .bottom)
         if horizontalClass != lastHorizontalClass {
@@ -1246,8 +1284,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
                                                          fromTop: placement.edge == .top)
             func place(_ stack: UIStackView, _ rects: [CGRect]) {
                 guard let first = rects.first, let last = rects.last else { return }
-                stack.frame = CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
-                                     width: last.maxX - first.minX, height: first.height)
+                applyFrame(CGRect(x: physical.minX + first.minX, y: physical.minY + first.minY,
+                                  width: last.maxX - first.minX, height: first.height), to: stack)
             }
             place(rightColumn, rows.right)
             place(leftColumn, rows.left)
@@ -3124,6 +3162,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // Re-entrancy guard: this method sets its own frame and moves itself to the front, both of which ask for another
         // layout pass. Without the guard a frame that never compares equal re-enters here forever and the main thread
         // freezes — the "page opened, then the whole layer stops responding" report (2026-12-07).
+        expansionLaidOutInPass = false
         if layingOut {
             layoutDepth += 1
             if layoutDepth > 50 {
