@@ -2627,20 +2627,49 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     /// Gives a surface its static frosted material: one capture, one blur, one tint when it opens; scrolling, dragging and
     /// sitting never touch it again (#W1539). A failed capture leaves the nine-part tint, which is still a static material.
+    /// One material per surface size, reused for five seconds: reopening the same page inside one menu session must not
+    /// re-capture or re-blur (#W1662).
+    private var materialCache: [String: (image: UIImage, at: CFAbsoluteTime)] = [:]
+    private static let materialCacheLifetime: CFAbsoluteTime = 5
+
     func applyStaticMaterial(to surface: ZStaticGlassCard, seed: String, light: Bool = true) {
-        let rect = convert(surface.bounds, from: surface)
+        let rect = convert(surface.bounds, from: surface).insetBy(dx: -8, dy: -8).intersection(bounds)
         guard rect.width > 2, rect.height > 2 else { return }
         let tint = light ? ZGlass.lightPanelTint : ZGlass.capsuleTint
+        let key = "\(seed)|\(Int(rect.width.rounded()))x\(Int(rect.height.rounded()))|\(light)"
         let started = CFAbsoluteTimeGetCurrent()
-        if let image = ZStaticGlass.captureMaterial(rect: rect, host: self, tint: tint, light: light, seed: seed) {
-            surface.applyMaterial(image)
+        if let hit = materialCache[key], CFAbsoluteTimeGetCurrent() - hit.at < Self.materialCacheLifetime {
+            surface.applyMaterial(hit.image)
+            NSLog("[ZControl] static material cache=hit seed=%@", seed)
             return
         }
-        // A flat or missing capture must never be pasted as the material: the granular texture takes over (#W1542).
+        // Placeholder first: the menu opens on the granular texture, and the blurred frame replaces it when it is ready,
+        // so no menu waits on the capture or the blur (#W1662).
         surface.applyTexture()
-        NSLog("[ZControl] static material ms=%.1f src=asset seed=%@ colors=%d",
-              (CFAbsoluteTimeGetCurrent() - started) * 1000, seed,
-              ZStaticGlass.distinctColors(ZStaticGlass.texture(tint: tint, light: light)))
+        guard let shot = ZStaticGlass.capture(rect: rect, host: self, seed: seed) else {
+            NSLog("[ZControl] static material capture=0.0ms blur=0.0ms total=%.1fms src=asset seed=%@ colors=%d",
+                  (CFAbsoluteTimeGetCurrent() - started) * 1000, seed,
+                  ZStaticGlass.distinctColors(ZStaticGlass.texture(tint: tint, light: light)))
+            return
+        }
+        let size = rect.size
+        let scale = UIScreen.main.scale
+        // Only the capture stays on the main thread (it must); the blur runs on a background queue.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak surface] in
+            let blurStarted = CFAbsoluteTimeGetCurrent()
+            let image = ZStaticGlass.blurMaterial(from: shot.image, size: size, tint: tint, scale: scale)
+            let blurMs = (CFAbsoluteTimeGetCurrent() - blurStarted) * 1000
+            DispatchQueue.main.async {
+                guard let self, let surface, let image else {
+                    NSLog("[ZControl] static material failed reason=blur seed=%@", seed)
+                    return
+                }
+                self.materialCache[key] = (image, CFAbsoluteTimeGetCurrent())
+                surface.applyMaterial(image)
+                NSLog("[ZControl] static material capture=%.1fms blur=%.1fms total=%.1fms src=blur seed=%@ colors=%d",
+                      shot.ms, blurMs, (CFAbsoluteTimeGetCurrent() - started) * 1000, seed, shot.colors)
+            }
+        }
     }
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls

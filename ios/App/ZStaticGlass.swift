@@ -1,23 +1,33 @@
 import UIKit
 import CoreImage
 
-/// Static frosted material (#W1539/#W1542): every glass surface is a plain `UIView` with an image, never an effect view.
+/// Static frosted material (#W1539/#W1542/#W1662): every glass surface is a plain `UIView` with an image, never an effect
+/// view.
 ///
-/// The material is captured once when the surface opens: the window is drawn with `afterScreenUpdates: true`, which forces
-/// a render pass and is the client-side path that actually returns the game's GL content. 0.5.32 used a detached
-/// `snapshotView` plus `drawHierarchy(afterScreenUpdates: false)`, which came back blank and was blurred into a solid
-/// colour — the user saw a block, not frosted glass. A near-flat frame is now detected by counting distinct colours and
-/// rejected, and the surface falls back to a granular texture instead.
+/// The material is captured once when the surface opens and then never changes. The capture has to run on the main thread
+/// (`drawHierarchy(afterScreenUpdates: true)` is the only client-side path that returns the game's GL content), so it is
+/// kept as small as possible: only the surface's own rectangle is drawn, not the whole window. The expensive half - the
+/// Gaussian blur - runs off the main thread on a one-third-resolution copy, and the surface shows the granular texture
+/// until the blurred frame arrives, so a menu never waits for its material.
 enum ZStaticGlass {
     private static let context = CIContext(options: [.useSoftwareRenderer: false])
     private static let textureCache = NSCache<NSString, UIImage>()
-    /// The ZS material's blur radius in points; CoreImage works in pixels, so it is scaled by the screen.
+    /// The ZS material's blur radius in points; CoreImage works in pixels.
     private static let blurRadius: CGFloat = 14
-    /// A frame with fewer distinct colours than this is flat (a solid colour gives 1–2): treat it as a blank capture.
+    /// The blur runs on a copy this much smaller in each dimension: one ninth of the pixels at the same visible radius.
+    static let downsample: CGFloat = 3
+    /// A frame with fewer distinct colours than this is flat (a solid colour gives 1-2): treat it as a blank capture.
     private static let minimumColors = 8
 
+    /// One main-thread capture: the surface's rectangle only, plus the distinct-colour count that proves it is a real frame.
+    struct Shot {
+        let image: UIImage
+        let colors: Int
+        let ms: Double
+    }
+
     /// A granular fallback material: tint over fine noise, tiled, so a failed capture still reads as frosted glass instead
-    /// of a solid block. It is also the default material of the small chrome (bar, menu, buttons).
+    /// of a solid block. It is also the placeholder shown while the blur runs.
     static func texture(tint: UIColor, light: Bool) -> UIImage {
         let key = "tex-\(light ? "l" : "d")-\(tint.description)" as NSString
         if let hit = textureCache.object(forKey: key) { return hit }
@@ -44,7 +54,7 @@ enum ZStaticGlass {
         return tiled
     }
 
-    /// Distinct colour count of a 32×32 downsample: 1–2 for a solid colour, dozens for a real scene.
+    /// Distinct colour count of a 32×32 downsample: 1-2 for a solid colour, dozens for a real scene.
     static func distinctColors(_ image: UIImage) -> Int {
         guard let cg = image.cgImage else { return 0 }
         let side = 32
@@ -68,9 +78,9 @@ enum ZStaticGlass {
         return count
     }
 
-    /// One capture of `rect` (in `host`'s coordinate space), blurred once and tinted. Returns nil when the frame is not
-    /// trustworthy (no window, empty, or flat), so the caller can use the texture instead of pasting a solid colour.
-    static func captureMaterial(rect: CGRect, host: UIView, tint: UIColor, light: Bool, seed: String) -> UIImage? {
+    /// Main thread, one pass: draw only `rect` of the window. `afterScreenUpdates: true` forces the render pass that makes
+    /// the game's GL content appear; a detached snapshot view drawn without it comes back blank (#W1542).
+    static func capture(rect: CGRect, host: UIView, seed: String) -> Shot? {
         let started = CFAbsoluteTimeGetCurrent()
         guard let window = host.window else {
             NSLog("[ZControl] static material failed reason=no-window seed=%@", seed)
@@ -84,51 +94,52 @@ enum ZStaticGlass {
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = window.screen.scale
         format.opaque = true
-        // Draw the window itself with afterScreenUpdates: true. A detached snapshotView drawn with
-        // afterScreenUpdates: false is blank, which is exactly the solid block 0.5.32 showed (#W1542).
-        let full = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        let image = UIGraphicsImageRenderer(size: inWindow.size, format: format).image { ctx in
+            // The rect is in window coordinates; shift the context so its origin lands at the image's origin.
+            ctx.cgContext.translateBy(x: -inWindow.minX, y: -inWindow.minY)
+            window.drawHierarchy(in: inWindow, afterScreenUpdates: true)
         }
-        guard let cg = full.cgImage else {
-            NSLog("[ZControl] static material failed reason=no-cgimage seed=%@", seed)
-            return nil
-        }
-        let scale = format.scale
-        let cropRect = CGRect(x: inWindow.minX * scale, y: inWindow.minY * scale,
-                              width: inWindow.width * scale, height: inWindow.height * scale).integral
-        let inside = cropRect.intersection(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-        guard inside.width > 1, inside.height > 1, let cropped = cg.cropping(to: inside) else {
-            NSLog("[ZControl] static material failed reason=crop seed=%@", seed)
-            return nil
-        }
-        let frame = UIImage(cgImage: cropped, scale: scale, orientation: .up)
-        let colors = distinctColors(frame)
+        let colors = distinctColors(image)
         guard colors >= minimumColors else {
             NSLog("[ZControl] static material failed reason=blank colors=%d seed=%@", colors, seed)
             return nil
         }
-        let input = CIImage(cgImage: cropped)
+        return Shot(image: image, colors: colors, ms: (CFAbsoluteTimeGetCurrent() - started) * 1000)
+    }
+
+    /// Off the main thread: one-third copy, blur, tint, scale back up to the surface's size.
+    static func blurMaterial(from image: UIImage, size: CGSize, tint: UIColor, scale: CGFloat) -> UIImage? {
+        guard let cg = image.cgImage else { return nil }
+        let smallSize = CGSize(width: max(1, image.size.width / downsample),
+                               height: max(1, image.size.height / downsample))
+        let smallFormat = UIGraphicsImageRendererFormat.default()
+        smallFormat.scale = 1
+        smallFormat.opaque = true
+        let small = UIGraphicsImageRenderer(size: smallSize, format: smallFormat).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: smallSize))
+        }
+        guard let smallCG = small.cgImage else { return nil }
+        let input = CIImage(cgImage: smallCG)
         guard let filter = CIFilter(name: "CIGaussianBlur") else {
-            NSLog("[ZControl] static material failed reason=no-filter seed=%@", seed)
+            NSLog("[ZControl] static material failed reason=no-filter")
             return nil
         }
         filter.setValue(input, forKey: kCIInputImageKey)
-        filter.setValue(blurRadius * scale, forKey: kCIInputRadiusKey)
+        filter.setValue(blurRadius * (scale / downsample), forKey: kCIInputRadiusKey)
         guard let blurredCI = filter.outputImage?.cropped(to: input.extent),
               let blurredCG = context.createCGImage(blurredCI, from: input.extent) else {
-            NSLog("[ZControl] static material failed reason=no-output seed=%@", seed)
+            NSLog("[ZControl] static material failed reason=no-output")
             return nil
         }
-        let blurred = UIImage(cgImage: blurredCG, scale: scale, orientation: .up)
-        let size = inWindow.size
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+        let blurred = UIImage(cgImage: blurredCG, scale: 1, orientation: .up)
+        let outFormat = UIGraphicsImageRendererFormat.default()
+        outFormat.scale = scale
+        outFormat.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: outFormat).image { ctx in
             blurred.draw(in: CGRect(origin: .zero, size: size))
             tint.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
         }
-        NSLog("[ZControl] static material ms=%.1f src=blur seed=%@ colors=%d",
-              (CFAbsoluteTimeGetCurrent() - started) * 1000, seed, colors)
-        return image
     }
 }
 
@@ -167,6 +178,6 @@ final class ZStaticGlassCard: UIView {
     /// The captured-and-blurred material for this surface (one per open).
     func applyMaterial(_ image: UIImage) { materialView.image = image }
 
-    /// The granular fallback (also the default material of the small chrome).
+    /// The granular texture: the placeholder while the blur runs, and the fallback when the capture is not usable.
     func applyTexture() { materialView.image = ZStaticGlass.texture(tint: tint, light: light) }
 }

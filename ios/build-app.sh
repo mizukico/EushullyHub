@@ -30,8 +30,8 @@ fi
 xcodebuild -project "$ios/EushullyHub.xcodeproj" -scheme EushullyHub \
     -configuration "$configuration" -sdk "$sdk" -derivedDataPath "$ios/build/app-$sdk" \
     CODE_SIGNING_ALLOWED=NO HVF_LDFLAGS="$hvf_ldflags" \
-    CURRENT_PROJECT_VERSION="${IOS_BUILD_NUMBER:-131}" \
-    MARKETING_VERSION="${IOS_MARKETING_VERSION:-0.5.33}" build
+    CURRENT_PROJECT_VERSION="${IOS_BUILD_NUMBER:-132}" \
+    MARKETING_VERSION="${IOS_MARKETING_VERSION:-0.5.34}" build
 
 app="$ios/build/app-$sdk/Build/Products/$configuration-$sdk/EushullyHub.app"
 framework="$app/Frameworks/OpenMaidEngine.framework/OpenMaidEngine"
