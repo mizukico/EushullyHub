@@ -13,6 +13,12 @@ enum ZGlassAssets {
 
     private static var memory: [String: UIImage] = [:]
 
+    /// Bumped whenever the compositing changes. The disk cache is keyed by it, so an older, more transparent PNG can never
+    /// be loaded again after an update (device report, 2026-12-08: the calibrated asset was never used because the cache
+    /// key had not changed).
+    static let version = 2
+    private static let versionKey = "zcontrol.glass.version"
+
     /// A stretched, pre-rendered glass card. Only the four corners and the edges are unique, so one small asset serves
     /// every card size. `light` picks the light or the dark material, and the cache key carries it, so a card can never
     /// pick up the other variant's bitmap from memory or from the disk cache.
@@ -28,7 +34,7 @@ enum ZGlassAssets {
         case .systemThinMaterialLight: styleTag = "thinLight"
         default: styleTag = "s\(effectStyle.rawValue)"
         }
-        let key = "\(light ? "light" : "dark")-\(styleTag)-\(Int(radius))-\(scale)"
+        let key = "v\(version)-\(light ? "light" : "dark")-\(styleTag)-\(Int(radius))-\(scale)"
         if let cached = memory[key] { return cached }
 
         let url = cacheDirectory.appendingPathComponent("\(key).png")
@@ -84,6 +90,15 @@ enum ZGlassAssets {
         NSLog("[ZControl] glass asset rendered key=%@ size=%.0fx%.0f ms=%.1f", key, size.width, size.height,
               (CFAbsoluteTimeGetCurrent() - started) * 1000)
         return stretched
+    }
+
+    /// Drops the cache once per version, so a changed composite is actually regenerated.
+    static func clearDiskCacheIfVersionChanged() {
+        let stored = UserDefaults.standard.integer(forKey: versionKey)
+        guard stored != version else { return }
+        clearDiskCache()
+        UserDefaults.standard.set(version, forKey: versionKey)
+        NSLog("[ZControl] glass cache cleared version=%d was=%d", version, stored)
     }
 
     /// Deletes the on-disk cache (called when the app updates).

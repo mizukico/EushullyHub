@@ -618,6 +618,11 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Frame intervals of the last three seconds, in milliseconds.
     private var frameSamples: [Double] = []
     private var frameLink: CADisplayLink?
+    /// Heartbeat state (2026-12-08): engine steps, drawn frames and the button we believe is held.
+    private var heartbeatTimer: Timer?
+    private var heartbeatFrameLink: CADisplayLink?
+    private var frameCounter = 0
+    private var believedButton: Int32 = -1
     private var lastFrameTimestamp: CFTimeInterval = 0
     /// The last measured numbers, published through the probe.
     private var frameMaxMs: Double = 0
@@ -1379,7 +1384,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         guard ZControlOverlay.perfTrace, frameLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(sampleFrame))
         link.add(to: .main, forMode: .common)
-        frameLink = link
+        heartbeatFrameLink = link
         NSLog("[ZControl] perf trace on")
     }
 
@@ -1764,7 +1769,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let size = canvas()
         let x = Int32(size.width / 2)
         let y = Int32(size.height / 2)
+        NSLog("[ZControl] input move before xy=(%d,%d) believed=%d", x, y, believedButton)
         ome_input_pointer_move(x, y)
+        NSLog("[ZControl] input move after xy=(%d,%d)", x, y)
         // Wheel UP (+120), six notches. The engine maps delta > 0 to the game's WheelKeyUpAction and delta < 0 to
         // WheelKeyDownAction (openmaid/engine/Ome.Engine.Vm/VirtualMachine.cs:433, reached through
         // InputAndWaits.Events.cs:210-227); the backlog is bound to the wheel-up action in AGE, so the old -120 sent six
@@ -1893,6 +1900,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func applyForm() {
         ZMainThreadWatchdog.shared.start()
         prewarmGlassAssets()
+        startHeartbeat()
+        startFrameCounter()
         defaults.set(form.rawValue, forKey: formKey)
         rebuildSideButtons()
         floatingOrigin = .zero
@@ -2304,7 +2313,10 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let (x, y) = cursorPixels()
         // The bridge presses now and releases on the engine's own tick, which is the rule the Switch build follows
         // (main_sdl.c:1568); a timer here cannot know where the tick boundary is (#W1179).
+        NSLog("[ZControl] input click before btn=%d xy=(%d,%d) believed=%d", button, x, y, believedButton)
         eushully_ios_click(button, x, y)
+        believedButton = button
+        NSLog("[ZControl] input click after btn=%d believed=%d", button, believedButton)
         // The release tick count is the bridge's business: it logs `click btn=… releaseAfterTick=…` itself, so a number
         // written here would contradict it whenever the bridge changes (#W1241).
         NSLog("[ZControl] mouse click engine xy=(%d,%d) button=%d label=%@",
@@ -2470,6 +2482,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Renders every glass asset the chrome can use, once, on a quiet path: the first press then only pastes an image
     /// instead of starting the blur pipeline (user, 2026-12-07).
     private func prewarmGlassAssets() {
+        ZGlassAssets.clearDiskCacheIfVersionChanged()
         let combos: [(String, UIColor, CGFloat, Bool, UIBlurEffect.Style?)] = [
             ("bar", ZGlass.barTint, ZControlSpec.barRadius, true, nil),
             ("menu", ZGlass.lightPanelTint, ZControlSpec.menuRadius, true, nil),
@@ -2484,6 +2497,32 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         NSLog("[ZControl] glass prewarmed count=%d", combos.count)
     }
+
+    /// Engine heartbeat (2026-12-08): if `steps` stops growing while `frames` keeps counting, the engine thread stopped
+    /// and the game is not the one waiting for us. The believed button state is printed with it, so a button left pressed
+    /// is visible in the same line.
+    private func startHeartbeat() {
+        guard heartbeatTimer == nil else { return }
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            var steps: Int64 = 0
+            let ok = ome_get_step_count(&steps)
+            NSLog("[ZControl] heartbeat steps=%lld ok=%d frames=%d believedButton=%d",
+                  steps, ok, self.frameCounter, self.believedButton)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        heartbeatTimer = timer
+    }
+
+    /// A display link only counts frames: it is the "is the UI still drawing?" half of the heartbeat.
+    private func startFrameCounter() {
+        guard heartbeatFrameLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tickFrame))
+        link.add(to: .main, forMode: .common)
+        heartbeatFrameLink = link
+    }
+
+    @objc private func tickFrame() { frameCounter += 1 }
 
     private func layoutPageCard() {
         guard let card = pageCard else { return }
@@ -2668,7 +2707,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         }
         mouseLayer.onScroll = { [weak self] steps in
             guard let self, self.mouseMode, !self.controlsHidden else { return }
+            NSLog("[ZControl] input wheel before steps=%d believed=%d", steps, believedButton)
             ome_input_mouse_wheel(Int32(120 * steps))
+            NSLog("[ZControl] input wheel after steps=%d", steps)
             NSLog("[ZControl] mouse scroll steps=%d", steps)
         }
         mouseLayer.onMove = { [weak self] point in
@@ -2690,7 +2731,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         cursorPoint.y = min(1, max(0, cursorPoint.y + delta.y * speed.scale / (size.height * fit)))
         layoutCursor()
         let (x, y) = cursorPixels()
+        NSLog("[ZControl] input move before xy=(%d,%d) believed=%d", x, y, believedButton)
         ome_input_pointer_move(x, y)
+        NSLog("[ZControl] input move after xy=(%d,%d)", x, y)
         // The slide evidence: the finger delta and the cursor delta it produced, in the same units (normalised cursor
         // space), so "cursor moved ≈ finger moved × speed" can be checked without guessing.
         if ZControlOverlay.perfTrace {
@@ -2943,6 +2986,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             DispatchQueue.main.async { [weak self] in
                 self?.dismissPageCard(reason: "outside", consumed: true)
             }
+            NSLog("[ZControl] hitTest -> self point=(%.0f,%.0f) card=%d guide=%d panel=%d", point.x, point.y, pageCard != nil ? 1 : 0, guide != nil ? 1 : 0, panel.isHidden ? 0 : 1)
             return self
         }
         // Hidden means "gamepad UI off", not "bar off": the bar (or the floating icon) must stay tappable so the player
@@ -2980,6 +3024,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // The guide answers for itself: it returns nil outside its own window (or capsule), and that is what lets the
         // touch fall through to the game instead of stopping on this transparent layer.
         if let guide, let hit = guide.hitTest(point, with: event) { return hit }
+        NSLog("[ZControl] hitTest -> nil point=(%.0f,%.0f) card=%d guide=%d panel=%d bar=%d", point.x, point.y, pageCard != nil ? 1 : 0, guide != nil ? 1 : 0, panel.isHidden ? 0 : 1, barBand().contains(point) ? 1 : 0)
         return nil
     }
 
