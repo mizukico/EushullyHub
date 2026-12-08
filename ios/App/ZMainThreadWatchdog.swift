@@ -66,6 +66,7 @@ final class ZMainThreadWatchdog {
     }
     /// The operation now running on the main thread; the stall line reports it.
     func begin(_ label: String) {
+        ZDiagState.shared.set(label: label)
         lock.lock()
         self.label = label
         lastMain = CFAbsoluteTimeGetCurrent()
@@ -100,6 +101,77 @@ final class ZMainThreadWatchdog {
         let gap = (CFAbsoluteTimeGetCurrent() - last) * 1000
         guard gap > 300 else { return }
         NSLog("[ZControl] main stall ms=%d during=%@", Int(gap), during)
+    }
+}
+
+/// The last thing the main thread did, readable from the log queue: the `alive` heartbeat prints it, so a frozen run still
+/// shows what it was doing just before it stopped (2026-12-08).
+final class ZDiagState {
+    static let shared = ZDiagState()
+    private let lock = NSLock()
+    private var label = "idle"
+    private var touch = "none"
+    private var engine = "none"
+    private var card = "none"
+
+    func set(label value: String) { lock.lock(); label = value; lock.unlock() }
+    func set(touch value: String) { lock.lock(); touch = value; lock.unlock() }
+    func set(engine value: String) { lock.lock(); engine = value; lock.unlock() }
+    func set(card value: String) { lock.lock(); card = value; lock.unlock() }
+
+    var snapshot: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return "label=\(label) card=\(card) lastTouch=\(touch) engine=\(engine)"
+    }
+}
+
+/// The frame timeline, in memory only: the last 600 display-link timestamps. Every two seconds it looks for a frame gap
+/// and writes the surrounding frames plus the operation label, so a freeze is recorded even though the main thread could
+/// not write anything while it was stuck (2026-12-08).
+final class ZFreezeRecorder {
+    static let shared = ZFreezeRecorder()
+    private let lock = NSLock()
+    private var stamps: [CFTimeInterval] = []
+    private let capacity = 600
+    private var reported = 0.0
+
+    func frame(at time: CFTimeInterval) {
+        lock.lock()
+        stamps.append(time)
+        if stamps.count > capacity { stamps.removeFirst(stamps.count - capacity) }
+        lock.unlock()
+    }
+
+    func check(now: CFTimeInterval, label: String) {
+        lock.lock()
+        let snapshot = stamps
+        lock.unlock()
+        let window = snapshot.filter { $0 >= now - 2 }
+        guard window.count > 1 else { return }
+        var worst: CFTimeInterval = 0
+        var worstIndex = 0
+        for index in 1..<window.count {
+            let gap = window[index] - window[index - 1]
+            if gap > worst {
+                worst = gap
+                worstIndex = index
+            }
+        }
+        let gapMs = worst * 1000
+        guard gapMs > 100 else { return }
+        if abs(gapMs - reported) < 1 { return }
+        reported = gapMs
+        let base = snapshot.count - window.count
+        let start = max(0, base + worstIndex - 60)
+        let end = min(snapshot.count - 1, base + worstIndex + 60)
+        let from = snapshot[start]
+        let to = snapshot[end]
+        NSLog("[ZControl] freeze dump gapMs=%.0f from=%.3f to=%.3f frames=%d",
+              gapMs, from, to, end - start + 1)
+        let frozen = Double(to - from) * 1000
+        NSLog("[ZControl] freeze summary gapMs=%.0f totalFrozenMs=%.0f lastLabel=%@ %@",
+              gapMs, frozen, label, ZDiagState.shared.snapshot)
     }
 }
 

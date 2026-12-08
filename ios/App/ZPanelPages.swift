@@ -499,6 +499,7 @@ final class ZModifierPageView: UIView {
         engineQueue.async { [weak self] in
             guard let self else { return }
             let started = CFAbsoluteTimeGetCurrent()
+            ZDiagState.shared.set(engine: write == nil ? "read addr=\(address)" : "write addr=\(address)")
             var value: Int64 = 0
             var ok: Bool
             if let write {

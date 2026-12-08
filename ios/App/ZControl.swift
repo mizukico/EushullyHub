@@ -2495,6 +2495,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
         pageCard = card
         pageCardContent = content
+        ZDiagState.shared.set(card: title)
         wireScrollFlatten(in: content, card: card, title: title)
         layoutPageCard()
         layoutIfNeeded()
@@ -2616,6 +2617,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         observer.delaysTouchesEnded = false
         observer.onTouch = { [weak self] point, hit in
             guard let self else { return }
+            ZDiagState.shared.set(touch: "(\(Int(point.x)),\(Int(point.y)))")
             let inOverlay = hit.map { $0.isDescendant(of: self) } ?? false
             NSLog("[ZControl] touch point=(%.0f,%.0f) hit=%@ inOverlay=%@",
                   point.x, point.y,
@@ -2650,6 +2652,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
 
     @objc private func tickFrame() {
         frameCounter += 1
+        let stamped = CACurrentMediaTime()
+        ZFreezeRecorder.shared.frame(at: stamped)
+        ZFreezeRecorder.shared.check(now: stamped, label: ZMainThreadWatchdog.shared.currentLabel)
         let now = CACurrentMediaTime()
         if heartbeatLastFrame > 0 {
             let gap = (now - heartbeatLastFrame) * 1000

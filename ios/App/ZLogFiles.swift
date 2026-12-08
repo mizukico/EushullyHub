@@ -64,7 +64,7 @@ final class ZLogFiles {
         alive.schedule(deadline: .now() + 2, repeating: 2)
         alive.setEventHandler { [weak self] in
             guard let self, let handle = self.handle else { return }
-            let line = "[t=\(Self.clock.string(from: Date()))] [ZControl] alive\n"
+            let line = "[t=\(Self.clock.string(from: Date()))] [ZControl] alive \(ZDiagState.shared.snapshot)\n"
             handle.write(Data(line.utf8))
             try? handle.synchronize()
         }
