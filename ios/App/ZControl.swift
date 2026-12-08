@@ -2346,6 +2346,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let started = CFAbsoluteTimeGetCurrent()
         layoutPanelCard()
         if panel.isHidden {
+            // The panel's glass samples a frozen frame too, so scrolling its list never re-composites the blur (#W1521).
+            installFrozenBackdrop(seed: "panel")
             panel.alpha = 0
             panel.isHidden = false
             // No live blur during the fade: the blur would be re-composited every frame over the game (2026-12-08).
@@ -2423,6 +2425,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self.panel.isHidden = true
             self.panel.alpha = 1
             self.setGlass(self.panel, flat: false)
+            self.removeFrozenBackdrop()
             ZMainThreadWatchdog.shared.end()
         }
         updateProbe()
@@ -2622,7 +2625,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         pageCard = card
         pageCardContent = content
         ZDiagState.shared.set(card: title)
-        wireScrollFlatten(in: content, card: card, title: title)
+        // The card's live blur samples a frozen screen capture, so no scroll wiring is needed any more (#W1521).
+        installFrozenBackdrop(seed: "card")
         layoutPageCard()
         layoutIfNeeded()
 
@@ -2688,31 +2692,39 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         subviews.filter { $0.accessibilityIdentifier == "zcontrol.card" && !$0.isHidden }.count
     }
 
-    /// Only the card being scrolled flattens its glass: the blur under moving content is re-composited every frame, which
-    /// is the "scroll stutters near the edges" report. The flat wash is the card's own tint, so the look barely moves;
-    /// the effect comes back 250 ms after the scroll stops (2026-12-08).
-    private func wireScrollFlatten(in view: UIView, card: UIVisualEffectView, title: String) {
-        if let page = view as? ZPanelScrollPage {
-            // Escaping closure stored on the page: it must capture the overlay weakly and name `self`, or the card →
-            // content → page → closure chain keeps the overlay alive (and the compiler rejects a bare method call).
-            page.onScrollActive = { [weak self, weak card] active in
-                guard let self, let card else { return }
-                if active {
-                    ZMainThreadWatchdog.shared.begin("scroll")
-                    self.setGlass(card, flat: true)
-                    // Moving content must not be a stale bitmap: rasterising recomputes the whole card.
-                    card.layer.shouldRasterize = false
-                    NSLog("[ZControl] scroll flatten on title=%@", title)
-                } else {
-                    self.setGlass(card, flat: false)
-                    // The blur is back: leave the layer un-rasterised (see the open path).
-                    card.layer.shouldRasterize = false
-                    NSLog("[ZControl] scroll flatten off title=%@", title)
-                    ZMainThreadWatchdog.shared.end()
-                }
-            }
-        }
-        for subview in view.subviews { wireScrollFlatten(in: subview, card: card, title: title) }
+    /// The frozen screen frame behind an open surface: the card, panel and guide windows keep their live blur, but it
+    /// samples this bitmap instead of the running game, so it is composited once and never recomputed while the menu is
+    /// open (#W1521). Opaque and interaction-free, at the bottom of this overlay.
+    private var frozenBackdrop: UIImageView?
+    /// How many surfaces are open on top of it: a panel under a card, or the guide over either, reuses one capture.
+    private var frozenSurfaces = 0
+
+    /// Installs the frozen backdrop for one open surface. The first caller captures; the others reuse the frame.
+    func installFrozenBackdrop(seed: String) {
+        frozenSurfaces += 1
+        guard frozenBackdrop == nil else { return }
+        let frame = ZFrozenBackdrop.capture(window: window)
+        // A blank or slow capture leaves the live blur exactly as it was in 0.5.28: never a black card, never a block.
+        guard let image = frame.image else { return }
+        let view = UIImageView(image: image)
+        view.frame = bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .black
+        view.isOpaque = true
+        // Below the bar, the card and the guide: the live glass above it samples this frame instead of the GL view.
+        insertSubview(view, at: 0)
+        frozenBackdrop = view
+        NSLog("[ZControl] frozen backdrop installed seed=%@ frame=%@", seed, NSCoder.string(for: view.frame))
+    }
+
+    /// Removes the backdrop when the last open surface goes away, so the next open captures a fresh frame.
+    func removeFrozenBackdrop() {
+        frozenSurfaces = max(0, frozenSurfaces - 1)
+        guard frozenSurfaces == 0, let view = frozenBackdrop else { return }
+        frozenBackdrop = nil
+        view.removeFromSuperview()
+        NSLog("[ZControl] frozen backdrop removed")
     }
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
@@ -2887,6 +2899,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self?.setGlass(card, flat: false)
             card.layer.shouldRasterize = false
             self?.cachedPageCard = card
+            // The last open surface going away releases the frozen frame; the next open captures a fresh one.
+            self?.removeFrozenBackdrop()
             // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
             NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
                   reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)

@@ -349,6 +349,9 @@ final class ZGuideView: UIView {
         capsule?.removeFromSuperview()
         capsule = nil
         hideCapsuleMenu()
+        // The guide's glass samples a frozen screen frame too (one capture, no recompute while reading, #W1521). It is
+        // taken while the window is still hidden, so it cannot contain the guide itself.
+        installFrozenBackdropIfNeeded()
         guideWindow.isHidden = false
         isUserInteractionEnabled = true
         layoutWindow()
@@ -389,10 +392,27 @@ final class ZGuideView: UIView {
         }
     }
 
+    /// Whether this guide window currently holds a frozen backdrop, so closing/collapsing an already hidden guide cannot
+    /// release a frame another surface (a panel open underneath) is still using.
+    private var frozenBackdropHeld = false
+
+    private func installFrozenBackdropIfNeeded() {
+        guard !frozenBackdropHeld else { return }
+        frozenBackdropHeld = true
+        (superview as? ZControlOverlay)?.installFrozenBackdrop(seed: "guide")
+    }
+
+    private func releaseFrozenBackdrop() {
+        guard frozenBackdropHeld else { return }
+        frozenBackdropHeld = false
+        (superview as? ZControlOverlay)?.removeFrozenBackdrop()
+    }
+
     /// Collapsing keeps everything: the capsule reopens the same document at the same place.
     @objc private func collapseToCapsule() {
         saveFrame()
         savePosition()
+        releaseFrozenBackdrop()
         guideWindow.isHidden = true
         showCapsule()
         hint.isHidden = true
@@ -407,6 +427,7 @@ final class ZGuideView: UIView {
 
         @objc private func closeGuide() {
         savePosition()
+        releaseFrozenBackdrop()
         guideWindow.isHidden = true
         isUserInteractionEnabled = false
         hideCapsuleMenu()
