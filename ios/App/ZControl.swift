@@ -2704,7 +2704,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// The layer is opaque, so it must never be larger than the surface it sits under.
     func installFrozenBackdrop(for surface: UIView, seed: String) {
         guard frozenBackdrops[ObjectIdentifier(surface)] == nil else { return }
-        let rect = convert(surface.bounds, from: surface)
+        // The surface's own rectangle, 8 pt wider so the card's rounded edge cannot show a live-scene seam. It is still
+        // only that surface: the rest of the screen keeps the live game (#W1529).
+        let rect = convert(surface.bounds, from: surface).insetBy(dx: -8, dy: -8).intersection(bounds)
         guard rect.width > 2, rect.height > 2 else { return }
         let source: UIImage
         if let frozenSource {
@@ -2717,7 +2719,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             source = image
         }
         // The capture is in screen points; the surface rect is in this overlay's space, which fills the window, so it is
-        // converted to the window before cropping.
+        // converted to the window before cropping. The crop multiplies by the image scale (points -> pixels).
         let inWindow = window.map { $0.convert(rect, to: nil) } ?? rect
         guard let cropped = ZFrozenBackdrop.crop(source, to: inWindow) else { return }
         let view = UIImageView(image: cropped)
@@ -2725,10 +2727,18 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         view.isUserInteractionEnabled = false
         view.backgroundColor = .black
         view.isOpaque = true
-        // At the bottom of this overlay: behind the bar, the card/panel and the guide, so their live glass samples it.
-        insertSubview(view, at: 0)
+        // Directly below this surface, so only it samples the frozen frame; touch and sight of the rest of the screen are
+        // untouched. A surface nested in a container (the guide window inside ZGuideView) is anchored by its outermost
+        // ancestor that is a direct child of this overlay.
+        var anchor = surface
+        while let parent = anchor.superview, parent !== self { anchor = parent }
+        if anchor.superview === self {
+            insertSubview(view, belowSubview: anchor)
+        } else {
+            insertSubview(view, at: 0)
+        }
         frozenBackdrops[ObjectIdentifier(surface)] = view
-        NSLog("[ZControl] frozen backdrop installed seed=%@ frame=%@", seed, NSCoder.string(for: rect))
+        NSLog("[ZControl] frozen backdrop installed seed=%@ rect=%@", seed, NSCoder.string(for: rect))
     }
 
     /// Removes one surface's frozen layer when it closes; the session's capture goes away with the last one.
