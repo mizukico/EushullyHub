@@ -8,7 +8,7 @@ import UIKit
 final class ZLogFiles {
     static let shared = ZLogFiles()
 
-'    private let queue = DispatchQueue(label: "zcontrol.logfile", qos: .utility)
+    private let queue = DispatchQueue(label: "zcontrol.logfile", qos: .utility)
     private var alive: DispatchSourceTimer?
     /// Wall-clock stamp for the lines engine stderr does not stamp itself.
     private static let clock: DateFormatter = {
@@ -16,7 +16,7 @@ final class ZLogFiles {
         formatter.dateFormat = "HH:mm:ss.SSS"
         formatter.locale = Locale(identifier: "en_US_POSIX")
         return formatter
-    }()'
+    }()
     private var handle: FileHandle?
     private var reader: FileHandle?
     private var originalStderr: Int32 = -1
@@ -59,7 +59,7 @@ final class ZLogFiles {
             }
             self.queue.async { self.append(data) }
         }
-'        // A heartbeat on the log queue: even with no events at all, the file proves the app kept running.
+        // A heartbeat on the log queue: even with no events at all, the file proves the app kept running.
         let alive = DispatchSource.makeTimerSource(queue: queue)
         alive.schedule(deadline: .now() + 2, repeating: 2)
         alive.setEventHandler { [weak self] in
@@ -71,7 +71,7 @@ final class ZLogFiles {
         alive.resume()
         self.alive = alive
         archiveIncidentIfNeeded(in: folder)
-        NSLog("[ZControl] log file %@", current?.path ?? "none")'
+        NSLog("[ZControl] log file %@", current?.path ?? "none")
     }
 
     /// The newest log, for the export sheet.
@@ -85,7 +85,7 @@ final class ZLogFiles {
 
     // MARK: - private
 
-'    private func append(_ data: Data) {
+    private func append(_ data: Data) {
         guard let handle else { return }
         let text = String(decoding: data, as: UTF8.self)
         let stamped = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
@@ -100,7 +100,7 @@ final class ZLogFiles {
         handle.write(payload)
         // Flush each line: a frozen main thread must not cost the tail of the log.
         try? handle.synchronize()
-        written += payload.count'
+        written += payload.count
         if written > maxBytes {
             let folder = ZLogFiles.directory
             handle.closeFile()

@@ -72,14 +72,14 @@ final class ZMainThreadWatchdog {
         lock.unlock()
     }
 
-'    /// The operation currently running, for the frame-gap lines.
+    /// The operation currently running, for the frame-gap lines.
     var currentLabel: String {
         lock.lock()
         defer { lock.unlock() }
         return label
     }
 
-    func end() {'
+    func end() {
         lock.lock()
         label = "idle"
         lastMain = CFAbsoluteTimeGetCurrent()
