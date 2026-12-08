@@ -350,10 +350,10 @@ final class ZGuideView: UIView {
         capsule = nil
         hideCapsuleMenu()
         isUserInteractionEnabled = true
-        // Lay the window out while it is still hidden, so the frozen crop below is its final rectangle and cannot contain
-        // the guide itself (#W1521/#W1522).
+        // Lay the window out while it is still hidden, so the captured material is its final rectangle and cannot contain
+        // the guide itself (#W1539).
         layoutWindow()
-        installFrozenBackdropIfNeeded()
+        applyStaticMaterialToGuide()
         guideWindow.isHidden = false
         configureHeaderButtons()
         playHint()
@@ -392,27 +392,16 @@ final class ZGuideView: UIView {
         }
     }
 
-    /// Whether this guide window currently holds a frozen backdrop, so closing/collapsing an already hidden guide cannot
-    /// release a frame another surface (a panel open underneath) is still using.
-    private var frozenBackdropHeld = false
-
-    private func installFrozenBackdropIfNeeded() {
-        guard !frozenBackdropHeld else { return }
-        frozenBackdropHeld = true
-        (superview as? ZControlOverlay)?.installFrozenBackdrop(for: guideWindow, seed: "guide")
-    }
-
-    private func releaseFrozenBackdrop() {
-        guard frozenBackdropHeld else { return }
-        frozenBackdropHeld = false
-        (superview as? ZControlOverlay)?.removeFrozenBackdrop(for: guideWindow)
+    /// The guide window's material: one capture + one blur when it opens, static for the rest of the session (#W1539).
+    /// The guide deliberately does not pause the game's presentation: the user wants it running behind the guide.
+    private func applyStaticMaterialToGuide() {
+        (superview as? ZControlOverlay)?.applyStaticMaterial(to: guideWindow, seed: "guide", light: false)
     }
 
     /// Collapsing keeps everything: the capsule reopens the same document at the same place.
     @objc private func collapseToCapsule() {
         saveFrame()
         savePosition()
-        releaseFrozenBackdrop()
         guideWindow.isHidden = true
         showCapsule()
         hint.isHidden = true
@@ -427,7 +416,6 @@ final class ZGuideView: UIView {
 
         @objc private func closeGuide() {
         savePosition()
-        releaseFrozenBackdrop()
         guideWindow.isHidden = true
         isUserInteractionEnabled = false
         hideCapsuleMenu()

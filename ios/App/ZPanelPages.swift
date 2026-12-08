@@ -225,8 +225,8 @@ final class ZPanelSectionView: UIView {
 }
 
 /// The scrolling page inside the card: the palette's page padding and 14 between sections.
-/// It has no scroll-flatten logic: the card's live blur samples a frozen screen capture instead (ZFrozenBackdrop, #W1521),
-/// so the material does not change while the page moves and nothing has to be switched on or off per scroll event.
+/// It has no scroll-flatten logic: the card's material is a static bitmap captured once when it opens (#W1539), so the
+/// material does not change while the page moves and nothing has to be switched on or off per scroll event.
 final class ZPanelScrollPage: UIScrollView {
     let stack = UIStackView()
 
