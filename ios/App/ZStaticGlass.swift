@@ -62,11 +62,21 @@ enum ZStaticGlass {
     /// Captures the screen as the render server has it (the only way to see the game's GL layer), crops to `rect`,
     /// blurs it once and paints the tint on top.
     private static func capture(rect: CGRect, host: UIView, tint: UIColor) -> UIImage? {
-        guard let window = host.window else { return nil }
+        guard let window = host.window else {
+            NSLog("[ZControl] static glass no window")
+            return nil
+        }
         let inWindow = window.convert(rect, to: nil)
-        guard inWindow.width >= 2, inWindow.height >= 2 else { return nil }
-        guard let shot = window.screen.snapshotView(afterScreenUpdates: false) else {
-            NSLog("[ZControl] static glass snapshot unavailable")
+        guard inWindow.width >= 2, inWindow.height >= 2 else {
+            NSLog("[ZControl] static glass rect too small %.1fx%.1f", inWindow.width, inWindow.height)
+            return nil
+        }
+        // `UIScreen.snapshotView` returns a non-optional view (the optional one is `UIView.snapshotView`). The screen
+        // snapshot is the render server's composite, which is the only one that shows the game's GL layer; a window
+        // snapshot would capture our own overlay instead and lose the whole point of the experiment (W1515).
+        let shot = window.screen.snapshotView(afterScreenUpdates: false)
+        guard shot.bounds.width > 0, shot.bounds.height > 0 else {
+            NSLog("[ZControl] static glass capture blank reason=empty-shot")
             return nil
         }
         let format = UIGraphicsImageRendererFormat.default()
@@ -82,7 +92,10 @@ enum ZStaticGlass {
             NSLog("[ZControl] static glass capture blank size=%.0fx%.0f", size.width, size.height)
             return nil
         }
-        guard let blurred = blur(raw) else { return nil }
+        guard let blurred = blur(raw) else {
+            NSLog("[ZControl] static glass blur failed size=%.0fx%.0f", size.width, size.height)
+            return nil
+        }
         // The tint goes on top of the blur, exactly like the live material's fill view.
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             blurred.draw(in: CGRect(origin: .zero, size: size))
@@ -92,13 +105,22 @@ enum ZStaticGlass {
     }
 
     private static func blur(_ image: UIImage) -> UIImage? {
-        guard let cg = image.cgImage else { return nil }
+        guard let cg = image.cgImage else {
+            NSLog("[ZControl] static glass blur failed reason=no-cgimage")
+            return nil
+        }
         let input = CIImage(cgImage: cg)
-        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
+        guard let filter = CIFilter(name: "CIGaussianBlur") else {
+            NSLog("[ZControl] static glass blur failed reason=no-filter")
+            return nil
+        }
         filter.setValue(input, forKey: kCIInputImageKey)
         filter.setValue(blurRadius * image.scale, forKey: kCIInputRadiusKey)
         guard let output = filter.outputImage?.cropped(to: input.extent),
-              let out = context.createCGImage(output, from: input.extent) else { return nil }
+              let out = context.createCGImage(output, from: input.extent) else {
+            NSLog("[ZControl] static glass blur failed reason=no-output")
+            return nil
+        }
         return UIImage(cgImage: out, scale: image.scale, orientation: .up)
     }
 
