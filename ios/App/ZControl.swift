@@ -2346,6 +2346,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         let started = CFAbsoluteTimeGetCurrent()
         layoutPanelCard()
         if panel.isHidden {
+            // The engine stops presenting while a control surface is open (#W1912).
+            ZRenderPause.begin(reason: "panel")
             panel.alpha = 0
             panel.isHidden = false
             // No live blur during the fade: the blur would be re-composited every frame over the game (2026-12-08).
@@ -2423,6 +2425,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self.panel.isHidden = true
             self.panel.alpha = 1
             self.setGlass(self.panel, flat: false)
+            ZRenderPause.end()
             ZMainThreadWatchdog.shared.end()
         }
         updateProbe()
@@ -2622,9 +2625,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         pageCard = card
         pageCardContent = content
         ZDiagState.shared.set(card: title)
-        wireScrollFlatten(in: content, card: card, title: title)
         layoutPageCard()
         layoutIfNeeded()
+        ZRenderPause.begin(reason: "card")
 
         card.layer.removeAllAnimations()
         card.alpha = 0
@@ -2686,33 +2689,6 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Only a card on screen counts: the closed one is cached, not showing.
     private func pageCardCount() -> Int {
         subviews.filter { $0.accessibilityIdentifier == "zcontrol.card" && !$0.isHidden }.count
-    }
-
-    /// Only the card being scrolled flattens its glass: the blur under moving content is re-composited every frame, which
-    /// is the "scroll stutters near the edges" report. The flat wash is the card's own tint, so the look barely moves;
-    /// the effect comes back 250 ms after the scroll stops (2026-12-08).
-    private func wireScrollFlatten(in view: UIView, card: UIVisualEffectView, title: String) {
-        if let page = view as? ZPanelScrollPage {
-            // Escaping closure stored on the page: it must capture the overlay weakly and name `self`, or the card →
-            // content → page → closure chain keeps the overlay alive (and the compiler rejects a bare method call).
-            page.onScrollActive = { [weak self, weak card] active in
-                guard let self, let card else { return }
-                if active {
-                    ZMainThreadWatchdog.shared.begin("scroll")
-                    self.setGlass(card, flat: true)
-                    // Moving content must not be a stale bitmap: rasterising recomputes the whole card.
-                    card.layer.shouldRasterize = false
-                    NSLog("[ZControl] scroll flatten on title=%@", title)
-                } else {
-                    self.setGlass(card, flat: false)
-                    // The blur is back: leave the layer un-rasterised (see the open path).
-                    card.layer.shouldRasterize = false
-                    NSLog("[ZControl] scroll flatten off title=%@", title)
-                    ZMainThreadWatchdog.shared.end()
-                }
-            }
-        }
-        for subview in view.subviews { wireScrollFlatten(in: subview, card: card, title: title) }
     }
 
     /// Two panels wide and a little taller than one: the settings pages are longer than the palette, so the card scrolls
@@ -2887,6 +2863,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self?.setGlass(card, flat: false)
             card.layer.shouldRasterize = false
             self?.cachedPageCard = card
+            ZRenderPause.end()
             // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
             NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
                   reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
