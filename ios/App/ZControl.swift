@@ -2586,6 +2586,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
         // A replace takes the open card back at once: a second card would fade over the first.
         if pageCard != nil { dismissPageCard(reason: "replace", animated: false) }
         collapseExpandedBeforePresenting("card")
+        NSLog("[ZControl] present pending page=%@ after=collapse", title)
         ZMainThreadWatchdog.shared.begin("card open")
         let started = CFAbsoluteTimeGetCurrent()
 
