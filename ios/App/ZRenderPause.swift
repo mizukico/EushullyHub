@@ -1,38 +1,24 @@
 import Foundation
 
-/// Pauses the game's presentation while a control surface is open (#W1912).
+/// Records that a control surface is open. It used to freeze the engine's presentation (#W1912).
 ///
-/// The user's call: with the real-time glass there is no way around the cost of compositing a translucent layer against a
-/// new game frame every tick, so the engine stops presenting while a menu is open. The engine keeps simulating; only the
-/// presented frame stops changing, and the menu keeps its live material the whole time.
+/// The user's call on 2026-12-10: a control menu that pauses the game defeats the purpose, so nothing is paused any more.
+/// This type keeps the reference count (the call sites did not change) and says once, in the log, that the pause is gone.
 ///
-/// Reference counted: the last surface to close resumes. The guide window never calls this — the game keeps running behind
-/// it. A failing call is logged once and never blocks the menu.
+/// The engine side of the pause stays in `native/` for the day it is wanted again; Swift never calls it.
 enum ZRenderPause {
     private static var depth = 0
+    private static var logged = false
 
     static func begin(reason: String) {
         depth += 1
-        guard depth == 1 else {
-            NSLog("[ZControl] render pause=1 surfaces=%d reason=%@", depth, reason)
-            return
-        }
-        let code = ome_render_pause(1)
-        if code < 0 {
-            NSLog("[ZControl] render pause failed code=%d", code)
-            depth = 0
-            return
-        }
-        NSLog("[ZControl] render pause=1 surfaces=%d reason=%@", depth, reason)
+        guard !logged else { return }
+        logged = true
+        NSLog("[ZControl] render pause skipped (user: no pause)")
     }
 
     static func end() {
         guard depth > 0 else { return }
         depth -= 1
-        if depth == 0 {
-            let code = ome_render_pause(0)
-            if code < 0 { NSLog("[ZControl] render pause failed code=%d", code) }
-        }
-        NSLog("[ZControl] render pause=0 surfaces=%d", depth)
     }
 }
