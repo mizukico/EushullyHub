@@ -625,6 +625,8 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private let panelScroll = UIScrollView()
     private let panelStack = UIStackView()
     private let panelTitle = UILabel()
+    /// True between a close request and the end of its fade (#W2130).
+    private var panelClosing = false
 
     // Character keyboard
 
@@ -1992,6 +1994,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     private func openMenu() {
+        collapseChromeBeforePresenting(keeping: .menu)
         if !menu.isHidden { closeMenu(); return }
         ensureMenuRows()
         placeMenu()
@@ -2006,6 +2009,26 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func closeMenu() {
         menu.isHidden = true
         updateProbe()
+    }
+
+    /// Collapses whatever chrome is already on screen before a new surface appears (#W2130): the eight buttons go back
+    /// to their collapsed form, an open control panel fades out, an open long-press menu closes. `keeping` names the
+    /// surface that is about to open, so an entry never closes the thing it is opening.
+    private enum ZChromeSurface: String {
+        case panel, menu, card, guide
+    }
+
+    private func collapseChromeBeforePresenting(keeping: ZChromeSurface? = nil) {
+        if expanded {
+            expanded = false
+            layoutBar()
+            layoutExpanded()
+        }
+        if keeping != .panel, !panel.isHidden { closePanel() }
+        if keeping != .menu, !menu.isHidden { closeMenu() }
+        NSLog("[ZControl] chrome collapsed keeping=%@ expanded=%@ panel=%@ menu=%@",
+              keeping?.rawValue ?? "none", expanded ? "yes" : "no",
+              panel.isHidden ? "no" : "yes", menu.isHidden ? "no" : "yes")
     }
 
     private func placeMenu() {
@@ -2334,7 +2357,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     private func openPanel() {
-        closeMenu()
+        collapseChromeBeforePresenting(keeping: .panel)
         // The prototype shows the palette and the button column together (#W400 P1): keep the column open and place the
         // palette inside it.
         expanded = true
@@ -2413,7 +2436,9 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     }
 
     @objc private func closePanel() {
-        guard !panel.isHidden else { return }
+        // A second collapse while the fade is running would start it twice; the flag keeps one fade per close (#W2130).
+        guard !panel.isHidden, !panelClosing else { return }
+        panelClosing = true
         // Flat during the fade: no blur recomposited per frame on the way out either (2026-12-08).
         setGlass(panel, flat: true)
         ZMainThreadWatchdog.shared.begin("panel close")
@@ -2424,6 +2449,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             guard let self else { return }
             self.panel.isHidden = true
             self.panel.alpha = 1
+            self.panelClosing = false
             self.setGlass(self.panel, flat: false)
             ZRenderPause.end(reason: "panel")
             ZMainThreadWatchdog.shared.end()
@@ -2555,6 +2581,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     private func presentPageCard(title: String, content: UIView) {
         // A replace takes the open card back at once: a second card would fade over the first.
         if pageCard != nil { dismissPageCard(reason: "replace", animated: false) }
+        collapseChromeBeforePresenting(keeping: .card)
         ZMainThreadWatchdog.shared.begin("card open")
         let started = CFAbsoluteTimeGetCurrent()
 
@@ -2919,11 +2946,12 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
     /// Opens the guide's source chooser; the window, its capsule and the reading positions are `ZGuideView`'s.
     private func openGuide() {
         NSLog("[ZControl] guide entry tapped")
-        closeMenu()
+        collapseChromeBeforePresenting(keeping: .guide)
         guard let host else { return }
         ZControlSpec.scale = designScale
         if guide == nil { guide = ZGuideView(host: host, gameID: game.id, barEdge: placement.edge) }
         guard let guide else { return }
+        guide.onWillShow = { [weak self] in self?.collapseChromeBeforePresenting(keeping: .guide) }
         guide.setBarEdge(placement.edge)
         if guide.superview == nil { addSubview(guide) }
         guide.frame = bounds

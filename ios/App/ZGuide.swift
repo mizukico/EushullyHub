@@ -345,7 +345,12 @@ final class ZGuideView: UIView {
         }
     }
 
+    /// Called just before the window is shown (a source was picked, or the capsule was tapped): the control layer
+    /// collapses its own chrome first, so two surfaces never share the screen (#W2130).
+    var onWillShow: (() -> Void)?
+
     private func showWindow() {
+        onWillShow?()
         capsule?.removeFromSuperview()
         capsule = nil
         hideCapsuleMenu()
