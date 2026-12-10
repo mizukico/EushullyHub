@@ -1,24 +1,34 @@
 import Foundation
 
-/// Records that a control surface is open. It used to freeze the engine's presentation (#W1912).
+/// Freezes the engine's presentation for the two card pages, and only for them (#W2118).
 ///
-/// The user's call on 2026-12-10: a control menu that pauses the game defeats the purpose, so nothing is paused any more.
-/// This type keeps the reference count (the call sites did not change) and says once, in the log, that the pause is gone.
+/// The user's call on 2026-12-10: a *control panel* that pauses the game defeats its purpose — you open it to look at the
+/// picture and drive the game. The modifier page and the gamepad page are different: you do not watch the game through
+/// them, so the engine keeps its last frame while one is open.
 ///
-/// The engine side of the pause stays in `native/` for the day it is wanted again; Swift never calls it.
+/// Reference counted on the card path: two cards open at once resume only when the last one closes. The panel path does
+/// nothing and says so once, so a device log still shows why nothing was paused.
 enum ZRenderPause {
-    private static var depth = 0
-    private static var logged = false
+    private static var cardDepth = 0
+    private static var panelSkippedLogged = false
 
     static func begin(reason: String) {
-        depth += 1
-        guard !logged else { return }
-        logged = true
-        NSLog("[ZControl] render pause skipped (user: no pause)")
+        if reason == "card" {
+            cardDepth += 1
+            if cardDepth == 1 { _ = ome_render_pause(1) }
+            NSLog("[ZControl] render pause=1 surfaces=%d reason=card", cardDepth)
+            return
+        }
+        if !panelSkippedLogged {
+            panelSkippedLogged = true
+            NSLog("[ZControl] render pause skipped reason=panel (user: no pause)")
+        }
     }
 
-    static func end() {
-        guard depth > 0 else { return }
-        depth -= 1
+    static func end(reason: String) {
+        guard reason == "card", cardDepth > 0 else { return }
+        cardDepth -= 1
+        if cardDepth == 0 { _ = ome_render_pause(0) }
+        NSLog("[ZControl] render pause=0 surfaces=%d reason=card", cardDepth)
     }
 }

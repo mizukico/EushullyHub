@@ -2425,7 +2425,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self.panel.isHidden = true
             self.panel.alpha = 1
             self.setGlass(self.panel, flat: false)
-            ZRenderPause.end()
+            ZRenderPause.end(reason: "panel")
             ZMainThreadWatchdog.shared.end()
         }
         updateProbe()
@@ -2863,7 +2863,7 @@ final class ZControlOverlay: UIView, UIGestureRecognizerDelegate, UITextFieldDel
             self?.setGlass(card, flat: false)
             card.layer.shouldRasterize = false
             self?.cachedPageCard = card
-            ZRenderPause.end()
+            ZRenderPause.end(reason: "card")
             // No probe rebuild on close: serialising the layer tree while dismissing was itself a cost (2026-12-08).
             NSLog("[ZControl] card closed reason=%@ consumed=%d cards=%d",
                   reason, consumed ? 1 : 0, self?.pageCardCount() ?? 0)
